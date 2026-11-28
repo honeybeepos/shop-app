@@ -620,20 +620,19 @@
   #screenAmbulance .ambSecHead span{ font-size:11px; color:var(--muted); font-weight:600; }
   #screenAmbulance #ambulanceList .card, #screenAmbulance #ambPostsList .card{ border-radius:16px; border:1px solid rgba(248,113,113,0.22); border-left:3px solid #dc2626; }
 
-  /* 💊 ফার্মেসী পাতা — সব #screenMedicalEquipment-এর ভেতরে সীমাবদ্ধ */
-  #screenMedicalEquipment .phHero{ position:relative; display:flex; align-items:center; gap:12px; padding:14px 14px 14px 60px; margin-bottom:12px; border-radius:18px;
-    background:linear-gradient(135deg, rgba(16,185,129,0.28), rgba(6,95,70,0.22) 60%, rgba(255,255,255,0.04)); border:1px solid rgba(52,211,153,0.35); box-shadow:0 6px 18px rgba(16,185,129,0.12); }
-  #screenMedicalEquipment .phBackIcon{ position:absolute; left:10px; top:50%; transform:translateY(-50%); width:40px; height:40px; margin:0; padding:0; display:flex; align-items:center; justify-content:center;
-    border-radius:50%; font-size:20px; font-weight:800; line-height:1; color:#1a1206; background:linear-gradient(135deg,#ffd76a,#f0a81c); border:0; box-shadow:0 3px 10px rgba(0,0,0,0.35); }
-  #screenMedicalEquipment .phHeroIcon{ width:46px; height:46px; flex-shrink:0; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:24px; background:rgba(16,185,129,0.28); }
-  #screenMedicalEquipment .phHeroTxt{ min-width:0; }
-  #screenMedicalEquipment .phHeroTitle{ font-size:16.5px; font-weight:800; }
-  #screenMedicalEquipment .phHeroSub{ font-size:11.5px; color:#a7f3d0; margin-top:3px; line-height:1.45; }
-  #screenMedicalEquipment .phAreaCard, #screenMedicalEquipment .phRxCard{ border-radius:16px; }
-  #screenMedicalEquipment .phAreaCard{ border:1px solid rgba(52,211,153,0.28); background:rgba(255,255,255,0.04); }
-  #screenMedicalEquipment .phRxCard{ border:1px solid rgba(96,165,250,0.45); background:linear-gradient(135deg, rgba(37,99,235,0.14), rgba(255,255,255,0.03)); }
-  #screenMedicalEquipment .phRxIcon{ width:46px; height:46px; flex-shrink:0; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:24px; background:rgba(37,99,235,0.22); }
-  #screenMedicalEquipment #phSearch{ border-radius:14px; border:1px solid rgba(52,211,153,0.28); }
+  /* 💊 ফার্মেসী — রেস্টুরেন্ট/সেলাই ঘরের মতোই হেডারে এলাকা-পিল + আইকন সারি (← 🔍 ☰ 🏪 📄) */
+  #hdrPhAreaBtn{ display:none; width:100%; text-align:left; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-weight:800; font-size:12.5px; padding:9px 12px; border-radius:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  body.phActive #appHeaderTitle, body.phActive #appHeaderTagline{ display:none; }
+  body.phActive #hdrPhAreaBtn{ display:block; }
+  body.phActive header{ position:relative; }
+  body.phActive header > div:first-child, body.phActive header > div:last-child{ position:static !important; }
+  #hdrPhTools{ display:none; position:absolute; left:0; right:0; top:calc(100% + 10px); justify-content:space-between; }
+  body.phActive #hdrPhTools{ display:flex; }
+  #hdrPhTools button{ flex:0 0 44px; width:44px; height:44px; border-radius:50%; border:1.5px solid var(--amber); background:linear-gradient(135deg, rgba(255,183,3,0.32), rgba(230,126,34,0.22)); box-shadow:0 0 14px rgba(255,183,3,0.35); font-size:21px; line-height:1; color:#ffd166; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; position:relative; }
+  #hdrPhTools button:active{ transform:scale(0.93); }
+  #hdrPhTools button.on::after{ content:""; position:absolute; top:2px; right:2px; width:10px; height:10px; border-radius:50%; background:#ef4444; border:1.5px solid #1c1409; }
+  body.phActive #screenMedicalEquipment{ padding-top:52px !important; }
+  #screenMedicalEquipment #phBackOld, #screenMedicalEquipment #phRxBtn, #screenMedicalEquipment #phShopChips{ display:none !important; }
 </style>
 <style>
   :root{
@@ -900,12 +899,14 @@
       <p id="appHeaderTagline">আপনার এলাকার সবকিছু, এক জায়গায়</p>
       <button type="button" id="hdrTlrAreaBtn">📍 এলাকার দর্জি খুঁজুন ▾</button>
       <button type="button" id="hdrRstAreaBtn">📍 এলাকা বেছে রেস্টুরেন্ট খুঁজুন ▾</button>
+      <button type="button" id="hdrPhAreaBtn">📍 এলাকা বেছে ফার্মেসি খুঁজুন ▾</button>
     </div>
     <div style="position:relative; flex-shrink:0;">
     <button type="button" id="headerNotifBtn" title="Notification" style="flex-shrink:0; width:38px; height:38px; border-radius:50%; border:1px solid var(--border); background:rgba(255,255,255,0.05); color:#fff8e8; font-size:17px; cursor:pointer; display:flex; align-items:center; justify-content:center;">🔔</button>
       <div id="hdrTrpTools"><button type="button" id="hdrTrpBackBtn" title="হোমে ফিরে যান" aria-label="হোমে ফিরে যান">←</button><button type="button" id="hdrTrpMediaBtn" title="Transport Media" aria-label="Transport Media">🚐</button><button type="button" id="hdrTrpFlightBtn" title="Flight Information" aria-label="Flight Information">✈️</button><button type="button" id="hdrTrpHistBtn" title="আমার ট্রিপ হিস্ট্রি" aria-label="আমার ট্রিপ হিস্ট্রি">📜</button></div>
       <div id="hdrTlrTools"><button type="button" id="hdrTlrBackBtn" title="হোমে ফিরে যান" aria-label="হোমে ফিরে যান">←</button><button type="button" id="hdrTlrSearchBtn" title="খোঁজ" aria-label="খোঁজ">🔍</button><button type="button" id="hdrTlrCatBtn" title="ক্যাটাগরি" aria-label="ক্যাটাগরি">☰</button><button type="button" id="hdrTlrShopBtn" title="দর্জি" aria-label="দর্জি">🧵</button><button type="button" id="hdrTlrMeasureBtn" title="আমার মাপের খাতা" aria-label="আমার মাপের খাতা">📏</button><button type="button" id="hdrTlrClaimBtn" title="দোকানের রসিদ" aria-label="দোকানের রসিদ">🧾</button></div>
       <div id="hdrRstTools"><button type="button" id="hdrRstBackBtn" title="হোমে ফিরে যান" aria-label="হোমে ফিরে যান">←</button><button type="button" id="hdrRstSearchBtn" title="খোঁজ" aria-label="খোঁজ">🔍</button><button type="button" id="hdrRstCatBtn" title="খাবারের ক্যাটাগরি" aria-label="খাবারের ক্যাটাগরি">☰</button><button type="button" id="hdrRstShopBtn" title="রেস্টুরেন্ট খুঁজুন" aria-label="রেস্টুরেন্ট খুঁজুন">🏪</button></div>
+      <div id="hdrPhTools"><button type="button" id="hdrPhBackBtn" title="পিছনে" aria-label="পিছনে">←</button><button type="button" id="hdrPhSearchBtn" title="খোঁজ" aria-label="খোঁজ">🔍</button><button type="button" id="hdrPhCatBtn" title="ওষুধের ধরন" aria-label="ওষুধের ধরন">☰</button><button type="button" id="hdrPhShopBtn" title="ফার্মেসি" aria-label="ফার্মেসি">🏪</button><button type="button" id="hdrPhRxBtn" title="প্রেসক্রিপশন পাঠান" aria-label="প্রেসক্রিপশন পাঠান">📄</button></div>
     </div>
   </header>
 
@@ -3030,15 +3031,7 @@
        দিয়েছে (ক্যাটাগরি cat-medicine), তাদের ওষুধ এখানে একসাথে দেখায় —
        নাম লিখে খোঁজা যায়, ফার্মেসি বেছে দেখা যায়, Cart-এ তুলে অর্ডার করা যায়। -->
   <div id="screenMedicalEquipment">
-    <div class="phHero">
-      <button class="backBtn phBackIcon" id="backToJibonToriFromMedEq" aria-label="পিছনে">←</button>
-      <div class="phHeroIcon">💊</div>
-      <div class="phHeroTxt">
-        <div class="phHeroTitle">ফার্মেসী</div>
-        <div class="phHeroSub">এলাকার ফার্মেসি থেকে ওষুধ খুঁজুন ও অর্ডার করুন</div>
-      </div>
-    </div>
-
+    <button class="backBtn" id="backToJibonToriFromMedEq" style="display:none;">← জীবন তরী-তে ফিরে যান</button>
     <!-- 🔒 গোপনীয়তার দরজা — Google লগইন + ৪ সংখ্যার PIN। এখানে ব্যক্তিগত/গোপনীয়
          পণ্য থাকবে, তাই ফোন অন্য কারো হাতে গেলেও যেন ভেতরে দেখা না যায়। -->
     <div id="phGate" class="card" style="display:none; text-align:center; padding:26px 18px;">
@@ -3050,31 +3043,24 @@
     </div>
 
     <div id="phBody">
-    <div class="card phAreaCard" style="padding:12px; margin-bottom:12px;">
+    <!-- 📍 এলাকা, 🔍 খোঁজ, ☰ ধরন, 🏪 ফার্মেসি — হেডারের আইকন থেকে ভেসে ওঠা প্যানেল -->
+    <div class="card tlrPanel" id="phAreaPanel" style="padding:12px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <div style="font-weight:800; font-size:13.5px;">📍 আপনার এলাকা</div>
+        <div style="font-weight:800; font-size:13.5px;">📍 জেলা › থানা</div>
         <button type="button" id="phAreaClear" style="display:none; border:0; background:transparent; color:var(--amber); font-weight:800; font-size:12px; cursor:pointer; font-family:inherit;">✕ মুছুন</button>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
         <select id="phDist" aria-label="জেলা" style="padding:10px 6px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:12.5px; min-width:0;"><option value="">জেলা</option></select>
         <select id="phUpz" aria-label="থানা" style="padding:10px 6px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:12.5px; min-width:0;"><option value="">থানা</option></select>
       </div>
-      <div id="phAreaNote" style="font-size:11px; color:var(--muted); margin-top:7px;"></div>
     </div>
-    <!-- 📄 প্রেসক্রিপশন — ছবি তুলে ফার্মেসিকে পাঠানো, ফার্মেসি দাম ও খাওয়ার নিয়ম লিখে পাঠায় -->
-    <div class="card phRxCard" style="padding:14px; margin-bottom:12px;">
-      <div style="display:flex; align-items:center; gap:12px;">
-        <div class="phRxIcon">📄</div>
-        <div style="flex:1; min-width:0;">
-          <div style="font-weight:800; font-size:14.5px;">প্রেসক্রিপশন পাঠান</div>
-          <div style="font-size:11.5px; color:var(--muted); margin-top:2px; line-height:1.5;">ছবি তুলে পাঠালেই হবে — কিছু লিখতে হবে না। ফার্মেসি ওষুধ, দাম আর খাওয়ার নিয়ম লিখে পাঠাবে।</div>
-        </div>
-      </div>
-      <button type="button" id="phRxBtn" style="margin-top:12px; width:100%; padding:12px; border:0; border-radius:11px; background:#2563eb; color:#fff; font-family:inherit; font-weight:800; font-size:14px; cursor:pointer;">📷 প্রেসক্রিপশনের ছবি তুলুন</button>
-      <div id="phRxList" style="margin-top:4px;"></div>
-    </div>
-    <input id="phSearch" class="searchBox" type="search" placeholder="🔍 ওষুধ বা জেনেরিক নাম লিখুন — যেমন Napa, Paracetamol" autocomplete="off" style="margin-bottom:10px;">
-    <div id="phShopChips" style="display:flex; gap:6px; margin-bottom:14px; overflow-x:auto;"></div>
+    <div class="tlrPanel" id="phSearchPanel"><input id="phSearch" class="searchBox" type="search" placeholder="🔍 ওষুধ বা জেনেরিক নাম — যেমন Napa, Paracetamol" autocomplete="off" style="margin:0;"></div>
+    <div class="tlrPanel" id="phCatPanel"></div>
+    <div class="tlrPanel" id="phShopPanel"></div>
+    <button type="button" id="phRxBtn">📷</button>
+    <div id="phAreaNote" style="font-size:11.5px; color:var(--muted); margin:2px 2px 10px;"></div>
+    <div id="phRxList" style="margin-bottom:6px;"></div>
+    <div id="phShopChips"></div>
     <div id="phGrid" class="pGrid"><div class="loadingMsg">লোড হচ্ছে...</div></div>
     <div style="font-size:11px; color:var(--muted); margin-top:14px; line-height:1.6;">⚠️ প্রেসক্রিপশনের ওষুধ ডাক্তারের পরামর্শ ছাড়া খাবেন না। অর্ডারের আগে ফার্মেসির সাথে কথা বলে নিন।</div>
     <button type="button" id="phLockBtn" style="margin-top:14px; width:100%; padding:11px; border:1px solid var(--border); border-radius:10px; background:rgba(255,255,255,0.04); color:var(--muted); font-family:inherit; font-weight:700; font-size:12.5px; cursor:pointer;">🔒 এখনই লক করুন</button>
@@ -3958,6 +3944,8 @@ function showScreen(id){
   document.body.classList.toggle("rstActive", id === "screenRestaurant");
   document.body.classList.toggle("tlrActive", id === "screenTailor");
   document.body.classList.toggle("trpActive", id === "screenTransport");
+  document.body.classList.toggle("phActive", id === "screenMedicalEquipment");
+  if(id === "screenMedicalEquipment" && typeof phPillLabel === "function") phPillLabel();
 
   // 💬 Honey Messenger একটা সম্পূর্ণ আলাদা, ফুল-স্ক্রিন অভিজ্ঞতা হিসেবে
   // খোলে — Bazar-এর নিজস্ব হেডার ও নিচের নেভিগেশন লুকিয়ে যায়, যাতে
@@ -7979,12 +7967,71 @@ function phAreaFill(){
   uS.disabled = !phArea.d;
   uS.innerHTML = '<option value="">থানা</option>' + (phArea.d ? getUpazilasForDistrict(phArea.d).map(u=>`<option value="${phEsc(u)}"${u===phArea.u?" selected":""}>${phEsc(u)}</option>`).join("") : "");
   document.getElementById("phAreaClear").style.display = phArea.d ? "" : "none";
+  phPillLabel();
 }
+/* 💊 হেডারের আইকন + ভেসে ওঠা প্যানেল (রেস্টুরেন্ট/সেলাই ঘরের মতো) */
+function phPillLabel(){
+  const b = document.getElementById("hdrPhAreaBtn"); if(!b) return;
+  const parts = [phArea.d, phArea.u].filter(Boolean);
+  b.textContent = "📍 " + (parts.length ? parts.join(" › ") : "এলাকা বেছে ফার্মেসি খুঁজুন") + " ▾";
+}
+const PH_PANEL_IDS = ["phAreaPanel","phSearchPanel","phCatPanel","phShopPanel"];
+function phUiPanel(id, open){
+  PH_PANEL_IDS.forEach(p=>{ const x = document.getElementById(p); if(x && p !== id) x.classList.remove("open"); });
+  const el = document.getElementById(id); if(!el) return;
+  const will = typeof open === "boolean" ? open : !el.classList.contains("open");
+  el.classList.toggle("open", will);
+  if(!will) return;
+  const h = document.querySelector("header");
+  el.style.top = ((h ? h.getBoundingClientRect().bottom : 70) + 62) + "px";
+  if(id === "phCatPanel") phCatPanelRender();
+  if(id === "phShopPanel") phShopPanelRender();
+  if(id === "phSearchPanel"){ const i = document.getElementById("phSearch"); if(i) setTimeout(()=> i.focus(), 50); }
+}
+function phFilterDots(){
+  const q = document.getElementById("phSearch");
+  const c = document.getElementById("hdrPhCatBtn"), s = document.getElementById("hdrPhShopBtn"), r = document.getElementById("hdrPhSearchBtn");
+  if(c) c.classList.toggle("on", !!__phKind);
+  if(s) s.classList.toggle("on", !!__phShop);
+  if(r) r.classList.toggle("on", !!(q && q.value.trim()));
+}
+function phCatPanelRender(){
+  const pnl = document.getElementById("phCatPanel"); if(!pnl) return;
+  const nMed = __phItems.filter(p=> p.catId === PH_MED_CAT).length, nPriv = __phItems.filter(p=> p.private).length;
+  pnl.innerHTML = '<div style="font-weight:800; font-size:13px; margin:2px 4px 8px; color:#fff8e8;">💊 ধরন</div>'
+    + tlrRowHTML("data-phkindrow", "", "🛍️ সব", __phItems.length, !__phKind)
+    + tlrRowHTML("data-phkindrow", "med", "💊 ওষুধ", nMed, __phKind === "med")
+    + (nPriv ? tlrRowHTML("data-phkindrow", "priv", "🔒 ব্যক্তিগত যত্ন", nPriv, __phKind === "priv") : "");
+}
+function phShopPanelRender(){
+  const pnl = document.getElementById("phShopPanel"); if(!pnl) return;
+  const by = {};
+  __phItems.forEach(p=>{ (by[p.__shopId] = by[p.__shopId] || { id:p.__shopId, name:p.__shopName, area:p.__shopArea, open:p.__shopIsOpen, n:0 }).n++; });
+  const rows = Object.values(by).sort((a,b)=> b.n - a.n);
+  pnl.innerHTML = '<div style="font-weight:800; font-size:13px; margin:2px 4px 8px; color:#fff8e8;">🏥 ফার্মেসি (' + rows.length + ')</div>'
+    + (rows.length ? tlrRowHTML("data-phshoprow", "", "🏥 সব ফার্মেসি", __phItems.length, !__phShop)
+        + rows.map(r=> tlrRowHTML("data-phshoprow", r.id, "🏥 " + phEsc(r.name) + (r.open ? "" : " (বন্ধ)") + (r.area ? ' <small style="opacity:.7; font-weight:600;">· ' + phEsc(r.area) + '</small>' : ''), r.n, __phShop === r.id)).join("")
+        : '<div class="emptyMsg" style="padding:14px;">এই এলাকায় কোনো ফার্মেসি নেই।</div>');
+}
+document.addEventListener("click", (e)=>{
+  const t = e.target; if(!t.closest) return;
+  const map = { hdrPhAreaBtn:"phAreaPanel", hdrPhSearchBtn:"phSearchPanel", hdrPhCatBtn:"phCatPanel", hdrPhShopBtn:"phShopPanel" };
+  for(const k in map){ if(t.closest("#" + k)){ phUiPanel(map[k]); return; } }
+  if(t.closest("#hdrPhBackBtn")){ phUiPanel("", false); showScreen("screenJibonTori"); return; }
+  if(t.closest("#hdrPhRxBtn")){ phUiPanel("", false); const b = document.getElementById("phRxBtn"); if(b) b.click(); return; }
+  const k = t.closest("[data-phkindrow]"); if(k){ __phKind = k.getAttribute("data-phkindrow") || ""; PH_PANEL_IDS.forEach(p=> phUiPanel(p, false)); phFilterDots(); phRender(); return; }
+  const sh = t.closest("[data-phshoprow]"); if(sh){ __phShop = sh.getAttribute("data-phshoprow") || ""; PH_PANEL_IDS.forEach(p=> phUiPanel(p, false)); phFilterDots(); phRender(); return; }
+  if(!document.body.classList.contains("phActive")) return;
+  if(t.closest(".tlrPanel")) return;
+  PH_PANEL_IDS.forEach(p=>{ const x = document.getElementById(p); if(x) x.classList.remove("open"); });
+});
+document.addEventListener("keydown", (e)=>{ if(e.key === "Enter" && e.target && e.target.id === "phSearch") phUiPanel("phSearchPanel", false); });
 function phAreaSet(d, u){
   phArea = { d:d||"", u:u||"" };
   try{ localStorage.setItem("hbPhArea", JSON.stringify(phArea)); }catch(e){}
   __phShop = "";
   phAreaFill(); phLoad();
+  if(u) phUiPanel("phAreaPanel", false);
 }
 function phInit(){
   if(!__phReady){
@@ -7992,7 +8039,7 @@ function phInit(){
     document.getElementById("phDist").addEventListener("change", e=> phAreaSet(e.target.value, ""));
     document.getElementById("phUpz").addEventListener("change", e=> phAreaSet(phArea.d, e.target.value));
     document.getElementById("phAreaClear").addEventListener("click", ()=> phAreaSet("", ""));
-    document.getElementById("phSearch").addEventListener("input", phRender);
+    document.getElementById("phSearch").addEventListener("input", ()=>{ phFilterDots(); phRender(); });
     document.getElementById("phLockBtn").addEventListener("click", phLock);
     document.getElementById("phRxBtn").addEventListener("click", phRxOpenSend);
     document.getElementById("phShopChips").addEventListener("click", e=>{
