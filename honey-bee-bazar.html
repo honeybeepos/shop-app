@@ -633,6 +633,23 @@
   #hdrPhTools button.on::after{ content:""; position:absolute; top:2px; right:2px; width:10px; height:10px; border-radius:50%; background:#ef4444; border:1.5px solid #1c1409; }
   body.phActive #screenMedicalEquipment{ padding-top:52px !important; }
   #screenMedicalEquipment #phBackOld, #screenMedicalEquipment #phRxBtn, #screenMedicalEquipment #phShopChips{ display:none !important; }
+
+  /* 💖 ব্যক্তিগত যত্ন — হাবের প্রথম কার্ড, পুরো প্রস্থ, গোলাপি ঝলক */
+  .serviceCard.phCareCard{ overflow:hidden; border-color:rgba(244,114,182,0.65); padding:16px 12px 14px;
+    background:linear-gradient(135deg, rgba(236,72,153,0.30), rgba(168,85,247,0.20) 60%, var(--card));
+    box-shadow:0 0 0 1px rgba(244,114,182,0.2), 0 0 22px rgba(236,72,153,0.32); }
+  .phCareCard::before{ content:''; position:absolute; top:0; left:-60%; width:40%; height:100%; pointer-events:none;
+    background:linear-gradient(100deg, transparent, rgba(255,255,255,0.20), transparent); animation:phCareShine 3.2s ease-in-out infinite; }
+  @keyframes phCareShine{ 0%,60%{ left:-60%; } 100%{ left:130%; } }
+  .phCareIc{ position:relative; display:inline-block; font-size:44px; margin-bottom:4px; }
+  .phCareHeart{ display:inline-block; animation:phCareBeat 1.6s ease-in-out infinite; filter:drop-shadow(0 0 10px rgba(244,114,182,0.7)); }
+  @keyframes phCareBeat{ 0%,100%{ transform:scale(1); } 15%{ transform:scale(1.18); } 30%{ transform:scale(1); } 45%{ transform:scale(1.12); } }
+  .phCareSpark{ position:absolute; font-size:15px; animation:phCareTwinkle 2s ease-in-out infinite; }
+  .phCareSpark.s1{ top:-4px; right:-16px; } .phCareSpark.s2{ bottom:2px; left:-16px; animation-delay:1s; font-size:12px; }
+  @keyframes phCareTwinkle{ 0%,100%{ opacity:0.2; transform:scale(0.7); } 50%{ opacity:1; transform:scale(1.15); } }
+  .phCareCard .lbl{ font-size:15.5px; font-weight:800; color:#fbcfe8; }
+  .phCareSub{ font-size:10.5px; color:rgba(255,255,255,0.7); margin-top:3px; line-height:1.4; }
+  .phCareBadge{ position:absolute; top:8px; right:8px; z-index:3; background:#ec4899; color:#fff; font-size:9.5px; font-weight:800; padding:2px 8px; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.4); }
 </style>
 <style>
   :root{
@@ -899,7 +916,7 @@
       <p id="appHeaderTagline">আপনার এলাকার সবকিছু, এক জায়গায়</p>
       <button type="button" id="hdrTlrAreaBtn">📍 এলাকার দর্জি খুঁজুন ▾</button>
       <button type="button" id="hdrRstAreaBtn">📍 এলাকা বেছে রেস্টুরেন্ট খুঁজুন ▾</button>
-      <button type="button" id="hdrPhAreaBtn">📍 এলাকা বেছে ফার্মেসি খুঁজুন ▾</button>
+      <button type="button" id="hdrPhAreaBtn">📍 এলাকা বেছে ব্যক্তিগত যত্ন খুঁজুন ▾</button>
     </div>
     <div style="position:relative; flex-shrink:0;">
     <button type="button" id="headerNotifBtn" title="Notification" style="flex-shrink:0; width:38px; height:38px; border-radius:50%; border:1px solid var(--border); background:rgba(255,255,255,0.05); color:#fff8e8; font-size:17px; cursor:pointer; display:flex; align-items:center; justify-content:center;">🔔</button>
@@ -2830,6 +2847,13 @@
   <div id="screenJibonTori">
     <button class="backBtn" id="backToHomeFromJibonTori">← হোমে ফিরে যান</button>
     <div class="serviceCardGrid">
+      <!-- 💖 ব্যক্তিগত যত্ন — সবার আগে, গোলাপি ঝলকে চোখে পড়ার মতো -->
+      <div class="serviceCard phCareCard" data-svc="medicalequipment" style="grid-column:1 / -1;">
+        <span class="phCareBadge">✨ নতুন</span>
+        <div class="ic phCareIc"><span class="phCareHeart">💖</span><span class="phCareSpark s1">✨</span><span class="phCareSpark s2">✨</span></div>
+        <div class="lbl">ব্যক্তিগত যত্ন</div>
+        <div class="phCareSub">গোপনীয় ও প্রয়োজনীয় — ডেলিভারিম্যান জানবে না প্যাকেটে কী</div>
+      </div>
       <div class="serviceCard" data-svc="bloodbank">
         <div class="ic">🩸</div>
         <div class="lbl">Blood Bank</div>
@@ -2837,10 +2861,6 @@
       <div class="serviceCard" data-svc="ambulance">
         <div class="ic">🚑</div>
         <div class="lbl">অ্যাম্বুলেন্স</div>
-      </div>
-      <div class="serviceCard" data-svc="medicalequipment">
-        <div class="ic">💊</div>
-        <div class="lbl">ফার্মেসী</div>
       </div>
       <div class="serviceCard" data-svc="hborg">
         <div class="ic" style="position:relative; display:inline-block;">🤝<span style="position:absolute; right:-10px; bottom:-4px; font-size:0.5em;">🐝</span></div>
@@ -7577,7 +7597,7 @@ async function phApplyGate(){
   const user = phRealUser();
   if(!user){
     __phUnlockedUid = null;
-    phShowGate("ফার্মেসী — লগইন করুন", "আপনার কেনাকাটা গোপন রাখতে এখানে Google দিয়ে লগইন করতে হয়।<br>লগইনের পর নিজের একটা ৪ সংখ্যার PIN বানাবেন।",
+    phShowGate("ব্যক্তিগত যত্ন — লগইন করুন", "আপনার কেনাকাটা গোপন রাখতে এখানে Google দিয়ে লগইন করতে হয়।<br>লগইনের পর নিজের একটা ৪ সংখ্যার PIN বানাবেন।",
       `<button type="button" id="phGoogleBtn" style="${PH_BTN}">🔐 Google দিয়ে লগইন</button>`);
     document.getElementById("phGoogleBtn").onclick = async ()=>{
       try{ await auth.signInWithPopup(googleProvider); }
@@ -7602,7 +7622,7 @@ async function phApplyGate(){
 function phDigits(v){ return String(v || "").replace(/[০-৯]/g, d=> "০১২৩৪৫৬৭৮৯".indexOf(d)).replace(/\D/g, ""); }
 function phShowSetPin(){
   __phNewPin = "";
-  phShowGate("নিজের PIN বানান", "যেকোনো ৪ সংখ্যার PIN দিন — প্রতিবার ফার্মেসী খুলতে এটা লাগবে।",
+  phShowGate("নিজের PIN বানান", "যেকোনো ৪ সংখ্যার PIN দিন — প্রতিবার ব্যক্তিগত যত্ন খুলতে এটা লাগবে।",
     `<div style="font-size:12.5px; font-weight:700; color:var(--muted); margin-bottom:6px;">নতুন PIN</div>` + phPinInput("phPin1") +
     `<div style="font-size:12.5px; font-weight:700; color:var(--muted); margin:14px 0 6px;">আবার একই PIN দিন</div>` + phPinInput("phPin2") +
     `<br><button type="button" id="phPinSave" style="${PH_BTN}">✅ সেভ করুন</button>`);
@@ -7629,7 +7649,7 @@ function phShowSetPin(){
   i2.onkeydown = e=>{ if(e.key === "Enter") save(); };
 }
 function phShowEnterPin(){
-  phShowGate("PIN দিন", "ফার্মেসী খুলতে আপনার ৪ সংখ্যার PIN লিখুন।",
+  phShowGate("PIN দিন", "ব্যক্তিগত যত্ন খুলতে আপনার ৪ সংখ্যার PIN লিখুন।",
     phPinInput("phPinIn") + `<br><button type="button" id="phPinGo" style="${PH_BTN}">🔓 খুলুন</button><br><button type="button" id="phPinForgot" style="${PH_LINK}">PIN ভুলে গেছেন?</button>`);
   const i = document.getElementById("phPinIn"); i.focus();
   const go = async ()=>{
@@ -7973,7 +7993,7 @@ function phAreaFill(){
 function phPillLabel(){
   const b = document.getElementById("hdrPhAreaBtn"); if(!b) return;
   const parts = [phArea.d, phArea.u].filter(Boolean);
-  b.textContent = "📍 " + (parts.length ? parts.join(" › ") : "এলাকা বেছে ফার্মেসি খুঁজুন") + " ▾";
+  b.textContent = "📍 " + (parts.length ? parts.join(" › ") : "এলাকা বেছে ব্যক্তিগত যত্ন খুঁজুন") + " ▾";
 }
 const PH_PANEL_IDS = ["phAreaPanel","phSearchPanel","phCatPanel","phShopPanel"];
 function phUiPanel(id, open){
@@ -17929,7 +17949,7 @@ if(document.visibilityState === "visible") __startHeartbeat();
       ["🍽️","রেস্টুরেন্ট", svc("restaurant")],
       ["🪷","একাদশী পণ্য", svc("ekadashi")],
       ["⛵","জীবন তরী", svc("jibontori")],
-      ["💊","ফার্মেসী", svc("medicalequipment")],
+      ["💖","ব্যক্তিগত যত্ন", svc("medicalequipment")],
       ["🩸","Blood Bank", svc("bloodbank")],
       ["🚑","অ্যাম্বুলেন্স", svc("ambulance")],
       ["🤝","Honey Bee Org", svc("hborg")]
