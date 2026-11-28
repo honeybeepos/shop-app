@@ -3696,6 +3696,10 @@ window.hbLoadLib = function(name){
   .ordSlipPrintBtn:active{ background:rgba(255,193,7,0.14); }
   .ordPackagingDoneBtn{ width:100%; margin-top:10px; padding:10px; border-radius:9px; border:1px solid rgba(96,165,250,0.4); background:rgba(96,165,250,0.12); color:#93c5fd; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit; }
     .ordPackagingDoneBtn.done{ border-color:rgba(34,197,94,0.4); background:rgba(34,197,94,0.12); color:#86efac; cursor:default; }
+    .ordCourierTag{ display:inline-block; font-size:10.5px; font-weight:800; color:#1a1206; background:#fbbf24; padding:3px 9px; border-radius:20px; margin-top:8px; }
+    .ordCourierBox{ margin-top:8px; padding:10px; border-radius:10px; border:1px solid rgba(251,191,36,0.4); background:rgba(251,191,36,0.08); }
+    .ordCourierBox input{ width:100%; box-sizing:border-box; padding:9px; margin-top:6px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06); color:#fff; font-family:inherit; font-size:12.5px; }
+    .ordCourierShipBtn{ width:100%; margin-top:8px; padding:11px; border-radius:9px; border:none; background:#fbbf24; color:#1a1206; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit; }
     .ordSelfShipBtn{ width:100%; margin-top:8px; padding:11px; border-radius:9px; border:none;
       background:#22c55e; color:#08130d; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit; }
     .ordGroupCancelBtn{ width:100%; margin-top:8px; padding:9px; border-radius:9px;
@@ -8045,6 +8049,7 @@ function ordDispatchBlockHtml(o){
   // 🤝 "নিজে/অন্য মাধ্যমে পাঠাবো" বেছে নেওয়া হলে রাইডার-সার্চ শুরুই হয় না —
   // রসিদের উপরে একবার ordSelfDeliveryTag দিয়েই বোঝানো হয়, এখানে আলাদা কিছু দরকার নেই
   if(o.selfDelivery === true) return '';
+  if(o.delivery && o.delivery.mode === 'courier') return '';   // 📦 কুরিয়ার অর্ডারে রাইডার লাগে না
   const label = `<div style="font-size:9.5px; color:rgba(255,255,255,0.4); margin:8px 0 3px;">${escapeAttr(o.productName||'')} —</div>`;
   if(o.dispatchState === 'searching_rider' || o.dispatchState === 'offer_sent' || o.dispatchState === 'assigned'){
     return `${label}<div style="padding:8px 10px; border-radius:8px; background:rgba(14,165,233,0.12); color:#7dd3fc; font-size:11.5px; font-weight:700;">${ORD_DISPATCH_STATE_LABEL[o.dispatchState]}</div>`;
@@ -8089,6 +8094,16 @@ function ordBuildPreparingGroupHtml(g, allProducts){
      নিজে পাঠালে অর্ডারটা "প্রস্তুত হচ্ছে"-তেই চিরকাল আটকে থাকত —
      গ্রাহক তাঁর অ্যাপে কখনো "পথে আছে" বা "পৌঁছে গেছে" দেখতেন না,
      আর বিক্রিটাও হিসাবে উঠত না।                                            */
+  const isCourier = g.items.some(o=> o.delivery && o.delivery.mode === 'courier');
+  const courierTag = isCourier
+    ? `<div class="ordCourierTag">📦 কুরিয়ারে পাঠাতে হবে — দূরের অর্ডার (রাইডার লাগবে না)</div>` : '';
+  const courierBox = (isCourier && allPackaged)
+    ? `<div class="ordCourierBox" data-gkey="${escapeAttr(g.key)}">
+         <div style="font-size:11.5px; font-weight:800; color:#fbbf24;">📦 কুরিয়ারে দেওয়ার পর লিখুন</div>
+         <input type="text" class="ordCourierName" placeholder="কুরিয়ারের নাম (যেমন: সুন্দরবন, Pathao, Steadfast)">
+         <input type="text" class="ordCourierNo" placeholder="ট্র্যাকিং / মেমো নম্বর" inputmode="text">
+         <button class="ordCourierShipBtn" data-gkey="${escapeAttr(g.key)}">📦 কুরিয়ারে দিয়েছি — পথে আছে</button>
+       </div>` : '';
   const isSelfDelivery = g.items.some(o=> o.selfDelivery === true);
   const selfShipBtn = (isSelfDelivery && allPackaged)
     ? `<button class="ordSelfShipBtn" data-gkey="${escapeAttr(g.key)}">🛵 পাঠিয়ে দিয়েছি — পথে আছে</button>`
@@ -8105,11 +8120,13 @@ function ordBuildPreparingGroupHtml(g, allProducts){
       <div class="ordGroupItems">${itemsHtml}</div>
       ${ordBillHtml(g)}
       ${selfDeliveryTag}
+      ${courierTag}
       ${dispatchHtml}
       <!-- 🖨️ আগে শুধু অর্ডার গ্রহণের পপ-আপে ছাপা যেত। কিন্তু স্লিপটা
            লাগে প্যাক করার সময়, তখন পপ-আপটা আর থাকে না। -->
       <button class="ordSlipPrintBtn" data-gkey="${escapeAttr(g.key)}">🖨️ প্যাকেটের স্লিপ ছাপুন</button>
       ${packagingBtn}
+      ${courierBox}
       ${selfShipBtn}
       ${groupCancelBtn}
     </div>`;
@@ -8323,14 +8340,14 @@ function ordPrintReceipt(g){
 // আপডেট + কাস্টমারকে ঠিক একটাই নোটিফিকেশন (প্রতিটা প্রোডাক্টের জন্য আলাদা না)
 /* এক রসিদের সব প্রোডাক্টের অবস্থা একসাথে বদলানো। একটা বদলে
    আরেকটা বাদ পড়লে গ্রাহক আধা-বদলানো অর্ডার দেখতেন, তাই batch। */
-async function ordUpdateGroupStatus(gkey, groups, newStatus){
+async function ordUpdateGroupStatus(gkey, groups, newStatus, extra){
   const g = groups.find(x=> x.key === gkey);
   if(!g || !g.items.length) return;
   const timeFieldMap = { preparing:'preparingAt', shipped:'shippedAt', delivered:'deliveredAt', cancelled:'cancelledAt' };
   try{
     const batch = db.batch();
     g.items.forEach(o=>{
-      const upd = { status: newStatus };
+      const upd = Object.assign({ status: newStatus }, extra || {});
       if(timeFieldMap[newStatus]) upd[timeFieldMap[newStatus]] = firebase.firestore.FieldValue.serverTimestamp();
       batch.update(db.collection('orderRequests').doc(o.id), upd);
     });
@@ -8399,6 +8416,16 @@ async function ordRenderGrouped(orders){
     listEl.querySelectorAll('.ordPackagingDoneBtn:not(.done)').forEach(btn=>{
       btn.addEventListener('click', ()=> ordMarkPackagingDone(btn.dataset.gkey, groups));
     });
+    listEl.querySelectorAll('.ordCourierShipBtn').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const box = btn.closest('.ordCourierBox'); if(!box) return;
+        const name = (box.querySelector('.ordCourierName').value || '').trim();
+        const no = (box.querySelector('.ordCourierNo').value || '').trim();
+        if(!no){ alert('ট্র্যাকিং / মেমো নম্বর লিখুন — গ্রাহক এটা দিয়েই পার্সেল খুঁজবেন।'); return; }
+        if(!confirm('কুরিয়ারে দেওয়া হয়ে গেছে? গ্রাহক "পথে আছে" আর ট্র্যাকিং নম্বর দেখতে পাবেন।')) return;
+        ordUpdateGroupStatus(btn.dataset.gkey, groups, 'shipped', { courierName: name, courierTrackingNo: no });
+      });
+    });
     listEl.querySelectorAll('.ordSelfShipBtn').forEach(btn=>{
       btn.addEventListener('click', ()=>{
         if(!confirm('অর্ডারটা পাঠিয়ে দিয়েছেন? গ্রাহক "পথে আছে" দেখতে পাবেন।')) return;
@@ -8432,7 +8459,7 @@ async function ordRenderFlat(orders){
     let actionHtml = '';
     if(__ordCurrentStatus === 'shipped'){
       actionHtml = `
-        <div style="margin-top:10px; font-size:11.5px; color:#8ec9a8;">🚚 রাইডার: ${o.selfDelivery ? '🤝 নিজে/অন্য মাধ্যম' : (o.assignedRiderName ? escapeAttr(o.assignedRiderName) : '—')}</div>
+        <div style="margin-top:10px; font-size:11.5px; color:#8ec9a8;">${(o.delivery && o.delivery.mode === 'courier') ? ('📦 কুরিয়ার: ' + escapeAttr(o.courierName || '—') + ' · ট্র্যাকিং: <b>' + escapeAttr(o.courierTrackingNo || '—') + '</b>') : ('🚚 রাইডার: ' + (o.selfDelivery ? '🤝 নিজে/অন্য মাধ্যম' : (o.assignedRiderName ? escapeAttr(o.assignedRiderName) : '—')))}</div>
         <button class="ordDeliveredBtn" data-oid="${o.id}" style="width:100%; margin-top:8px; padding:10px; border:none; border-radius:9px; background:#22c55e; color:#08130d; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit;">✅ ডেলিভারি সম্পন্ন হয়েছে</button>`;
     }
     return `
