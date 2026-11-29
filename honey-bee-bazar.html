@@ -2609,10 +2609,15 @@
 
     <!-- ==================== 🚕 গন্তব্য দিয়ে বুক করুন — একাধিক ড্রাইভারের অফার থেকে বেছে নিন ==================== -->
     <div class="card" id="tripBookCard">
-      <div style="text-align:center; margin-bottom:14px;">
-        <div style="font-size:32px;">🚕</div>
-        <div style="font-size:14px; font-weight:700;">গন্তব্য দিয়ে বুক করুন</div>
-      </div>
+      <button type="button" id="tripBookToggle" aria-expanded="false" style="width:100%; display:flex; align-items:center; gap:12px; background:none; border:0; color:inherit; font-family:inherit; cursor:pointer; padding:0; text-align:left;">
+        <span style="font-size:30px;">🚕</span>
+        <span style="flex:1; min-width:0;">
+          <span style="display:block; font-size:14.5px; font-weight:800;">গন্তব্য দিয়ে বুক করুন</span>
+          <span id="tripBookHint" style="display:block; font-size:11px; color:var(--muted); margin-top:2px;">খুলতে ট্যাপ করুন</span>
+        </span>
+        <span id="tripBookChev" style="width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:rgba(255,209,102,0.16); color:var(--amber); font-size:15px; transition:transform .2s;">▾</span>
+      </button>
+      <div id="tripBookBody" style="display:none; margin-top:14px;">
       <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">আপনার মোবাইল নম্বর</label>
       <input type="text" id="tripPassengerPhone" placeholder="05XXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
       <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">যানবাহনের ধরন</label>
@@ -2644,6 +2649,7 @@
 
       <p id="tripPickupStatus" style="font-size:11px; color:var(--muted); margin:0 0 14px;">📍 পিকআপ লোকেশন স্বয়ংক্রিয়ভাবে (GPS দিয়ে) নেওয়া হবে</p>
       <button id="tripSearchBtn" style="width:100%; padding:14px; border:none; border-radius:12px; font-weight:800; font-size:14px; cursor:pointer; font-family:inherit; background:linear-gradient(135deg, var(--amber), var(--gold)); color:var(--bg1);">🔍 ড্রাইভার খুঁজুন</button>
+    </div>
     </div>
 
     <!-- ট্রিপ খোঁজা/অফার তালিকা/নিশ্চিত হওয়া — লাইভ স্ট্যাটাস -->
@@ -15452,6 +15458,16 @@ async function resolveAllImages(products){
 
 loadMarkets();
 
+/* 🚕 "গন্তব্য দিয়ে বুক করুন" — ট্যাপ করলে ফর্ম খোলে, আবার ট্যাপ করলে লুকায় */
+document.addEventListener("click", (e)=>{
+  const b = e.target.closest && e.target.closest("#tripBookToggle"); if(!b) return;
+  const body = document.getElementById("tripBookBody"); if(!body) return;
+  const open = body.style.display === "none";
+  body.style.display = open ? "block" : "none";
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+  const ch = document.getElementById("tripBookChev"); if(ch) ch.style.transform = open ? "rotate(180deg)" : "";
+  const hint = document.getElementById("tripBookHint"); if(hint) hint.textContent = open ? "লুকাতে ট্যাপ করুন" : "খুলতে ট্যাপ করুন";
+});
 /* ==================== 🚕 গন্তব্য দিয়ে বুক করুন — একাধিক ড্রাইভারের অফার থেকে বেছে নেওয়া ====================
    trips/{tripId} ডকুমেন্ট তৈরি হয় (status:'searching')। ড্রাইভাররা স্বেচ্ছায়
    তাদের ভাড়া/ETA-সহ waitingList-এ নিজেদের যোগ করে (system স্বয়ংক্রিয়ভাবে
