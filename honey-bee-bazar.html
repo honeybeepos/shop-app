@@ -4931,13 +4931,20 @@ function tlrMyOrdersRender(list){
         ${o.status === "declined" && o.tailorNote ? `<div style="font-size:11.5px; color:var(--muted);">দর্জি বলেছেন: ${escapeHtml(o.tailorNote)}</div>` : ""}
         ${((bringM && o.status === "accepted") || (takeM && o.status === "ready")) && (o.tailorAddress || o.tailorPhone) ? `<div style="font-size:12px; margin-top:5px;">🚶 ${o.tailorAddress ? "📍 " + escapeHtml(o.tailorAddress) : ""}${o.tailorPhone ? ` · <a href="tel:${escapeHtml(o.tailorPhone)}" style="color:var(--amber); text-decoration:none;">📞 দর্জিকে কল</a>` : ""}</div>` : ""}
         ${rider}${bar}
-        ${o.status === "ready" && !o.returnChange ? (takeM
+        ${o.status === "ready" && takeM && o.handoverAsk ? `<div style="margin-top:8px; padding:10px; border-radius:10px; background:rgba(74,222,128,0.1); border:1px solid rgba(74,222,128,0.4); font-size:12.5px;">🤝 দর্জি বলছেন পোশাক আপনার হাতে দিয়েছেন।<button type="button" data-tlr-got="${escapeHtml(o.id)}" style="display:block; width:100%; margin-top:8px; border:0; background:#16a34a; color:#fff; border-radius:10px; padding:11px; font-family:inherit; font-size:14px; font-weight:800; cursor:pointer;">✅ হ্যাঁ, পোশাক পেয়েছি</button></div>` : ""}
+        ${o.status === "ready" && !o.returnChange && !o.handoverAsk ? (takeM
           ? `<button type="button" data-tlr-ret="rider:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #38bdf8; background:rgba(56,189,248,0.1); color:#7dd3fc; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন</button>`
           : `<button type="button" data-tlr-ret="self:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #4ade80; background:rgba(74,222,128,0.1); color:#86efac; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🚶 রাইডার লাগবে না — আমি নিজে নিয়ে আসব</button>`) : ""}
         ${o.status === "placed" ? `<button type="button" data-tlr-cancel="${escapeHtml(o.id)}" style="margin-top:7px; border:1px solid rgba(248,113,113,0.5); background:transparent; color:#fca5a5; border-radius:9px; padding:6px 12px; font-family:inherit; font-size:12px; font-weight:800; cursor:pointer;">✕ বাতিল করুন</button>` : ""}
       </div>`;
     }).join("")}
   </div>`;
+  box.querySelectorAll("[data-tlr-got]").forEach(b=> b.onclick = async ()=>{
+    if(!confirm("পোশাক হাতে পেয়েছেন তো? নিশ্চিত করলে অর্ডার শেষ হবে।")) return;
+    b.disabled = true;
+    try{ await db.collection("tailorOrders").doc(b.dataset.tlrGot).update({ status:"delivered", deliveredAt: firebase.firestore.FieldValue.serverTimestamp() }); }
+    catch(e){ b.disabled = false; alert("নিশ্চিত করা যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।"); }
+  });
   box.querySelectorAll("[data-tlr-ret]").forEach(b=> b.onclick = async ()=>{
     const [to, oid] = b.dataset.tlrRet.split(":");
     const o = list.find(x=> x.id === oid); if(!o) return;

@@ -675,7 +675,9 @@ function orderCardHTML(o){
   if(o.status === "placed") acts = `<div class="btnrow"><button class="btn ok" type="button" data-acc="${esc(o.id)}">✅ গ্রহণ করুন</button><button class="btn no" type="button" data-dec="${esc(o.id)}">❌ পারব না</button></div>`;
   if(o.status === "stitching") acts = `<button class="btn ok" type="button" data-ready="${esc(o.id)}" data-self="${takeM ? 1 : ""}" style="margin-top:10px">${takeM ? "✅ সেলাই শেষ — গ্রাহককে জানান" : "✅ সেলাই শেষ — ফেরত পাঠান"}</button>`;
   if(bringM && o.status === "accepted") acts = `<button class="btn ok" type="button" data-sgot="${esc(o.id)}" style="margin-top:10px">📦 গ্রাহক কাপড় দিয়ে গেছেন — সেলাই শুরু</button>`;
-  if(takeM && o.status === "ready") acts = `<button class="btn ok" type="button" data-sdone="${esc(o.id)}" style="margin-top:10px">🤝 গ্রাহক পোশাক নিয়ে গেছেন${o.total != null ? " · " + tk(o.total) + " পেলাম" : ""}</button>`;
+  if(takeM && o.status === "ready") acts = o.handoverAsk
+    ? `<div class="info warn" style="margin-top:10px">⏳ গ্রাহকের নিশ্চিতকরণের অপেক্ষা — তিনি অ্যাপে "হ্যাঁ, পেয়েছি" চাপলেই অর্ডার শেষ হবে।</div>`
+    : `<button class="btn ok" type="button" data-sdone="${esc(o.id)}" style="margin-top:10px">🤝 পোশাক দিয়েছি — গ্রাহককে নিশ্চিত করতে বলুন</button>`;
   return `<div class="ord ${o.status === "placed" ? "new" : ""}">
     <div class="hd"><span class="chip">🧾 ${esc(o.orderCode || "নতুন")}${selfM ? " · 🚶" : o.deliveryMode === "drop" ? " · 🚶→🛵" : o.deliveryMode === "pick" ? " · 🛵→🚶" : ""}</span><span class="muted">${when(o.createdAt)}</span></div>
     <div class="st" style="color:${s[2]}">${s[0]} ${s[1]}</div>
@@ -732,8 +734,8 @@ function renderOrders(){
     setStatus(b.dataset.sgot, { status:"stitching", stitchingAt: firebase.firestore.FieldValue.serverTimestamp() }, "✂️ সেলাই শুরু — গ্রাহককে জানানো হয়েছে", b);
   });
   box.querySelectorAll("[data-sdone]").forEach(b=> b.onclick = ()=>{
-    if(!confirm("গ্রাহক পোশাক নিয়ে গেছেন আর টাকা দিয়েছেন?")) return;
-    setStatus(b.dataset.sdone, { status:"delivered", deliveredAt: firebase.firestore.FieldValue.serverTimestamp() }, "✅ হয়ে গেল — মজুরি এ মাসের আয়ে যোগ হলো", b);
+    if(!confirm("পোশাক গ্রাহকের হাতে দিয়েছেন আর টাকা পেয়েছেন? গ্রাহকের ফোনে নিশ্চিত করার অনুরোধ যাবে।")) return;
+    setStatus(b.dataset.sdone, { handoverAsk: firebase.firestore.FieldValue.serverTimestamp() }, "📲 গ্রাহককে নিশ্চিত করতে বলা হয়েছে", b);
   });
   box.querySelectorAll("[data-retry]").forEach(b=> b.onclick = ()=> setStatus(b.dataset.retry, { retryAt: firebase.firestore.FieldValue.serverTimestamp() }, "🔁 আবার রাইডার খোঁজা হচ্ছে", b));
   box.querySelectorAll("[data-print]").forEach(b=> b.onclick = ()=> printOrder(b.dataset.print));
