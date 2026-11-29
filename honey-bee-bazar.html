@@ -4136,6 +4136,15 @@ window.addEventListener("popstate", ()=>{
     return;
   }
 
+  // 📋 মেনু/প্রোফাইল বা অন্য কোনো নিচ-থেকে-ওঠা শিট খোলা থাকলে আগে সেটাই বন্ধ হয়
+  const openSheets = Array.from(document.querySelectorAll(".menuOverlay.show, .mfSheetOverlay.show"));
+  if(openSheets.length){
+    openSheets.forEach(o=> o.classList.remove("show"));
+    try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
+    __hbNavigatingViaPopstate = false;
+    return;
+  }
+
   // 🛒 Cart খোলা থাকলে সেটাই বন্ধ করা হয় (নিজস্ব fixed overlay, showScreen()-এর অংশ না)
   const cartScreenEl = document.getElementById("hbCartScreen");
   if(cartScreenEl && cartScreenEl.style.display === "block"){
@@ -4152,17 +4161,26 @@ window.addEventListener("popstate", ()=>{
   if(!activeScreen || activeScreen.id === "screenHome"){
     __hbNavigatingViaPopstate = false;
     // 🔙 হোমে Back চাপলে অ্যাপ বন্ধ হয় না (আবার খুললে শুরু থেকে লোড হতো) — পাহারা আবার বসানো
+    const __now = Date.now();
+    if(__now - (window.__hbLastHomeBack||0) < 2200){
+      // ⏹ ২ সেকেন্ডের মধ্যে দ্বিতীয়বার Back — অ্যাপ বন্ধ
+      const __A = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if(__A && __A.exitApp){ __A.exitApp(); return; }
+      try{ history.go(-2); }catch(e){}
+      return;
+    }
+    window.__hbLastHomeBack = __now;
     try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
-    if(typeof hbToastLite === "function") hbToastLite("🐝 বের হতে ফোনের Home বোতাম চাপুন — অ্যাপ পেছনে চালু থাকবে");
+    if(typeof hbToastLite === "function") hbToastLite("🐝 বের হতে আবার Back চাপুন");
     return;
   }
-  const backBtn = activeScreen.querySelector(".backBtn");
-  if(backBtn) backBtn.click();
-  else{
-    showScreen("screenHome");
-    document.querySelectorAll(".footerNavItem").forEach(i=> i.classList.remove("active"));
-    $("footerNavHome").classList.add("active");
-  }
+  // 🏠 যেকোনো ভেতরের পেজ থেকে Back = সরাসরি হোম
+  __hbNavigatingViaPopstate = true;
+  try{ if(typeof hmStopPresenceHeartbeat === "function" && activeScreen.id === "screenHoneyMessenger") hmStopPresenceHeartbeat(); }catch(e){}
+  showScreen("screenHome");
+  document.querySelectorAll(".footerNavItem").forEach(i=> i.classList.remove("active"));
+  $("footerNavHome").classList.add("active");
+  try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
 });
 
 /* ==================== 🏠 হোমস্ক্রিন — সার্ভিস কার্ড ==================== */
