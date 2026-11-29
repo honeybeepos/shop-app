@@ -4044,6 +4044,7 @@ async function tailorOfferAccepted(offerId, offer, offerRef) {
     const leg = d.leg === "return" ? "return" : "pickup";
     if (leg === "pickup" && o.status !== "accepted") return false;
     if (leg === "return" && o.status !== "ready") return false;
+    if (leg === "return" && (o.deliveryMode === "self" || o.deliveryMode === "pick")) return false; // গ্রাহক নিজে নেবেন বলে বদলে দিয়েছেন
     tx.set(ref, {
       status: leg === "pickup" ? "collecting" : "returning",
       riderId: offer.riderId, riderName: rider.name || "রাইডার", riderPhone: rider.phone || null,
@@ -4121,6 +4122,51 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
     }
 
     const st = after.status;
+
+    // 🔀 তৈরি হওয়ার পর গ্রাহক ফেরত নেওয়ার ধরন বদলালেন — "রাইডার দিয়ে পাঠান" ↔ "আমি নিজে নেব"
+    const rc = after.returnChange, brc = before.returnChange;
+    const msT = (x) => (x && x.toMillis ? x.toMillis() : 0);
+    if (rc && rc.at && msT(rc.at) !== msT(brc && brc.at) && st === "ready" && before.status === "ready") {
+      const dm = after.deliveryMode;
+      const wasTake = dm === "self" || dm === "pick";
+      const stitch = Number(after.stitchTotal != null ? after.stitchTotal : Math.round(Number(after.price || 0) * Number(after.qty || 1)));
+      const clear = { returnChange: FieldValue.delete() };
+      if (rc.to === "rider" && wasTake) {
+        const cLoc = rc.loc && typeof rc.loc.lat === "number" && typeof rc.loc.lng === "number" ? { lat: rc.loc.lat, lng: rc.loc.lng } : (after.customerLoc && after.customerLoc.lat != null ? after.customerLoc : null);
+        if (!cLoc) { await ref.set(clear, { merge: true }); return; }
+        const tLoc = after.tailorLoc && after.tailorLoc.lat != null ? after.tailorLoc : null;
+        const km = tLoc ? haversineKm(tLoc.lat, tLoc.lng, cLoc.lat, cLoc.lng) : null;
+        const legCharge = typeof after.legCharge === "number" && after.legCharge > 0 ? after.legCharge : tailorLegCharge(km);
+        const newMode = dm === "self" ? "drop" : "rider";
+        const nLegs = newMode === "rider" ? 2 : 1;
+        const addr = typeof rc.addr === "string" && rc.addr.trim() ? rc.addr.trim().slice(0, 150) : (after.customerAddress || "");
+        const fields = {
+          deliveryMode: newMode, customerLoc: cLoc, customerAddress: addr,
+          distanceKm: km != null ? Math.round(km * 10) / 10 : (after.distanceKm || null),
+          legCharge, deliveryCharge: legCharge * nLegs, total: stitch + legCharge * nLegs,
+        };
+        await ref.set(Object.assign({}, fields, clear), { merge: true });
+        await toTailor("🛵 গ্রাহক রাইডারে পাঠাতে বলেছেন", `${code}গ্রাহক ব্যস্ত — তৈরি পোশাক রাইডার নিয়ে যাবেন। প্যাকেট তৈরি রাখুন`);
+        await dispatchTailorLeg(id, Object.assign({}, after, fields), []);
+      } else if (rc.to === "self" && !wasTake) {
+        const newMode = dm === "drop" ? "self" : "pick";
+        const legCharge = typeof after.legCharge === "number" ? after.legCharge : 0;
+        const nLegs = newMode === "pick" ? 1 : 0;
+        // চলতি রাইডার-অফার থাকলে বাতিল
+        const oid = after.dispatch && after.dispatch.offerId;
+        if (oid) await db.collection("deliveryOffers").doc(oid).set({ status: "cancelled" }, { merge: true }).catch(() => {});
+        await ref.set(Object.assign({
+          deliveryMode: newMode, dispatch: { leg: "return", state: "none", offered: [], offerId: null },
+          deliveryCharge: legCharge * nLegs, total: stitch + legCharge * nLegs,
+        }, clear), { merge: true });
+        await toTailor("🚶 গ্রাহক নিজে নিতে আসবেন", `${code}রাইডার লাগবে না — গ্রাহক নিজে পোশাক নিয়ে যাবেন`);
+      } else {
+        await ref.set(clear, { merge: true });
+      }
+      return;
+    }
+    if (!rc && brc) return; // returnChange মুছে ফেলার লেখা — আর কিছু করার নেই
+
     if (st !== before.status) {
       const total = after.total != null ? ` · মোট ৳${after.total}` : "";
       const dm2 = after.deliveryMode;
