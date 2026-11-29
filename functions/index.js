@@ -4165,6 +4165,10 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
       }
       return;
     }
+    if (after.handoverAsk && !before.handoverAsk && st === before.status) {
+      await toCust("🤝 পোশাক পেয়েছেন তো?", `${code}${after.tailorName || "দর্জি"} জানিয়েছেন পোশাক আপনার হাতে দিয়েছেন — অ্যাপে "হ্যাঁ, পেয়েছি" চাপুন`);
+      return;
+    }
     if (!rc && brc) return; // returnChange মুছে ফেলার লেখা — আর কিছু করার নেই
 
     if (st !== before.status) {
