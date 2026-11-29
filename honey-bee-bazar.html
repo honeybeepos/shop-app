@@ -1296,6 +1296,19 @@
       </div>
       <div style="font-size:9.5px; color:var(--muted); margin-top:6px; margin-bottom:16px; line-height:1.4;">* GPS লোকেশন থেকে হিসাব করা (University of Islamic Sciences, Karachi পদ্ধতি) — অনুমতি না দিলে ঢাকার সময় দেখানো হয়</div>
 
+      <!-- 🔊 আজান — ওয়াক্তের সময় নিজে থেকে বাজে -->
+      <div id="hbAzanBox" style="margin-bottom:14px; padding:12px; border-radius:14px; background:rgba(245,166,35,0.08); border:1px solid rgba(245,166,35,0.3);">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <div style="font-weight:800; font-size:13px; color:#ffd166;">🔊 ওয়াক্তের সময় আজান</div>
+          <span id="hbAzanSwitch" role="switch" tabindex="0" style="width:42px; height:24px; border-radius:12px; background:#555; position:relative; cursor:pointer; flex:none; transition:background .2s;"><i style="position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .2s;"></i></span>
+        </div>
+        <div style="font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.5;">আপনার এলাকার সময় অনুযায়ী আজান বাজবে। অ্যাপ খোলা বা পেছনে চালু থাকলে কাজ করবে।</div>
+        <div id="hbAzanItems" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:9px;"></div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button id="hbAzanTest" type="button" style="flex:1; padding:10px; border-radius:10px; border:0; background:#f5a623; color:#2a1a00; font-weight:800; font-family:inherit; font-size:13px; cursor:pointer;">▶️ আজান শুনুন</button>
+          <button id="hbAzanStop" type="button" style="flex:1; padding:10px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fca5a5; font-weight:800; font-family:inherit; font-size:13px; cursor:pointer;">⏹ থামান</button>
+        </div>
+      </div>
       <!-- 🔔 নামাজ/সেহরি/ইফতারের নোটিফিকেশন -->
       <div id="hbPrPushBox" style="margin-bottom:14px; padding:12px; border-radius:14px; background:rgba(47,191,113,0.08); border:1px solid rgba(47,191,113,0.3);">
         <div style="font-weight:800; font-size:13px; color:#7ee7ac;">🔔 নামাজের সময় ফোনে নোটিফিকেশন</div>
@@ -9153,6 +9166,7 @@ async function hbLoadLiveLocationFeatures(){
         const el = document.getElementById(id);
         if(el) el.textContent = hbFormatPrayerTime(t[key]);
       });
+      try{ hbAzanSetTimes(t); }catch(e){}
       const sunriseEl = document.getElementById("hbswPraySunrise");
       const sunsetEl = document.getElementById("hbswPraySunset");
       if(sunriseEl) sunriseEl.textContent = "🌅 সূর্যোদয় " + hbFormatPrayerTime(t.Sunrise);
@@ -9172,6 +9186,71 @@ async function hbLoadLiveLocationFeatures(){
   if(qDegEl) qDegEl.textContent = Math.round(qDeg) + "° (" + hbCompassLabel(qDeg) + ")";
 }
 hbLoadLiveLocationFeatures();
+/* 🔊 আজান — ওয়াক্ত হলে azan.mp3 বাজে। সময় আসে এলাকার (GPS) হিসাব থেকে, ফোনে জমা থাকে।
+   Back-আপ ধরে: প্রতি ১৫ সেকেন্ডে ঘড়ি মেলানো হয়; একই ওয়াক্তে দিনে একবারই বাজে। */
+const HB_AZAN_NAMES = { Fajr:"ফজর", Dhuhr:"যোহর", Asr:"আসর", Maghrib:"মাগরিব", Isha:"এশা" };
+let __hbAzanAudio = null;
+function hbAzanCfg(){
+  let c = {}; try{ c = JSON.parse(localStorage.getItem("hb-azan-cfg") || "{}"); }catch(e){}
+  if(typeof c.on !== "boolean") c.on = true;
+  if(!c.items) c.items = { Fajr:true, Dhuhr:true, Asr:true, Maghrib:true, Isha:true };
+  return c;
+}
+function hbAzanSave(c){ try{ localStorage.setItem("hb-azan-cfg", JSON.stringify(c)); }catch(e){} }
+function hbAzanSetTimes(t){
+  const o = { date: new Date().toDateString() };
+  Object.keys(HB_AZAN_NAMES).forEach(k=>{ const m = String(t[k]||"").match(/(\d{1,2}):(\d{2})/); if(m) o[k] = (+m[1])*60 + (+m[2]); });
+  try{ localStorage.setItem("hb-azan-times", JSON.stringify(o)); }catch(e){}
+}
+function hbAzanPlay(label){
+  try{
+    if(!__hbAzanAudio){ __hbAzanAudio = new Audio("azan.mp3"); __hbAzanAudio.preload = "auto"; }
+    __hbAzanAudio.currentTime = 0;
+    const pr = __hbAzanAudio.play();
+    if(pr && pr.catch) pr.catch(()=>{ if(typeof hbToastLite === "function") hbToastLite("🔊 আজান বাজাতে অ্যাপে একবার স্ক্রিনে ট্যাপ করুন"); });
+    if(label && typeof hbToastLite === "function") hbToastLite("🕌 " + label + " ওয়াক্তের আজান");
+  }catch(e){}
+}
+function hbAzanStop(){ try{ if(__hbAzanAudio){ __hbAzanAudio.pause(); __hbAzanAudio.currentTime = 0; } }catch(e){} }
+function hbAzanTick(){
+  const c = hbAzanCfg(); if(!c.on) return;
+  let tm = null; try{ tm = JSON.parse(localStorage.getItem("hb-azan-times") || "null"); }catch(e){}
+  if(!tm) return;
+  const now = new Date();
+  if(tm.date !== now.toDateString()) return; // পুরোনো দিনের সময় — আজকের সময় লোড হলে আবার চলবে
+  const cur = now.getHours()*60 + now.getMinutes();
+  let done = {}; try{ done = JSON.parse(localStorage.getItem("hb-azan-done") || "{}"); }catch(e){}
+  if(done.date !== now.toDateString()) done = { date: now.toDateString() };
+  Object.keys(HB_AZAN_NAMES).forEach(k=>{
+    if(!c.items[k] || tm[k] == null || done[k]) return;
+    if(cur >= tm[k] && cur - tm[k] <= 2){ // ২ মিনিটের মধ্যে ধরা পড়লে বাজবে
+      done[k] = 1; localStorage.setItem("hb-azan-done", JSON.stringify(done));
+      hbAzanPlay(HB_AZAN_NAMES[k]);
+    }
+  });
+}
+function hbAzanRenderUi(){
+  const c = hbAzanCfg(), sw = document.getElementById("hbAzanSwitch"), box = document.getElementById("hbAzanItems");
+  if(!sw || !box) return;
+  sw.style.background = c.on ? "#2fbf71" : "#555"; sw.firstChild.style.left = c.on ? "21px" : "3px";
+  box.innerHTML = Object.keys(HB_AZAN_NAMES).map(k=> `<label style="display:flex; align-items:center; gap:6px; padding:7px 9px; border-radius:9px; background:rgba(255,255,255,0.04); border:1px solid var(--border); font-size:12.5px; color:#e7e2d4; cursor:pointer;"><input type="checkbox" data-az="${k}" ${c.items[k]?"checked":""}> ${HB_AZAN_NAMES[k]}</label>`).join("");
+  box.style.opacity = c.on ? "1" : "0.45";
+}
+document.addEventListener("click", (e)=>{
+  const sw = e.target.closest && e.target.closest("#hbAzanSwitch");
+  if(sw){ const c = hbAzanCfg(); c.on = !c.on; hbAzanSave(c); hbAzanRenderUi(); return; }
+  if(e.target.closest && e.target.closest("#hbAzanTest")){ hbAzanPlay(""); return; }
+  if(e.target.closest && e.target.closest("#hbAzanStop")){ hbAzanStop(); return; }
+});
+document.addEventListener("change", (e)=>{
+  const k = e.target && e.target.getAttribute && e.target.getAttribute("data-az"); if(!k) return;
+  const c = hbAzanCfg(); c.items[k] = e.target.checked; hbAzanSave(c);
+});
+// প্রথম ট্যাপেই অডিও "আনলক" — পরে নিজে থেকে বাজতে পারবে
+window.addEventListener("pointerdown", ()=>{ try{ if(!__hbAzanAudio){ __hbAzanAudio = new Audio("azan.mp3"); __hbAzanAudio.preload = "auto"; } __hbAzanAudio.muted = true; const p = __hbAzanAudio.play(); const un = ()=>{ __hbAzanAudio.pause(); __hbAzanAudio.currentTime = 0; __hbAzanAudio.muted = false; }; if(p && p.then) p.then(un).catch(()=>{ __hbAzanAudio.muted = false; }); else un(); }catch(e){} }, { once:true, capture:true });
+hbAzanRenderUi();
+setInterval(hbAzanTick, 15000);
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState === "visible") hbAzanTick(); });
 /* 🔔 ফোনে আগাম সতর্কতা — weatherSubs/{uid}। সার্ভারের wxAlertTick (functions/weather.js) প্রতি ঘণ্টায় দেখে পাঠায়।
    লোকেশন ২ দশমিকে গোল করা (প্রায় ১ কিমি) — ঠিকানা বোঝা যায় না, আবহাওয়ার জন্য যথেষ্ট। */
 let __hbWxSub = null;
