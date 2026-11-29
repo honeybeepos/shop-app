@@ -4169,6 +4169,11 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
       await toCust("🤝 পোশাক পেয়েছেন তো?", `${code}${after.tailorName || "দর্জি"} জানিয়েছেন পোশাক আপনার হাতে দিয়েছেন — অ্যাপে "হ্যাঁ, পেয়েছি" চাপুন`);
       return;
     }
+    if (after.comingAt && msT(after.comingAt) !== msT(before.comingAt) && st === before.status) {
+      const bringing = st === "accepted";
+      await toTailor("🚶 গ্রাহক আসছেন", `${code}${after.customerName || "গ্রাহক"} প্রায় ${after.comingEta || "?"} মিনিটে ${bringing ? "কাপড় নিয়ে" : "পোশাক নিতে"} পৌঁছাবেন${bringing ? "" : " — প্যাকেট তৈরি রাখুন"}`);
+      return;
+    }
     if (!rc && brc) return; // returnChange মুছে ফেলার লেখা — আর কিছু করার নেই
 
     if (st !== before.status) {
