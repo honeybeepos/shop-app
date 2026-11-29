@@ -4171,7 +4171,10 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
     }
     if (after.comingAt && msT(after.comingAt) !== msT(before.comingAt) && st === before.status) {
       const bringing = st === "accepted";
-      await toTailor("🚶 গ্রাহক আসছেন", `${code}${after.customerName || "গ্রাহক"} প্রায় ${after.comingEta || "?"} মিনিটে ${bringing ? "কাপড় নিয়ে" : "পোশাক নিতে"} পৌঁছাবেন${bringing ? "" : " — প্যাকেট তৈরি রাখুন"}`);
+      const planTxt = { today: "আজই", tomorrow: "আজ আসবেন না — কাল", later: "কয়েকদিন পরে" }[after.comingPlan] || "";
+      const what = bringing ? "কাপড় নিয়ে" : "পোশাক নিতে";
+      await toTailor(after.comingPlan === "today" ? "🚶 গ্রাহক আজই আসছেন" : "📅 গ্রাহকের আসার খবর",
+        `${code}${after.customerName || "গ্রাহক"} — ${planTxt} ${what} আসবেন${after.comingPlan === "today" && !bringing ? " — প্যাকেট তৈরি রাখুন" : ""}`);
       return;
     }
     if (!rc && brc) return; // returnChange মুছে ফেলার লেখা — আর কিছু করার নেই
