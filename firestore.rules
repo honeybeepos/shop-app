@@ -315,9 +315,8 @@ service cloud.firestore {
           && ((resource.data.status == 'accepted' && resource.data.get('deliveryMode', '') in ['self', 'drop'])
               || (resource.data.status == 'ready' && resource.data.get('deliveryMode', '') in ['self', 'pick']))
           && request.resource.data.status == resource.data.status
-          && request.resource.data.comingEta is int
-          && request.resource.data.comingEta >= 1 && request.resource.data.comingEta <= 240
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comingAt', 'comingEta'])) ||
+          && request.resource.data.comingPlan in ['today', 'tomorrow', 'later']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comingAt', 'comingPlan'])) ||
         // 👤 গ্রাহক — দর্জি পোশাক দিয়েছেন বলার পর "হ্যাঁ, পেয়েছি" নিশ্চিত করেন
         (resource.data.customerUid == request.auth.uid
           && resource.data.get('deliveryMode', '') in ['self', 'pick']
