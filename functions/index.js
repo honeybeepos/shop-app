@@ -4102,15 +4102,19 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
       const tLoc = t.storeLocation && t.storeLocation.lat != null ? { lat: t.storeLocation.lat, lng: t.storeLocation.lng } : null;
       const cLoc = after.customerLoc && after.customerLoc.lat != null ? after.customerLoc : null;
       const km = (tLoc && cLoc) ? haversineKm(tLoc.lat, tLoc.lng, cLoc.lat, cLoc.lng) : null;
-      const selfMode = after.deliveryMode === "self"; // 🚶 গ্রাহক নিজে দোকানে দেবেন-নেবেন — রাইডার নেই, চার্জ নেই
-      const legCharge = selfMode ? 0 : tailorLegCharge(km);
+      const dm = after.deliveryMode;
+      const custBrings = dm === "self" || dm === "drop"; // গ্রাহক নিজে কাপড় দোকানে দেবেন — আনার রাইডার নেই
+      const custTakes = dm === "self" || dm === "pick";  // গ্রাহক নিজে দোকান থেকে নেবেন — ফেরতের রাইডার নেই
+      const nLegs = (custBrings ? 0 : 1) + (custTakes ? 0 : 1);
+      const selfMode = dm === "self"; // 🚶 গ্রাহক নিজে দোকানে দেবেন-নেবেন — রাইডার নেই, চার্জ নেই
+      const legCharge = nLegs ? tailorLegCharge(km) : 0;
       const stitch = Math.round(Number(after.price || 0) * Number(after.qty || 1));
       const orderCode = "S" + String(Math.floor(1000 + Math.random() * 9000));
       await ref.set({
         orderCode, tailorLoc: tLoc, tailorName: t.name || after.tailorName || "সেলাই ঘর",
         tailorPhone: t.phone || null, tailorAddress: [t.address, t.area].filter(Boolean).join(", ") || null,
         distanceKm: km != null ? Math.round(km * 10) / 10 : null,
-        legCharge, deliveryCharge: legCharge * 2, stitchTotal: stitch, total: stitch + legCharge * 2,
+        legCharge, deliveryCharge: legCharge * nLegs, stitchTotal: stitch, total: stitch + legCharge * nLegs,
       }, { merge: true });
       await toTailor("🧵 নতুন সেলাই অর্ডার!", `${orderCode} · ${after.customerName || "গ্রাহক"} — ${after.designTitle || "ডিজাইন"} × ${after.qty || 1}. চাপ দিয়ে গ্রহণ করুন।`);
       return;
@@ -4119,8 +4123,10 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
     const st = after.status;
     if (st !== before.status) {
       const total = after.total != null ? ` · মোট ৳${after.total}` : "";
-      const selfMode = after.deliveryMode === "self";
-      if (st === "accepted" && selfMode) {
+      const dm2 = after.deliveryMode;
+      const custBrings = dm2 === "self" || dm2 === "drop";
+      const custTakes = dm2 === "self" || dm2 === "pick";
+      if (st === "accepted" && custBrings) {
         await toCust("✅ দর্জি অর্ডার নিয়েছেন", `${code}${after.tailorName || "সেলাই ঘর"} — কাপড় নিয়ে দোকানে যান${after.tailorAddress ? " (" + after.tailorAddress + ")" : ""}।`);
       } else if (st === "accepted") {
         await toCust("✅ দর্জি অর্ডার নিয়েছেন", `${code}${after.tailorName || "সেলাই ঘর"} — রাইডার শিগগিরই আপনার কাপড় নিতে আসবেন।`);
@@ -4134,10 +4140,10 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
         await toCust("🛵 রাইডার আসছেন কাপড় নিতে", `${code}${after.riderName || "রাইডার"}${after.riderPhone ? " (" + after.riderPhone + ")" : ""} — কাপড় গুছিয়ে রাখুন।`);
         await toTailor("🛵 রাইডার পাওয়া গেছে", `${code}${after.riderName || "রাইডার"} গ্রাহকের কাপড় নিয়ে আসবেন।`);
       } else if (st === "stitching") {
-        if (!selfMode) await toTailor("📦 কাপড় পৌঁছেছে — সেলাই শুরু করুন", `${code}${after.customerName || "গ্রাহক"} — ${after.designTitle || ""} × ${after.qty || 1}`);
+        if (!custBrings) await toTailor("📦 কাপড় পৌঁছেছে — সেলাই শুরু করুন", `${code}${after.customerName || "গ্রাহক"} — ${after.designTitle || ""} × ${after.qty || 1}`);
         await toCust("✂️ কাপড় দর্জির হাতে পৌঁছেছে", `${code}${after.days ? after.days + " দিনের মধ্যে" : "শিগগিরই"} তৈরি হবে — তৈরি হলেই জানাব।`);
         await markTailorLegDone(after);
-      } else if (st === "ready" && selfMode) {
+      } else if (st === "ready" && custTakes) {
         await toCust("🎉 আপনার পোশাক তৈরি!", `${code}দোকান থেকে নিয়ে যান${total}`);
       } else if (st === "ready") {
         await toCust("🎉 আপনার পোশাক তৈরি!", `${code}রাইডার শিগগিরই নিয়ে আসবেন${total}`);
@@ -4146,9 +4152,9 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
         await toCust("🛵 রাইডার আপনার পোশাক আনতে যাচ্ছেন", `${code}${after.riderName || "রাইডার"}${after.riderPhone ? " (" + after.riderPhone + ")" : ""}${total} — নগদ রাখুন।`);
         await toTailor("🛵 রাইডার পোশাক নিতে আসছেন", `${code}${after.riderName || "রাইডার"} — প্যাকেট তৈরি রাখুন।`);
       } else if (st === "delivered") {
-        if (!selfMode) await toTailor("✅ পোশাক গ্রাহকের হাতে পৌঁছেছে", `${code}${after.customerName || "গ্রাহক"}${total}`);
+        if (!custTakes) await toTailor("✅ পোশাক গ্রাহকের হাতে পৌঁছেছে", `${code}${after.customerName || "গ্রাহক"}${total}`);
         await toCust("✅ পোশাক পৌঁছে গেছে", `${code}সেলাই ঘর ব্যবহারের জন্য ধন্যবাদ!`);
-        await markTailorLegDone(after);
+        if (!custTakes) await markTailorLegDone(after);
       }
       return;
     }
