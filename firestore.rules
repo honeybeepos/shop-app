@@ -310,6 +310,12 @@ service cloud.firestore {
           && resource.data.status == 'placed'
           && request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])) ||
+        // 👤 গ্রাহক — তৈরি হওয়ার পর ফেরত নেওয়ার ধরন বদল (সার্ভার চার্জ/রাইডার ঠিক করে)
+        (resource.data.customerUid == request.auth.uid
+          && resource.data.status == 'ready'
+          && request.resource.data.status == 'ready'
+          && request.resource.data.returnChange.to in ['rider', 'self']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['returnChange'])) ||
         // 🧵 দর্জি
         (resource.data.tailorId == request.auth.uid && (
           (resource.data.status == 'placed'
@@ -323,11 +329,11 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['retryAt'])) ||
           // 🚶 গ্রাহক নিজে দোকানে দেবেন-নেবেন — রাইডার নেই, তাই দর্জি নিজেই
           //    "কাপড় পেলাম" (accepted → stitching) আর "গ্রাহক নিয়ে গেছেন" (ready → delivered) চাপেন
-          (resource.data.get('deliveryMode', '') == 'self'
+          (resource.data.get('deliveryMode', '') in ['self', 'drop']
             && resource.data.status == 'accepted'
             && request.resource.data.status == 'stitching'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'stitchingAt'])) ||
-          (resource.data.get('deliveryMode', '') == 'self'
+          (resource.data.get('deliveryMode', '') in ['self', 'pick']
             && resource.data.status == 'ready'
             && request.resource.data.status == 'delivered'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveredAt'])) ||

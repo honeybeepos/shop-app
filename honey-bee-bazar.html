@@ -4931,10 +4931,40 @@ function tlrMyOrdersRender(list){
         ${o.status === "declined" && o.tailorNote ? `<div style="font-size:11.5px; color:var(--muted);">দর্জি বলেছেন: ${escapeHtml(o.tailorNote)}</div>` : ""}
         ${((bringM && o.status === "accepted") || (takeM && o.status === "ready")) && (o.tailorAddress || o.tailorPhone) ? `<div style="font-size:12px; margin-top:5px;">🚶 ${o.tailorAddress ? "📍 " + escapeHtml(o.tailorAddress) : ""}${o.tailorPhone ? ` · <a href="tel:${escapeHtml(o.tailorPhone)}" style="color:var(--amber); text-decoration:none;">📞 দর্জিকে কল</a>` : ""}</div>` : ""}
         ${rider}${bar}
+        ${o.status === "ready" && !o.returnChange ? (takeM
+          ? `<button type="button" data-tlr-ret="rider:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #38bdf8; background:rgba(56,189,248,0.1); color:#7dd3fc; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন</button>`
+          : `<button type="button" data-tlr-ret="self:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #4ade80; background:rgba(74,222,128,0.1); color:#86efac; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🚶 রাইডার লাগবে না — আমি নিজে নিয়ে আসব</button>`) : ""}
         ${o.status === "placed" ? `<button type="button" data-tlr-cancel="${escapeHtml(o.id)}" style="margin-top:7px; border:1px solid rgba(248,113,113,0.5); background:transparent; color:#fca5a5; border-radius:9px; padding:6px 12px; font-family:inherit; font-size:12px; font-weight:800; cursor:pointer;">✕ বাতিল করুন</button>` : ""}
       </div>`;
     }).join("")}
   </div>`;
+  box.querySelectorAll("[data-tlr-ret]").forEach(b=> b.onclick = async ()=>{
+    const [to, oid] = b.dataset.tlrRet.split(":");
+    const o = list.find(x=> x.id === oid); if(!o) return;
+    const ts = ()=> firebase.firestore.FieldValue.serverTimestamp();
+    const send = async (rc)=>{
+      b.disabled = true;
+      try{ await db.collection("tailorOrders").doc(oid).update({ returnChange: rc }); }
+      catch(e){ b.disabled = false; alert("বদলানো গেল না — রাইডার হয়তো এর মধ্যেই পোশাক নিতে রওনা দিয়েছেন।"); }
+    };
+    if(to === "self"){
+      if(!confirm("রাইডার লাগবে না? আপনি নিজে দোকান থেকে পোশাক নিয়ে আসবেন — ফেরতের ডেলিভারি চার্জ বাদ যাবে।")) return;
+      await send({ to:"self", at: ts() }); return;
+    }
+    if(!navigator.geolocation){ alert("এই ফোনে লোকেশন পাওয়া যায় না।"); return; }
+    b.disabled = true; b.textContent = "⏳ লোকেশন নেওয়া হচ্ছে…";
+    navigator.geolocation.getCurrentPosition(async (p)=>{
+      const loc = { lat: p.coords.latitude, lng: p.coords.longitude };
+      const tl = o.tailorLoc && o.tailorLoc.lat != null ? o.tailorLoc : null;
+      const charge = (typeof o.legCharge === "number" && o.legCharge > 0) ? o.legCharge : tlrLegCharge(tl ? tlrKm(loc, tl) : null);
+      let addr = ""; try{ addr = localStorage.getItem("hbTlrAddr") || ""; }catch(e){}
+      addr = (o.customerAddress || addr || "");
+      const a2 = prompt("রাইডার কোথায় পোশাক পৌঁছে দেবে? ঠিকানা লিখুন (এখনকার লোকেশনেই যাবে)", addr);
+      if(a2 === null){ b.disabled = false; b.textContent = "🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন"; return; }
+      if(!confirm("রাইডার পোশাক পৌঁছে দেবে — ফেরতের ডেলিভারি চার্জ ৳" + charge + " যোগ হবে। পাঠাব?")){ b.disabled = false; b.textContent = "🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন"; return; }
+      await send({ to:"rider", loc, addr: a2.trim().slice(0,150), at: ts() });
+    }, ()=>{ b.disabled = false; b.textContent = "🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন"; alert("লোকেশন পাওয়া যায়নি — ফোনের Location চালু করে অনুমতি দিন।"); }, { enableHighAccuracy:true, timeout:20000 });
+  });
   box.querySelectorAll("[data-tlr-cancel]").forEach(b=> b.onclick = async ()=>{
     if(!confirm("অর্ডারটা বাতিল করবেন?")) return;
     try{ await db.collection("tailorOrders").doc(b.dataset.tlrCancel).update({ status:"cancelled", cancelledAt: firebase.firestore.FieldValue.serverTimestamp() }); }
