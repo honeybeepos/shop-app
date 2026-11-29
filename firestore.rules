@@ -310,9 +310,25 @@ service cloud.firestore {
           && resource.data.status == 'placed'
           && request.resource.data.status == 'cancelled'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])) ||
+        // 👤 গ্রাহক — "আমি আসছি" জানানো (কাপড় দিতে / পোশাক নিতে)
+        (resource.data.customerUid == request.auth.uid
+          && ((resource.data.status == 'accepted' && resource.data.get('deliveryMode', '') in ['self', 'drop'])
+              || (resource.data.status == 'ready' && resource.data.get('deliveryMode', '') in ['self', 'pick']))
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.comingEta is int
+          && request.resource.data.comingEta >= 1 && request.resource.data.comingEta <= 240
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comingAt', 'comingEta'])) ||
+        // 👤 গ্রাহক — দর্জি পোশাক দিয়েছেন বলার পর "হ্যাঁ, পেয়েছি" নিশ্চিত করেন
+        (resource.data.customerUid == request.auth.uid
+          && resource.data.get('deliveryMode', '') in ['self', 'pick']
+          && resource.data.status == 'ready'
+          && resource.data.get('handoverAsk', null) != null
+          && request.resource.data.status == 'delivered'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveredAt'])) ||
         // 👤 গ্রাহক — তৈরি হওয়ার পর ফেরত নেওয়ার ধরন বদল (সার্ভার চার্জ/রাইডার ঠিক করে)
         (resource.data.customerUid == request.auth.uid
           && resource.data.status == 'ready'
+          && resource.data.get('handoverAsk', null) == null
           && request.resource.data.status == 'ready'
           && request.resource.data.returnChange.to in ['rider', 'self']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['returnChange'])) ||
@@ -333,10 +349,11 @@ service cloud.firestore {
             && resource.data.status == 'accepted'
             && request.resource.data.status == 'stitching'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'stitchingAt'])) ||
+          // 🤝 পোশাক দিয়েছেন — দর্জি শুধু গ্রাহকের নিশ্চিতকরণ চাইতে পারেন; "পৌঁছেছে" করবেন গ্রাহক নিজে
           (resource.data.get('deliveryMode', '') in ['self', 'pick']
             && resource.data.status == 'ready'
-            && request.resource.data.status == 'delivered'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'deliveredAt'])) ||
+            && request.resource.data.status == 'ready'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['handoverAsk'])) ||
           // 🏪 দোকানের অর্ডারে রাইডার পাওয়া না গেলে দর্জি পাঠানো বাতিল করতে পারেন (গ্রাহক নিজে নেবেন)
           (resource.data.get('source', '') == 'walkin'
             && resource.data.status == 'ready'
