@@ -4707,9 +4707,8 @@ async function tlrOpenOrder(designId){
     <div style="margin-top:10px;">${hbSocialIcons(d, true)}</div>
 
     <label style="${TLR_LBL}">📏 কার মাপে বানাবেন? — ${needTxt}</label>
-    ${ms.length
-      ? `<select id="tlrOrdMeasure" style="${TLR_IN}">${needs.length ? "" : `<option value="">মাপ ছাড়া (দর্জির সাথে কথা বলে নেব)</option>`}${msOpts}</select>`
-      : `<div style="font-size:12.5px; color:#fbbf24; padding:10px; border:1px dashed #fbbf24; border-radius:10px;">এখনো কোনো মাপ সেভ করা নেই।</div>`}
+    <select id="tlrOrdMeasure" style="${TLR_IN}">${needs.length ? "" : `<option value="">মাপ ছাড়া (দর্জির সাথে কথা বলে নেব)</option>`}${msOpts}<option value="__old">👕 মাপ নেই — পুরনো কাপড় সাথে দিয়ে দেব</option></select>
+    <div id="tlrOrdOldNote" style="display:none; margin-top:6px; font-size:12px; color:#fbbf24; line-height:1.5;">👕 গায়ে ঠিক লাগে এমন একটা পুরনো কাপড় (${needs.length ? (needs[0]==="pajama" ? "পায়জামা" : "জামা") : "পোশাক"}) দর্জির কাছে দিয়ে দেবেন — দর্জি ওটা থেকে মাপ নেবেন।</div>
     <button type="button" id="tlrOrdAddMeasure" style="margin-top:6px; border:0; background:transparent; color:var(--amber); font-weight:800; font-family:inherit; font-size:12.5px; cursor:pointer; padding:4px 0;">➕ নতুন মাপ যোগ করুন / মাপ ঠিক করুন</button>
 
     <div style="display:grid; grid-template-columns:1fr 1.4fr; gap:8px;">
@@ -4807,6 +4806,10 @@ async function tlrOpenOrder(designId){
   body.querySelectorAll(".tlrModeBtn").forEach(b=> b.onclick = ()=> setMode(b.dataset.mode));
   setMode(lastMode);
   body.querySelector("#tlrOrdQty").addEventListener("input", bill);
+  { const ms2 = body.querySelector("#tlrOrdMeasure"), on = body.querySelector("#tlrOrdOldNote");
+    const sync = ()=>{ on.style.display = ms2.value === "__old" ? "block" : "none"; };
+    if(!ms.length) ms2.value = "__old";
+    ms2.addEventListener("change", sync); sync(); }
   body.querySelector("#tlrOrdAddMeasure").onclick = ()=>{ sheet.style.display = "none"; showScreen("screenTailorMeasure"); tlrRender(); };
   body.querySelector("#tlrOrdLocBtn").onclick = ()=>{
     const btn = body.querySelector("#tlrOrdLocBtn"), txt = body.querySelector("#tlrOrdLocTxt");
@@ -4833,8 +4836,9 @@ async function tlrSubmitOrder(){
   if(!d) return;
   const needs = tlrNeeds(d.category);
   const sel = body.querySelector("#tlrOrdMeasure");
-  const m = sel && sel.value ? tlrMeasures().find(x=> x.id === sel.value) : null;
-  if(needs.length && !m){ err("📏 একটা মাপ বেছে নিন — না থাকলে \"➕ নতুন মাপ যোগ করুন\" চাপুন।"); return; }
+  const oldCloth = !!(sel && sel.value === "__old");
+  const m = sel && sel.value && !oldCloth ? tlrMeasures().find(x=> x.id === sel.value) : null;
+  if(needs.length && !m && !oldCloth){ err("📏 একটা মাপ বেছে নিন — না থাকলে \"➕ নতুন মাপ যোগ করুন\" চাপুন।"); return; }
   const qty = Math.round(Number(body.querySelector("#tlrOrdQty").value));
   if(!(qty >= 1 && qty <= 20)){ err("কয়টা বানাবেন — ১ থেকে ২০-এর মধ্যে লিখুন।"); return; }
   const phone = body.querySelector("#tlrOrdPhone").value.trim();
@@ -4854,7 +4858,7 @@ async function tlrSubmitOrder(){
     ...(self ? {} : { customerLoc: { lat: loc.lat, lng: loc.lng } }),
     tailorId: d.tailorId, tailorName: t.name || d.tailorName || "",
     designId: d.id, designTitle: d.title || "", category: d.category || "other", price: d.price, days: d.days || null,
-    qty, measure, note: body.querySelector("#tlrOrdNote").value.trim().slice(0,200),
+    qty, measure, ...(oldCloth ? { oldCloth: true } : {}), note: body.querySelector("#tlrOrdNote").value.trim().slice(0,200),
     status: "placed", createdAt: firebase.firestore.FieldValue.serverTimestamp(),
   };
   const btn = body.querySelector("#tlrOrdSubmit"); btn.disabled = true; btn.textContent = "⏳ পাঠানো হচ্ছে…";
