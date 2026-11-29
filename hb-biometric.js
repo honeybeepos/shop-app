@@ -13,9 +13,9 @@
   var C = window.Capacitor;
   if (!C || typeof C.isNativePlatform !== "function" || !C.isNativePlatform()) return;
   if (window.__hbBio) return;
-  var B = C.Plugins && C.Plugins.BiometricAuth;
-  if (!B) return;                       // প্লাগইন বিল্ডে না থাকলে চুপচাপ বাদ
   window.__hbBio = true;
+  function plug() { return C.Plugins && C.Plugins.BiometricAuth; }
+  var B = plug();
 
   var KEY = "hb-bio-lock";
   var AWAY_MS = 30000;                  // এতক্ষণের বেশি পেছনে থাকলে আবার লক
@@ -44,6 +44,7 @@
 
   /* ---- আঙুল চাওয়া ---- */
   function ask() {
+    B = plug(); if (!B) return Promise.resolve(false);
     if (busy) return Promise.resolve(false);
     busy = true;
     var msg = document.getElementById("hbBioMsg"); if (msg) msg.textContent = "";
@@ -65,7 +66,7 @@
   }
 
   function lockNow() {
-    if (!enabled()) return;
+    if (!enabled() || !plug()) return;
     showLock(); ask();
   }
 
@@ -82,8 +83,13 @@
   });
 
   /* ---- প্রোফাইলের সুইচ ---- */
+  function note(host, txt) {
+    host.innerHTML = '<div style="margin-top:10px;padding:10px 12px;background:rgba(255,255,255,0.05);border-radius:10px;font-size:12px;color:rgba(255,248,232,.7);line-height:1.6">🔒 ফিঙ্গারপ্রিন্ট লক — ' + txt + '</div>';
+  }
   window.hbBioRenderRow = function (host) {
     if (!host) return;
+    B = plug();
+    if (!B) { note(host, "এই অ্যাপ-সংস্করণে ফিঙ্গারপ্রিন্ট নেই। GitHub থেকে নতুন APK বানিয়ে বসান।"); return; }
     B.checkBiometry().then(function (r) {
       if (!r || !(r.isAvailable || r.deviceIsSecure)) {
         host.innerHTML = '<div style="margin-top:10px;padding:10px 12px;background:rgba(255,255,255,0.05);border-radius:10px;font-size:12px;color:rgba(255,248,232,.6)">🔒 ফিঙ্গারপ্রিন্ট লক — আগে ফোনের সেটিংসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন লক সেট করুন।</div>';
@@ -103,6 +109,6 @@
         });
       }
       draw();
-    }).catch(function () {});
+    }).catch(function (e) { note(host, "ফোনের নিরাপত্তা যাচাই চালু করা যায়নি (" + ((e && (e.code || e.message)) || "ত্রুটি") + ")।"); });
   };
 })();
