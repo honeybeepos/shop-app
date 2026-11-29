@@ -14,7 +14,7 @@
   if (!C || typeof C.isNativePlatform !== "function" || !C.isNativePlatform()) return;
   if (window.__hbBio) return;
   window.__hbBio = true;
-  function plug() { return C.Plugins && C.Plugins.BiometricAuth; }
+  function plug() { return C.Plugins && C.Plugins.NativeBiometric; }
   var B = plug();
 
   var KEY = "hb-bio-lock";
@@ -48,13 +48,12 @@
     if (busy) return Promise.resolve(false);
     busy = true;
     var msg = document.getElementById("hbBioMsg"); if (msg) msg.textContent = "";
-    return B.authenticate({
+    return B.verifyIdentity({
       reason: "Honey Bee Bazar খুলতে যাচাই করুন",
-      cancelTitle: "বাতিল",
-      allowDeviceCredential: true,
-      androidTitle: "Honey Bee Bazar",
-      androidSubtitle: "ফিঙ্গারপ্রিন্ট বা ফোনের PIN দিন",
-      androidConfirmationRequired: false
+      title: "Honey Bee Bazar",
+      subtitle: "ফিঙ্গারপ্রিন্ট বা ফোনের PIN দিন",
+      useFallback: true,
+      maxAttempts: 5
     }).then(function () {
       busy = false; unlockedAt = Date.now(); hideLock(); return true;
     }).catch(function () {
@@ -89,9 +88,9 @@
   window.hbBioRenderRow = function (host) {
     if (!host) return;
     B = plug();
-    if (!B) { note(host, "এই অ্যাপ-সংস্করণে ফিঙ্গারপ্রিন্ট নেই। GitHub থেকে নতুন APK বানিয়ে বসান।"); return; }
-    B.checkBiometry().then(function (r) {
-      if (!r || !(r.isAvailable || r.deviceIsSecure)) {
+    if (!B) { note(host, "এই অ্যাপ-সংস্করণে ফিঙ্গারপ্রিন্ট নেই। GitHub থেকে নতুন APK বানিয়ে বসান।<br><small style=\"opacity:.6\">প্লাগইন: " + Object.keys(C.Plugins || {}).join(", ") + "</small>"); return; }
+    B.isAvailable({ useFallback: true }).then(function (r) {
+      if (!r || !r.isAvailable) {
         host.innerHTML = '<div style="margin-top:10px;padding:10px 12px;background:rgba(255,255,255,0.05);border-radius:10px;font-size:12px;color:rgba(255,248,232,.6)">🔒 ফিঙ্গারপ্রিন্ট লক — আগে ফোনের সেটিংসে ফিঙ্গারপ্রিন্ট বা স্ক্রিন লক সেট করুন।</div>';
         return;
       }
