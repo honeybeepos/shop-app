@@ -28,12 +28,51 @@
    ============================================================ */
 
 const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
-const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onSchedule: onScheduleReal } = require("firebase-functions/v2/scheduler");
+/* ⏱️ ঘড়ি একত্র (২৬ অক্টোবর ২০২৬) — আগে ১৩টা আলাদা ঘড়ি-চালিত কাজ ছিল, আর Google প্রতি
+   একাউন্টে মাত্র ৩টা ফ্রি দেয় (তারপর প্রতিটা মাসে $০.১০)। এখন কোডে আগের মতোই
+   onSchedule("every N minutes", কাজ) লেখা থাকে, কিন্তু এটা আসল ঘড়ি বানায় না —
+   শুধু কাজটা তালিকায় তোলে। ফাইলের শেষে মাত্র ২টা আসল ঘড়ি (hbTickMinute আর
+   hbTickDaily) সময় দেখে যার পালা তাকে চালায়। নতুন কাজ যোগ করলেও ঘড়ি বাড়ে না। */
+const __HB_JOBS = [];
+function onSchedule(spec, fn) {
+  const s = typeof spec === "string" ? spec : (spec && spec.schedule) || "";
+  const m = /every\s+(\d+)\s+(minute|minutes|hour|hours)/i.exec(s);
+  const every = m ? (/hour/i.test(m[2]) ? Number(m[1]) * 60 : Number(m[1])) : 1440;
+  const job = { __hbJob: true, every, fn, name: "job" + __HB_JOBS.length };
+  __HB_JOBS.push(job);
+  return job;
+}
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue, Timestamp } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+// 🔔 অ্যান্ড্রয়েড অ্যাপ বন্ধ থাকলেও পুশ দেখানোর জন্য — সব send-এ android ব্লক জুড়ে দেয়
+function hbAndroid(m) {
+  if (!m || m.android) return m;
+  const d = m.data || {};
+  const n = m.notification || {};
+  return Object.assign({}, m, {
+    android: {
+      priority: "high",
+      ttl: 3600 * 1000,
+      notification: {
+        title: n.title || d.title || "Honey Bee",
+        body: n.body || d.body || "",
+        channelId: "hb_default",
+        tag: d.tag || undefined,
+      },
+    },
+  });
+}
+function hbMessaging() {
+  const m = getMessaging();
+  return {
+    send: (msg, dry) => m.send(hbAndroid(msg), dry),
+    sendEachForMulticast: (msg, dry) => m.sendEachForMulticast(hbAndroid(msg), dry),
+  };
+}
 const { getAuth } = require("firebase-admin/auth");
 const { getStorage } = require("firebase-admin/storage"); // 🖼️ Step 6 — orphan image cleanup-এর জন্য
 
@@ -68,7 +107,8 @@ const aviationstackApiKey = defineSecret("AVIATIONSTACK_API_KEY");
 // আসে না আর পেইড প্ল্যানে মাসিক খরচ — গণিতে একই ফল বিনামূল্যে পাওয়া যায়
 // বলে নির্ভরতাটা বাদ দেওয়া হয়েছে)।
 
-const OFFER_TIMEOUT_SECONDS = 60;
+const OFFER_TIMEOUT_SECONDS = 40; // ⏱️ প্রতি রাইডার ৪০ সেকেন্ড (অক্টোবর ২০২৬ — আগে ৬০)
+const MAX_RIDERS_PER_ORDER = 5;  // 🔁 এক অর্ডার সর্বোচ্চ ৫ জন রাইডারের কাছে, এক এক করে
 // রাইডার/এজেন্ট/হানি-বি — আয়ের ভাগ (Phase 5 ব্লুপ্রিন্ট অনুযায়ী: ৭০/২০/১০)
 const RIDER_SHARE = 0.7;
 // একজন রাইডারকে একসাথে সর্বোচ্চ কতগুলো চলমান (shipped) অর্ডার দেওয়া যাবে —
@@ -158,12 +198,13 @@ async function notifyLegacyDevices(shopId, shopName) {
     },
     data: { type: "delivery-call", shopId },
     webpush: {
+      headers: { Urgency: "high" },
       fcmOptions: { link: RIDER_MODE_URL },
     },
     tokens,
   };
 
-  const response = await getMessaging().sendEachForMulticast(message);
+  const response = await hbMessaging().sendEachForMulticast(message);
   const deadTokens = [];
   response.responses.forEach((r, idx) => {
     if (!r.success && r.error && r.error.code === "messaging/registration-token-not-registered") {
@@ -186,11 +227,11 @@ async function sendFcmToRider(riderId, title, body, data) {
     const token = riderDoc.exists ? riderDoc.data().fcmToken : null;
     if (!token) return false;
 
-    await getMessaging().send({
+    await hbMessaging().send({
       token,
       notification: { title, body },
       data: Object.assign({ type: "delivery-offer" }, data || {}),
-      webpush: { fcmOptions: { link: riderAppUrl(riderDoc.data()) } },
+      webpush: { headers: { Urgency: "high" }, fcmOptions: { link: riderAppUrl(riderDoc.data()) } },
     });
     console.log(JSON.stringify({ event: "FCM_SENT", riderId }));
     return true;
@@ -213,11 +254,11 @@ async function sendFcmToTransportDriver(driverId, title, body, data) {
     const token = driverDoc.exists ? driverDoc.data().fcmToken : null;
     if (!token) return false;
 
-    await getMessaging().send({
+    await hbMessaging().send({
       token,
       notification: { title, body },
       data: Object.assign({ type: "trip-update" }, data || {}),
-      webpush: { fcmOptions: { link: RIDER_MODE_URL } },
+      webpush: { headers: { Urgency: "high" }, fcmOptions: { link: RIDER_MODE_URL } },
     });
     console.log(JSON.stringify({ event: "DRIVER_FCM_SENT", driverId }));
     return true;
@@ -236,11 +277,11 @@ async function sendFcmToCustomer(customerUid, title, body, data) {
     const token = custDoc.exists ? custDoc.data().fcmToken : null;
     if (!token) return false;
 
-    await getMessaging().send({
+    await hbMessaging().send({
       token,
       notification: { title, body },
       data: Object.assign({ type: "trip-update" }, data || {}),
-      webpush: { fcmOptions: { link: BAZAR_APP_URL } },
+      webpush: { headers: { Urgency: "high" }, fcmOptions: { link: BAZAR_APP_URL } },
     });
     console.log(JSON.stringify({ event: "CUSTOMER_FCM_SENT", customerUid }));
     return true;
@@ -281,11 +322,11 @@ async function sendOrderPushToCustomer(uid, title, body, data) {
     } catch (e) { continue; }
     if (!token) continue;
     try {
-      await getMessaging().send({
+      await hbMessaging().send({
         token,
         notification: { title, body },
         data: Object.assign({ type: "order-status" }, data || {}),
-        webpush: { fcmOptions: { link: BAZAR_APP_URL } },
+        webpush: { headers: { Urgency: "high" }, fcmOptions: { link: (data && data.link) || BAZAR_APP_URL } }, // 🧵 সেলাই ঘরের খবর সরাসরি সেলাই ঘরে খোলে
       });
       console.log(JSON.stringify({ event: "CUSTOMER_FCM_SENT", uid, from: place.col }));
       return true;
@@ -325,11 +366,11 @@ async function sendFcmToMessengerUser(uid, title, body, data) {
     const token = userDoc.exists ? userDoc.data().fcmToken : null;
     if (!token) return false;
 
-    await getMessaging().send({
+    await hbMessaging().send({
       token,
       notification: { title, body },
       data: Object.assign({ type: "messenger-message" }, data || {}),
-      webpush: { fcmOptions: { link: BAZAR_APP_URL } },
+      webpush: { headers: { Urgency: "high" }, fcmOptions: { link: BAZAR_APP_URL } },
     });
     console.log(JSON.stringify({ event: "MESSENGER_FCM_SENT", uid }));
     return true;
@@ -459,15 +500,41 @@ exports.onDeliveryCall = onDocumentCreated(
 function riderEligibilityQuery() {
   return db.collection("riders")
     .where("online", "==", true)
-    .where("transportModeOn", "==", false)
+    // 🔀 ডেলিভারি আর যাত্রী এখন এক সাথে — Transport Mode চালু থাকলেও ডেলিভারি পান
     .where("status", "==", "active")
     .where("currentStatus", "==", "available");
 }
 
 async function dispatchOrderToNearestRider(orderId, orderData, excludeRiderIds) {
-  const shopDoc = await db.collection("shops").doc(orderData.shopId).get();
+  // 🔁 ৫ জন রাইডার কেউ নিলেন না → আর কারো ফোনে বাজানো হয় না; দোকান নিজে বেছে দেবে
+  //    (dispatchState "waiting_for_rider" হলে onOrderPushHub দোকানকে জানায়)
+  if ((excludeRiderIds || []).length >= MAX_RIDERS_PER_ORDER) {
+    console.log(JSON.stringify({ event: "MAX_RIDERS_TRIED", orderId }));
+    await db.collection("orderRequests").doc(orderId).set({ dispatchState: "waiting_for_rider" }, { merge: true });
+    return null;
+  }
+  // 🍽️ বিক্রেতা দোকান না রেস্টুরেন্ট — দুই জায়গাতেই দেখা (আগে শুধু দোকান দেখত,
+  //    তাই রেস্টুরেন্টের অর্ডারে রাইডার নাম/লোকেশন পেতেন না)
+  let shopDoc = await db.collection("shops").doc(orderData.shopId).get();
+  let pickupIsRestaurant = false;
+  if (!shopDoc.exists) {
+    const rDoc = await db.collection("restaurants").doc(orderData.shopId).get();
+    if (rDoc.exists) { shopDoc = rDoc; pickupIsRestaurant = true; }
+  }
   const shopData = shopDoc.exists ? shopDoc.data() : {};
-  const shopName = shopData.name || shopData.shopName || "দোকান";
+  const shopName = shopData.name || shopData.shopName || (pickupIsRestaurant ? "রেস্টুরেন্ট" : "দোকান");
+  const pickupAddress = shopData.address || shopData.shopAddress || (shopData.storeLocation && shopData.storeLocation.address) || null;
+  // 💰 এই দোকানের ডেলিভারি চার্জ — রসিদের সিল করা হিসাব থেকে (একাধিক দোকানের রসিদে নিজের দলেরটা)
+  let deliveryCharge = null;
+  try {
+    const dl = orderData.delivery || {};
+    if (dl.chargeId) {
+      const cs = await db.collection("orderDeliveryCharges").doc(dl.chargeId).get();
+      const g = cs.exists ? (cs.data().groups || []).find((x) => (x.sourceIds || []).includes(orderData.shopId)) : null;
+      if (g && typeof g.total === "number") deliveryCharge = g.total;
+    }
+    if (deliveryCharge == null && typeof dl.charge === "number" && dl.charge > 0) deliveryCharge = dl.charge;
+  } catch (e) { console.warn("DELIVERY_CHARGE_LOOKUP_FAILED", String(e && e.message || e)); }
   const shopMarketId = shopData.marketId || null;
   const storeLoc = shopData.storeLocation || null;
   const dropLoc = (orderData.deliveryLat != null && orderData.deliveryLng != null)
@@ -553,7 +620,9 @@ async function dispatchOrderToNearestRider(orderId, orderData, excludeRiderIds) 
     shopId: orderData.shopId, orderId, // 🔗 callId-এর জায়গায় orderId — একই কালেকশন পুনর্ব্যবহার
     riderId: chosen.id,
     status: "pending",
-    pickupName: shopName,
+    pickupName: shopName, pickupIsRestaurant, pickupAddress,
+    orderCode: orderData.orderCode || null, // 🧾 ইনভয়েস নম্বর — দোকানের রসিদে বড় করে যেটা ছাপা হয়
+    deliveryCharge,
     pickupLat: storeLoc ? storeLoc.lat : null, pickupLng: storeLoc ? storeLoc.lng : null,
     dropLat: dropLoc ? dropLoc.lat : null, dropLng: dropLoc ? dropLoc.lng : null,
     dropAddress: orderData.deliveryAddress || null, // ইতিমধ্যেই আছে — নতুন করে reverse-geocode করতে হয়নি
@@ -578,8 +647,8 @@ async function dispatchOrderToNearestRider(orderId, orderData, excludeRiderIds) 
 
   await sendFcmToRider(
     chosen.id,
-    "🚚 নতুন Delivery Order",
-    "আপনার কাছে একটি Delivery Offer এসেছে — ১ মিনিটের মধ্যে গ্রহণ করুন",
+    "📦 ডেলিভারি করতে ইচ্ছুক?",
+    `${shopName}${orderData.orderCode ? " · ইনভয়েস " + orderData.orderCode : ""}${deliveryCharge != null ? " · চার্জ ৳" + Math.round(deliveryCharge) : ""} — ৪০ সেকেন্ডের মধ্যে সাড়া দিন`,
     { offerId: offerRef.id, orderId }
   );
 
@@ -607,7 +676,8 @@ exports.onOrderConfirmed = onDocumentUpdated(
     // বেছে নিলে এই অর্ডারে selfDelivery:true লেখা হয় (শপ-ledger-app.html-এর
     // ordConfirmAcceptGroup())। তখন এখানে অটো-রাইডার-ডিসপ্যাচ শুরু হবে না —
     // শুধু কাস্টমারকে আলাদা মেসেজ দিয়ে জানানো হবে।
-    const isSelfDelivery = after.selfDelivery === true;
+    // 📦 কুরিয়ার অর্ডারে (দূরের ডেলিভারি) রাইডার খোঁজা হয় না — দোকান কুরিয়ারে পাঠায়
+    const isSelfDelivery = after.selfDelivery === true || (after.delivery && after.delivery.mode === "courier");
     console.log(JSON.stringify({ event: "ORDER_DISPATCH_STARTED", orderId, selfDelivery: isSelfDelivery }));
     await db.collection("orderRequests").doc(orderId).set(
       { dispatchState: isSelfDelivery ? "self_delivery" : "searching_rider" },
@@ -653,6 +723,9 @@ exports.onOfferResolved = onDocumentUpdated(
     if (before.status === after.status) return;
     if (after.status !== "skipped" && after.status !== "expired") return;
 
+    // 🧵 সেলাই ঘরের অফার — নিজের আলাদা পথে (নাহলে নিচের পুরনো পথে shopId না পেয়ে ভেঙে পড়ত)
+    if (after.tailorOrderId) { await tailorOfferResolved(event.params.offerId, after); return; }
+
     if (after.orderId) {
       // 🆕 orderRequests-চালিত অফার — পরের প্রার্থীকে খোঁজা
       console.log(JSON.stringify({ event: "OFFER_EXPIRED", orderId: after.orderId, riderId: after.riderId }));
@@ -688,6 +761,9 @@ exports.onOfferAccepted = onDocumentUpdated(
     const before = event.data.before.data();
     const after = event.data.after.data();
     if (before.status === after.status || after.status !== "accepted") return;
+
+    // 🧵 সেলাই ঘরের অফার
+    if (after.tailorOrderId) { await tailorOfferAccepted(event.params.offerId, after, event.data.after.ref); return; }
 
     if (after.orderId) {
       // 🆕 orderRequests-চালিত অফার — Firestore transaction দিয়ে ডুপ্লিকেট-এসাইনমেন্ট প্রতিরোধ
@@ -775,7 +851,7 @@ exports.onOfferAccepted = onDocumentUpdated(
   }
 );
 
-exports.checkExpiredOffers = onSchedule("every 2 minutes", async () => {
+exports.checkExpiredOffers = onSchedule("every 1 minutes", async () => {
   const now = Timestamp.now();
   const expiredSnap = await db.collection("deliveryOffers")
     .where("status", "==", "pending")
@@ -1042,7 +1118,8 @@ exports.parseShoppingIntent = onCall({ secrets: [geminiApiKey] }, async (request
     throw new HttpsError("invalid-argument", "text (string) প্রয়োজন");
   }
 
-  const apiKey = geminiApiKey.value();
+  // 💸 AI বন্ধ থাকলে (ডিফল্ট) সরাসরি নিয়ম-ভিত্তিক — খরচ শূন্য
+  const apiKey = (await mouLimits()).aiEnabled ? geminiApiKey.value() : "";
   if (apiKey) {
     try {
       const items = await geminiParse(text, apiKey);
@@ -1086,10 +1163,30 @@ async function mouGeminiReply(text, apiKey, history, image) {
   তবে ছবিতে কোনো প্রোডাক্ট/দাম থাকলেও সেটার দাম/স্টক অনুমান করে বলবে না।
 - শুধু JSON রিটার্ন করবে, অন্য কোনো টেক্সট না।
 
-ফরম্যাট: {"reply": "তোমার উত্তর", "mood": "happy" অথবা "idle" অথবা "serious"}
+ফরম্যাট: {"reply": "তোমার উত্তর", "mood": "happy" অথবা "idle" অথবা "serious", "action": {...}}
 - সাধারণ/হাসিখুশি কথায় mood হবে "happy"
 - গুরুত্বপূর্ণ/সমস্যার কথায় mood হবে "serious"
-- বাকি সব ক্ষেত্রে "idle"`;
+- বাকি সব ক্ষেত্রে "idle"
+
+🔎 action — গ্রাহক বাজারের কিছু খুঁজলে (তুমি নিজে খুঁজবে না, শুধু বলবে কী খুঁজতে হবে; Honey Bee-এর সার্ভার আসল ডেটা থেকে খুঁজে দেবে):
+- পণ্য/দাম জানতে চাইলে (যেমন "আলু কোথায় সস্তা", "এক কেজি চিনি লাগবে", "নাপা আছে?"):
+  {"type":"find_product","words":["পণ্যের সাধারণ বাংলা নাম","ইংরেজি/অন্য বানান"],"sort":"cheap" বা "best","maxPrice":সংখ্যা বা null}
+- দর্জি/সেলাই/জামা বানানো (যেমন "৬০০ টাকার নিচে দর্জি", "ব্লাউজ সেলাই"):
+  {"type":"find_tailor","words":["ডিজাইনের ধরন"],"category":"kameez"|"pajama"|"set"|"blouse"|"kids"|"other"|null,"maxPrice":সংখ্যা বা null,"sort":"cheap" বা "new"}
+- রেস্টুরেন্ট/খাবার অর্ডার: {"type":"find_restaurant","words":["খাবার বা রেস্টুরেন্টের নাম"]}
+- নিজের অর্ডারের খবর ("আমার অর্ডার কোথায়", "জামা কবে আসবে"): {"type":"my_orders"}
+- অন্য সব কথায়: {"type":"none"}
+- find_product/find_tailor/find_restaurant/my_orders action থাকলে reply-তে শুধু ছোট একটা ভূমিকা লিখবে; কোনো দাম, দোকানের নাম, স্টক বা অর্ডারের অবস্থা লিখবে না — ওগুলো সার্ভার আসল ডেটা থেকে বসাবে।
+- "words"-এ সম্বোধন/পরিমাণ (ভাই, এক কেজি, লাগবে) বাদ দিয়ে শুধু জিনিসের নাম দেবে।
+
+📘 অ্যাপ কীভাবে চলে — গ্রাহক কোনো অংশ কীভাবে ব্যবহার করবেন জানতে চাইলে (যেমন "সংগঠন কীভাবে কাজ করে", "দর্জির অর্ডার কীভাবে দেব", "লগইন কোথায়"):
+- উত্তর দেবে শুধু নিচের "অ্যাপ গাইড" থেকে। গাইডে যা নেই তা বানাবে না — তখন বলবে "এটা আমি ঠিক জানি না, Messenger-এ Honey Bee-কে জিজ্ঞেস করুন"।
+- এই ধরনের প্রশ্নে ১-২ বাক্যের সীমা নেই: সহজ ভাষায় ছোট ধাপে (১), ২), ৩)…) লিখবে, সর্বোচ্চ ৮ লাইন আর ৭০০ অক্ষর। প্রতিটা ধাপ নতুন লাইনে। গ্রাহক যে অংশ জানতে চাইলেন শুধু সেটুকু; পরে আরও জানতে চাইলে বাকিটা।
+- action হবে {"type":"app_help","topic":"shopping"|"tailor"|"ekadashi"|"restaurant"|"pharmacy"|"org"|"orders"|"other"} (topic গাইডের ভাগ অনুযায়ী)।
+
+===== অ্যাপ গাইড =====
+${MOU_GUIDE}
+===== গাইড শেষ =====`;
 
   // 🧠 history-র প্রতিটা টার্ন Gemini-এর role-ভিত্তিক contents-এ বসানো হয়
   // (আমাদের "mou" role → Gemini-এর "model" role) — এরপর সবশেষে চলতি বার্তাটা
@@ -1133,20 +1230,80 @@ async function mouGeminiReply(text, apiKey, history, image) {
   if (!parsed || typeof parsed.reply !== "string" || !parsed.reply.trim()) {
     throw new Error("Gemini রেসপন্সে reply নেই");
   }
+  // 🔎 action-ও অন্ধভাবে বিশ্বাস না — শুধু জানা ধরনগুলো, ছোট শব্দ, সংখ্যা যাচাই করে
+  const a = parsed.action && typeof parsed.action === "object" ? parsed.action : {};
+  const ALLOWED = ["find_product", "find_tailor", "find_restaurant", "my_orders", "app_help"];
+  const action = ALLOWED.includes(a.type) ? {
+    type: a.type,
+    words: Array.isArray(a.words) ? a.words.filter((w) => typeof w === "string").slice(0, 5).map((w) => w.slice(0, 40)) : [],
+    query: typeof a.query === "string" ? a.query.slice(0, 40) : "",
+    sort: ["cheap", "best", "new"].includes(a.sort) ? a.sort : null,
+    maxPrice: Number(a.maxPrice) > 0 && Number(a.maxPrice) < 10000000 ? Math.round(Number(a.maxPrice)) : null,
+    category: typeof a.category === "string" ? a.category : null,
+    topic: typeof a.topic === "string" ? a.topic.slice(0, 20) : null,
+  } : null;
   return {
     reply: parsed.reply.trim(),
     mood: validMoods.includes(parsed.mood) ? parsed.mood : "idle",
+    action,
   };
 }
+
+/* 🐝 মৌ-এর দৈনিক প্রশ্নের সীমা (Gemini-এর খরচ নিয়ন্ত্রণে) — mouUsage/{uid}-এ
+   আজকের তারিখ আর কতবার প্রশ্ন হলো। সীমা বদলাতে চাইলে appConfig/mou ডকে
+   {dailyAnon, dailyUser} বসালেই হবে, কোড বদলাতে হবে না। ফোন থেকে mouUsage
+   পড়া/লেখা যায় না (rules-এ কোনো match নেই = সব বন্ধ), শুধু সার্ভার লেখে। */
+// dailyIp — লগইন-পরিচয় ছাড়া আসা অনুরোধ এক ইন্টারনেট-ঠিকানা (IP) ধরে গোনা হয়; মোবাইল
+// নেটওয়ার্কে অনেকে একই IP ভাগ করেন, তাই এই সীমা একটু বড়
+const MOU_LIMIT_DEFAULT = { dailyAnon: 20, dailyUser: 60, dailyIp: 100 };
+let __mouCfg = null, __mouCfgAt = 0;
+async function mouLimits() {
+  if (__mouCfg && Date.now() - __mouCfgAt < 5 * 60 * 1000) return __mouCfg;
+  let c = {};
+  try { const d = await db.collection("appConfig").doc("mou").get(); if (d.exists) c = d.data() || {}; } catch (e) { /* ডিফল্টই চলবে */ }
+  __mouCfg = {
+    dailyAnon: Number(c.dailyAnon) > 0 ? Number(c.dailyAnon) : MOU_LIMIT_DEFAULT.dailyAnon,
+    dailyUser: Number(c.dailyUser) > 0 ? Number(c.dailyUser) : MOU_LIMIT_DEFAULT.dailyUser,
+    dailyIp: Number(c.dailyIp) > 0 ? Number(c.dailyIp) : MOU_LIMIT_DEFAULT.dailyIp,
+    // 💸 AI (Gemini) — ডিফল্ট বন্ধ, খরচ শূন্য। সুপার এডমিন appConfig/mou-তে
+    // aiEnabled: true বসালে তবেই চালু (বাজারের মৌ, দোকানদারের মৌ, Messenger উত্তর, শপিং লিস্ট)।
+    aiEnabled: c.aiEnabled === true,
+  };
+  __mouCfgAt = Date.now();
+  return __mouCfg;
+}
+async function mouTakeQuota(uid, signedIn) {
+  const lim = await mouLimits();
+  const max = signedIn ? lim.dailyUser : (String(uid).startsWith("ip_") ? lim.dailyIp : lim.dailyAnon);
+  const day = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10); // বাংলাদেশের তারিখ
+  const ref = db.collection("mouUsage").doc(uid);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.exists ? snap.data() : {};
+    const n = d.day === day ? Number(d.n) || 0 : 0;
+    if (n >= max) return { ok: false, max, signedIn };
+    tx.set(ref, { day, n: n + 1, updatedAt: FieldValue.serverTimestamp() });
+    return { ok: true, left: max - n - 1, max };
+  });
+}
+const mouTools = require("./mou-tools")({ db });
+const { MOU_GUIDE, MOU_GUIDE_LINKS } = require("./mou-guide"); // 📘 মৌ-এর অ্যাপ গাইড (অ্যাপ কীভাবে চলে)
+const mouFree = require("./mou-free")({ MOU_GUIDE }); // 🐝 বিনা খরচের মৌ (AI ছাড়া)
 
 exports.mouChat = onCall({ secrets: [geminiApiKey] }, async (request) => {
   // 🔒 Security — সম্পূর্ণ open/anonymous কল আটকাতে অন্তত একটা বৈধ Firebase
   // Auth সেশন লাগবে (anonymous sign-in-ও চলবে — customer-কে জোর করে
   // লগইন করতে বলা হচ্ছে না, শুধু random/unauthenticated script যেন
   // সরাসরি এই ফাংশন কল করতে না পারে)
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "চ্যাট করতে সেশন প্রয়োজন।");
-  }
+  /* 🐛 ঠিক করা (২৫ অক্টোবর ২০২৬): লগে দেখা গেল ফোন থেকে অনেক অনুরোধ লগইন-পরিচয়
+     ছাড়াই আসছে ("auth":"MISSING") — তখন আগে এখানেই আটকে যেত, আর গ্রাহক শুধু
+     "যোগাযোগ করা যাচ্ছে না" দেখতেন। এখন পরিচয় না থাকলেও মৌ উত্তর দেয়, তবে
+     খরচ নিয়ন্ত্রণে সেই ইন্টারনেট-ঠিকানার (IP) জন্য দিনে অতিথির সীমা, আর নিজের
+     অর্ডারের খবর শুধু লগইন করা গ্রাহক পান। */
+  const ip = String((request.rawRequest && (request.rawRequest.headers["x-forwarded-for"] || request.rawRequest.ip)) || "unknown").split(",")[0].trim();
+  const who = request.auth
+    ? { uid: request.auth.uid, key: request.auth.uid }
+    : { uid: null, key: "ip_" + require("crypto").createHash("sha256").update(ip).digest("hex").slice(0, 24) };
   const text = request.data && request.data.text;
   if (!text || typeof text !== "string" || !text.trim()) {
     throw new HttpsError("invalid-argument", "text (string) প্রয়োজন");
@@ -1183,6 +1340,46 @@ exports.mouChat = onCall({ secrets: [geminiApiKey] }, async (request) => {
     image = { mimeType: rawImage.mimeType, data: rawImage.data };
   }
 
+  // 🔢 দৈনিক সীমা — লগইন করা গ্রাহক বেশি, অতিথি (anonymous) কম
+  const tok = (request.auth && request.auth.token) || {};
+  const signedIn = !!request.auth && !(tok.firebase && tok.firebase.sign_in_provider === "anonymous");
+  let quota = { ok: true };
+  try { quota = await mouTakeQuota(who.key, signedIn); } catch (e) { console.warn("mou quota:", String(e && e.message || e)); }
+  if (!quota.ok) {
+    return {
+      reply: signedIn
+        ? `আজ আমরা অনেক কথা বললাম (${String(quota.max).replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[d])}টা প্রশ্ন)! 🐝 কাল আবার জিজ্ঞেস করবেন বন্ধু।`
+        : `আজকের ${String(quota.max).replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[d])}টা প্রশ্ন শেষ। 🐝 Google দিয়ে লগইন করলে আরও বেশি জিজ্ঞেস করতে পারবেন।`,
+      mood: "idle", engine: "limit",
+    };
+  }
+  // 📍 গ্রাহকের বাছা এলাকা (Bazar-এ যেটা বাছা আছে) — খোঁজা এই এলাকাতেই হবে
+  const area = request.data && request.data.area && typeof request.data.area === "object" ? request.data.area : {};
+
+  /* 💸 বিনা খরচের মৌ — AI বন্ধ থাকলে (ডিফল্ট) Gemini ডাকা হয় না।
+     লেখা থেকে শব্দ দেখে বোঝা হয় কী চাই (functions/mou-free.js), তারপর একই
+     আসল-ডেটা খোঁজা (mou-tools.js)। ছবি পাঠালে শুধু জানানো হয় যে এখন ছবি বোঝে না। */
+  if (!(await mouLimits()).aiEnabled) {
+    if (image && (!text.trim() || /এই ছবিতে কী দেখছ/.test(text))) {
+      return { reply: "এখন আমি ছবি বুঝতে পারি না 🐝 জিনিসের নাম লিখে জিজ্ঞেস করুন।", mood: "idle", engine: "free", left: quota.left };
+    }
+    const r = mouFree.route(text.trim());
+    if (r.help) {
+      const ln = MOU_GUIDE_LINKS[r.topic];
+      return { reply: r.reply, mood: "idle", engine: "free", action: "app_help",
+        results: ln ? [{ kind: "link", name: ln.name, href: ln.href, icon: ln.icon }] : [], left: quota.left };
+    }
+    if (!r.action) return { reply: r.reply, mood: r.mood || "idle", engine: "free", left: quota.left };
+    let tool = null;
+    try { tool = await mouTools.run(r.action, { area, uid: who.uid, signedIn }); }
+    catch (e) { console.warn(JSON.stringify({ event: "MOU_TOOL_FAILED", type: r.action.type, error: String(e && e.message || e) })); }
+    if (!tool) return { reply: "এই মুহূর্তে বাজারে খুঁজে দেখতে পারলাম না, একটু পরে আবার জিজ্ঞেস করবেন? 🐝", mood: "idle", engine: "free", left: quota.left };
+    let reply = mouTools.summary(tool.type, tool.results, r.action, tool.area);
+    if (tool.type === "find_product" && tool.results && !tool.results.length) reply += "\n\n" + mouFree.EXAMPLES;
+    return { reply, mood: tool.results && tool.results.length ? "happy" : "idle", engine: "free",
+      action: tool.type, results: tool.results || [], left: quota.left };
+  }
+
   const apiKey = geminiApiKey.value();
   if (!apiKey) {
     // 🛟 key সেট করা না থাকলেও ফাংশনটা crash না করে পরিষ্কার fallback দেয়
@@ -1192,10 +1389,36 @@ exports.mouChat = onCall({ secrets: [geminiApiKey] }, async (request) => {
 
   try {
     const result = await mouGeminiReply(text.trim(), apiKey, history, image);
+    // 🔎 গ্রাহক কিছু খুঁজলে আসল ডেটা — উত্তরের বাক্যও ডেটা থেকে বানানো (AI-এর দাম না)
+    // 📘 "কীভাবে কাজ করে" — উত্তর গাইড থেকে Gemini-এর নিজের ভাষায়; সাথে সেই অংশ খোলার কার্ড
+    if (result.action && result.action.type === "app_help") {
+      const ln = MOU_GUIDE_LINKS[result.action.topic];
+      console.log(JSON.stringify({ event: "MOU_CHAT_REPLIED", uid: who.uid, action: "app_help", topic: result.action.topic }));
+      return {
+        reply: result.reply.slice(0, 900), mood: result.mood, engine: "gemini-3.1-flash-lite", action: "app_help",
+        results: ln ? [{ kind: "link", name: ln.name, href: ln.href, icon: ln.icon }] : [], left: quota.left,
+      };
+    }
+    let tool = null;
+    if (result.action) {
+      try { tool = await mouTools.run(result.action, { area, uid: who.uid, signedIn }); }
+      catch (e) { console.warn(JSON.stringify({ event: "MOU_TOOL_FAILED", type: result.action.type, error: String(e && e.message || e) })); }
+    }
     console.log(JSON.stringify({
-      event: "MOU_CHAT_REPLIED", uid: request.auth.uid, historyLen: history.length, hasImage: !!image,
+      event: "MOU_CHAT_REPLIED", uid: who.uid, historyLen: history.length, hasImage: !!image,
+      action: result.action ? result.action.type : null, found: tool && tool.results ? tool.results.length : null,
     }));
-    return { reply: result.reply, mood: result.mood, engine: "gemini-3.1-flash-lite" };
+    if (tool) {
+      return {
+        reply: mouTools.summary(tool.type, tool.results, result.action, tool.area),
+        mood: tool.results && tool.results.length ? "happy" : "idle",
+        engine: "gemini-3.1-flash-lite", action: tool.type, results: tool.results || [], left: quota.left,
+      };
+    }
+    if (result.action) {
+      return { reply: "এই মুহূর্তে বাজারে খুঁজে দেখতে পারলাম না, একটু পরে আবার জিজ্ঞেস করবেন? 🐝", mood: "idle", engine: "gemini-3.1-flash-lite", left: quota.left };
+    }
+    return { reply: result.reply, mood: result.mood, engine: "gemini-3.1-flash-lite", left: quota.left };
   } catch (e) {
     console.warn(JSON.stringify({ event: "MOU_CHAT_FAILED", error: String(e && e.message || e) }));
     // 🛟 Step 7 — error হলেও গ্রাহক খালি হাতে ফেরত যান না, একটা উষ্ণ fallback বার্তা পান
@@ -1308,6 +1531,9 @@ function normalizeAviationstackFlight(raw) {
     arrivalGate: arr.gate || null,
 
     aircraft: aircraft.registration || aircraft.icao || null,
+    // 🕒 বিমানবন্দরের সময়-অঞ্চল (যেমন "Asia/Dhaka") — ঘড়ি দেখে আনুমানিক হিসাবের জন্য
+    departureTz: dep.timezone || null,
+    arrivalTz: arr.timezone || null,
 
     // 🛰️ Live position — শুধু flight active থাকা অবস্থায়, এবং শুধু
     // AviationStack-এর Real-Time Flight Tracking প্ল্যানে পাওয়া যায়
@@ -1337,242 +1563,342 @@ function normalizeAviationstackFlight(raw) {
   return normalized;
 }
 
-// ফ্লাইটের status অনুযায়ী Firestore cache-এর মেয়াদ (ms)
-function flightCacheTtlMs(status) {
-  switch (status) {
-    case "active":
-    case "diverted": return 3 * 60 * 1000; // ৩ মিনিট
-    case "scheduled": return 20 * 60 * 1000; // ২০ মিনিট
-    case "landed":
-    case "cancelled": return 45 * 60 * 1000; // ৪৫ মিনিট
-    default: return 10 * 60 * 1000; // unknown
+/* ==================== ✈️ ফ্লাইট — মাসে ১০০ অনুরোধে চালানোর নিয়ম (২৬ অক্টোবর ২০২৬) ====================
+   AviationStack-এর ফ্রি প্ল্যানে মাসে ১০০টা অনুরোধ। তাই:
+   ১) একটা ফ্লাইট (নম্বর + তারিখ) সর্বোচ্চ ৩ বার API — সাধারণত ২ বার:
+      • প্রথমবার: সেদিন প্রথম যে খোঁজেন। তথ্য flightCache-এ থাকে, বাকি সবাই
+        (২৪৯ জন যাত্রী/ড্রাইভার) সেখান থেকেই পান — API খরচ হয় না।
+      • দ্বিতীয়বার: কেউ চাপলে না — সার্ভার নিজে, নামার সময়ের ~২৫ মিনিট পরে
+        (কোথায় নামল, কখন নামল জানতে)। তখনো না নামলে নতুন সময়ের পরে ৩য় বার।
+   ২) মাঝের সময়টা ফোনের ঘড়ি দেখে হিসাব ("আনুমানিক ২ ঘণ্টা বাকি") — API ছাড়া।
+   ৩) নামার/বাতিলের খবর যাঁরা ফ্লাইটটা সেভ করে নজরে রেখেছেন সবাইকে একসাথে।
+   ৪) মাসের গোনা: flightUsage/{YYYY-MM}। নতুন ফ্লাইটের প্রথম খোঁজা ৯০ পর্যন্ত;
+      বাকি ১০টা চলমান ফ্লাইটের পরের খবরের জন্য রাখা। appConfig/flight-এ
+      {monthlyLimit, reserve} বসিয়ে বদলানো যায়।
+   ৫) ফ্রি প্ল্যানে শুধু আজকের ফ্লাইট — অন্য তারিখ চাইলে API না ডেকেই জানানো হয়। */
+
+const FLIGHT_MAX_HITS = 3;
+const FLIGHT_AFTER_ARRIVAL_MS = 25 * 60 * 1000;
+
+async function flightLimits() {
+  let c = {};
+  try { const d = await db.collection("appConfig").doc("flight").get(); if (d.exists) c = d.data() || {}; } catch (e) { /* ডিফল্ট */ }
+  const monthlyLimit = Number(c.monthlyLimit) > 0 ? Number(c.monthlyLimit) : 100;
+  const reserve = Number(c.reserve) >= 0 && c.reserve != null ? Number(c.reserve) : 10;
+  return { monthlyLimit, reserve };
+}
+/* kind: "first" (নতুন ফ্লাইট) | "followup" (চলমান ফ্লাইটের পরের খবর) */
+async function flightTakeBudget(kind) {
+  const lim = await flightLimits();
+  const month = new Date().toISOString().slice(0, 7);
+  const ref = db.collection("flightUsage").doc(month);
+  return db.runTransaction(async (t) => {
+    const d = await t.get(ref);
+    const n = d.exists ? Number(d.data().n) || 0 : 0;
+    const cap = kind === "first" ? lim.monthlyLimit - lim.reserve : lim.monthlyLimit;
+    if (n >= cap) return { ok: false, n, cap };
+    t.set(ref, { n: n + 1, [kind]: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return { ok: true, n: n + 1, cap };
+  });
+}
+
+/* বিমানবন্দরের স্থানীয় সময় ("2026-10-26T14:30:00+00:00" — শেষের +00:00 ভুল) → আসল UTC ms */
+function flightLocalToUtcMs(iso, tz) {
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return null;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  if (!tz) return guess; // সময়-অঞ্চল জানা না থাকলে যা আছে তাই
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date(guess)).reduce((o, p) => (o[p.type] = p.value, o), {});
+    const asLocal = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute);
+    return guess - (asLocal - guess);
+  } catch (e) { return guess; }
+}
+function flightTimes(f) {
+  const dep = flightLocalToUtcMs(f.actualDeparture || f.estimatedDeparture || f.scheduledDeparture, f.departureTz);
+  const arr = flightLocalToUtcMs(f.actualArrival || f.estimatedArrival || f.scheduledArrival, f.arrivalTz);
+  return { dep, arr };
+}
+
+/* ঘড়ি দেখে এখনকার আনুমানিক অবস্থা — API ছাড়া। চূড়ান্ত অবস্থায় (নেমেছে/বাতিল) কিছু বদলায় না। */
+function flightWithClock(f) {
+  const out = Object.assign({}, f);
+  if (!["scheduled", "active", "unknown"].includes(f.status)) { out.clock = null; return out; }
+  const { dep, arr } = flightTimes(f);
+  const now = Date.now();
+  const bnNum = (n) => String(n).replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[d]);
+  const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return (h ? bnNum(h) + " ঘণ্টা " : "") + bnNum(m % 60) + " মিনিট"; };
+  let clock = null;
+  if (dep && now < dep) {
+    out.stage = dep - now <= 45 * 60 * 1000 ? "boarding" : "scheduled";
+    clock = { phase: "before", text: `ছাড়তে আনুমানিক ${dur(dep - now)} বাকি` };
+  } else if (dep && arr && now < arr) {
+    out.stage = arr - now <= 30 * 60 * 1000 ? "approaching" : "in_air";
+    clock = { phase: "air", progress: Math.min(1, Math.max(0, (now - dep) / (arr - dep))), text: `✈️ আকাশে (আনুমানিক) — নামতে প্রায় ${dur(arr - now)} বাকি` };
+  } else if (arr && now >= arr) {
+    out.stage = "approaching";
+    clock = { phase: "due", progress: 1, text: "🛬 নামার সময় হয়ে গেছে — নিশ্চিত খবর কিছুক্ষণের মধ্যে আসবে" };
   }
+  if (clock) clock.estimate = true;
+  out.clock = clock;
+  return out;
+}
+function flightIsFinal(status) { return ["landed", "cancelled", "diverted"].includes(status); }
+function flightNextHitAt(f, hits) {
+  if (flightIsFinal(f.status) || hits >= FLIGHT_MAX_HITS) return null;
+  const { arr } = flightTimes(f);
+  const now = Date.now();
+  if (arr && arr + FLIGHT_AFTER_ARRIVAL_MS > now) return Timestamp.fromMillis(arr + FLIGHT_AFTER_ARRIVAL_MS);
+  return Timestamp.fromMillis(now + 60 * 60 * 1000); // সময় জানা নেই/পার হয়ে গেছে — ১ ঘণ্টা পরে
+}
+
+async function flightCallApi(params, apiKey) {
+  const q = new URLSearchParams(Object.assign({ access_key: apiKey }, params));
+  let apiRes;
+  try { apiRes = await fetch(`https://api.aviationstack.com/v1/flights?${q.toString()}`); }
+  catch (e) { throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।"); }
+  if (apiRes.status === 429) throw new HttpsError("resource-exhausted", "এই মুহূর্তে অনেক অনুরোধ হচ্ছে। একটু পরে আবার চেষ্টা করুন।");
+  if (!apiRes.ok) throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
+  let json; try { json = await apiRes.json(); } catch (e) { throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না।"); }
+  if (json.error) {
+    const code = String((json.error && (json.error.code || json.error.type)) || "");
+    console.warn(JSON.stringify({ event: "FLIGHT_API_LOGICAL_ERROR", code }));
+    if (/usage_limit|limit_reached/i.test(code)) throw new HttpsError("resource-exhausted", "এই মাসের ফ্লাইট-তথ্যের সীমা শেষ — নতুন মাসে আবার পাওয়া যাবে।");
+    if (/invalid_access_key|missing_access_key|inactive_user/i.test(code)) throw new HttpsError("unavailable", "ফ্লাইট সার্ভিসের চাবি (API key) ঠিক নেই — অ্যাডমিনকে জানান।");
+    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না।");
+  }
+  return Array.isArray(json.data) ? json.data : [];
 }
 
 exports.searchFlight = onCall({ secrets: [aviationstackApiKey] }, async (request) => {
+  if (!request.auth || (request.auth.token && request.auth.token.firebase && request.auth.token.firebase.sign_in_provider === "anonymous")) {
+    throw new HttpsError("unauthenticated", "ফ্লাইট দেখতে আগে লগইন করুন।");
+  }
   const data = request.data || {};
   const flightNumber = normalizeFlightNumber(data.flightNumber);
   const depIata = normalizeIata(data.departureIata);
   const arrIata = normalizeIata(data.arrivalIata);
   const flightDate = normalizeDateStr(data.flightDate);
-
-  // 🔎 দুই ধরনের সার্চ — ফ্লাইট নম্বর দিয়ে, অথবা Departure+Arrival Airport দিয়ে
-  // (Date ঐচ্ছিক, দুটোর সাথেই ব্যবহার করা যায়)
   if (!flightNumber && !(depIata && arrIata)) {
-    throw new HttpsError(
-      "invalid-argument",
-      "সঠিক ফ্লাইট নম্বর (যেমনঃ SV123) অথবা Departure ও Arrival Airport কোড (যেমনঃ DAC → DXB) দিন।"
-    );
+    throw new HttpsError("invalid-argument", "সঠিক ফ্লাইট নম্বর (যেমনঃ SV804) অথবা Departure ও Arrival Airport কোড (যেমনঃ JED → DAC) দিন।");
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const dhakaKey = new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10);
+  if (flightDate && flightDate !== todayKey && flightDate !== dhakaKey) {
+    throw new HttpsError("failed-precondition", "শুধু আজকের ফ্লাইট দেখা যায়। ফ্লাইটের দিন আবার খুঁজুন। ✈️");
   }
 
-  const todayKey = flightDate || new Date().toISOString().slice(0, 10);
   const cacheKey = flightNumber ? `fn_${flightNumber}_${todayKey}` : `route_${depIata}_${arrIata}_${todayKey}`;
   const cacheRef = db.collection("flightCache").doc(cacheKey);
 
-  try {
-    const cacheDoc = await cacheRef.get();
-    if (cacheDoc.exists) {
-      const cached = cacheDoc.data();
-      if (cached.expiresAt && cached.expiresAt.toMillis() > Date.now()) {
-        return { flights: cached.data, source: "cache" };
-      }
+  // ১) আগে কেউ খুঁজে থাকলে — সেখান থেকেই (API খরচ নেই)
+  const fromCache = async () => {
+    const d = await cacheRef.get();
+    if (!d.exists || !Array.isArray(d.data().data) || !d.data().data.length) return null;
+    const c = d.data();
+    // রুট-খোঁজা থেকে আসা তথ্য, এখন কেউ নম্বর দিয়ে খুঁজলেন → পরের খবরের সময় ঠিক করা
+    if (flightNumber && !c.interest && !c.final) {
+      const nh = flightNextHitAt(c.data[0], Number(c.hits) || 0);
+      await cacheRef.set({ interest: true, nextHitAt: nh }, { merge: true }).catch(() => {});
     }
-  } catch (e) {
-    console.warn(JSON.stringify({ event: "FLIGHT_CACHE_READ_FAILED", error: String((e && e.message) || e) }));
+    return { flights: c.data.map(flightWithClock), source: "cache", hits: Number(c.hits) || 0, final: !!c.final,
+      nextHitAt: c.nextHitAt && c.nextHitAt.toMillis ? c.nextHitAt.toMillis() : null };
+  };
+  const cached = await fromCache();
+  if (cached) return cached;
+
+  // ২) একসাথে দুজন খুঁজলে একবারই API — যে আগে "দখল" নেন তিনি ডাকেন, বাকিরা অপেক্ষা করেন
+  const claimed = await db.runTransaction(async (t) => {
+    const d = await t.get(cacheRef);
+    if (d.exists && d.data().pendingAt && Date.now() - d.data().pendingAt.toMillis() < 25000) return false;
+    t.set(cacheRef, { pendingAt: Timestamp.now() }, { merge: true });
+    return true;
+  });
+  if (!claimed) {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const c2 = await fromCache();
+      if (c2) return c2;
+    }
+    throw new HttpsError("unavailable", "একটু পরে আবার চেষ্টা করুন।");
   }
 
+  const release = () => cacheRef.set({ pendingAt: FieldValue.delete() }, { merge: true }).catch(() => {});
   const apiKey = aviationstackApiKey.value();
-  if (!apiKey) {
-    console.warn(JSON.stringify({ event: "FLIGHT_SEARCH_NO_API_KEY" }));
-    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
+  if (!apiKey) { await release(); throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না।"); }
+
+  const budget = await flightTakeBudget("first");
+  if (!budget.ok) {
+    await release();
+    throw new HttpsError("resource-exhausted", "এই মাসে নতুন ফ্লাইট খোঁজার সীমা শেষ। ✈️ আগে যে ফ্লাইটগুলো খোঁজা হয়েছে সেগুলো দেখা যাবে; নতুন মাসে আবার খোঁজা যাবে।");
   }
 
-  const params = new URLSearchParams({ access_key: apiKey });
-  if (flightNumber) params.set("flight_iata", flightNumber);
-  if (depIata) params.set("dep_iata", depIata);
-  if (arrIata) params.set("arr_iata", arrIata);
-  if (flightDate) params.set("flight_date", flightDate); // ⚠️ AviationStack-এর কিছু প্ল্যানে date-ফিল্টার সমর্থিত না-ও হতে পারে
-
-  let apiRes;
+  let results;
   try {
-    apiRes = await fetch(`https://api.aviationstack.com/v1/flights?${params.toString()}`);
-  } catch (e) {
-    console.warn(JSON.stringify({ event: "FLIGHT_SEARCH_NETWORK_ERROR", error: String((e && e.message) || e) }));
-    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
+    const params = {};
+    if (flightNumber) params.flight_iata = flightNumber;
+    if (depIata) params.dep_iata = depIata;
+    if (arrIata) params.arr_iata = arrIata;
+    results = await flightCallApi(params, apiKey);
+  } catch (e) { await release(); throw e; }
+  if (!results.length) {
+    await cacheRef.set({ pendingAt: FieldValue.delete(), emptyAt: Timestamp.now() }, { merge: true }).catch(() => {});
+    throw new HttpsError("not-found", "আজ এই ফ্লাইটের কোনো তথ্য পাওয়া যায়নি। নম্বরটা আবার দেখে নিন।");
   }
 
-  if (apiRes.status === 429) {
-    console.warn(JSON.stringify({ event: "FLIGHT_SEARCH_API_LIMIT" }));
-    throw new HttpsError("resource-exhausted", "এই মুহূর্তে অনেক অনুরোধ হচ্ছে। একটু পরে আবার চেষ্টা করুন।");
-  }
-  if (!apiRes.ok) {
-    console.warn(JSON.stringify({ event: "FLIGHT_SEARCH_API_ERROR", status: apiRes.status }));
-    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
-  }
+  const list = results.slice(0, 20).map((r) => Object.assign(normalizeAviationstackFlight(r), { flightDate: todayKey }));
+  const main = list[0];
+  const hits = 1;
+  await cacheRef.set({
+    cacheKey, flightDate: todayKey, data: list, hits, interest: !!flightNumber,
+    final: flightNumber ? flightIsFinal(main.status) : true, // রুটের তালিকার নিজের পরের খবর নেই
+    nextHitAt: flightNumber ? flightNextHitAt(main, hits) : null,
+    cachedAt: FieldValue.serverTimestamp(), lastApiUpdate: FieldValue.serverTimestamp(), pendingAt: FieldValue.delete(),
+  }, { merge: true });
 
-  let json;
-  try {
-    json = await apiRes.json();
-  } catch (e) {
-    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
+  // রুট-খোঁজায় আসা প্রতিটা ফ্লাইট আলাদা করে জমা — পরে নম্বর দিয়ে খুঁজলে API লাগবে না
+  if (!flightNumber) {
+    await Promise.all(list.filter((f) => f.flightNumber).map((f) => {
+      const ref = db.collection("flightCache").doc(`fn_${f.flightNumber}_${todayKey}`);
+      return db.runTransaction(async (t) => {
+        const d = await t.get(ref);
+        if (d.exists && Array.isArray(d.data().data) && d.data().data.length) return;
+        t.set(ref, { cacheKey: ref.id, flightDate: todayKey, data: [f], hits: 0, interest: false, final: flightIsFinal(f.status),
+          nextHitAt: null, cachedAt: FieldValue.serverTimestamp(), lastApiUpdate: FieldValue.serverTimestamp(), fromRoute: true }, { merge: true });
+      }).catch(() => {});
+    }));
   }
-  if (json.error) {
-    console.warn(JSON.stringify({ event: "FLIGHT_SEARCH_API_LOGICAL_ERROR", error: json.error }));
-    throw new HttpsError("unavailable", "বর্তমানে ফ্লাইট তথ্য পাওয়া যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।");
-  }
-
-  const results = Array.isArray(json.data) ? json.data : [];
-  if (results.length === 0) {
-    throw new HttpsError("not-found", "এই ফ্লাইটের কোনো তথ্য পাওয়া যায়নি। তথ্যগুলো আবার চেক করুন।");
-  }
-
-  // সর্বোচ্চ ২০টা রেজাল্ট normalize করে পাঠানো হয় (route সার্চে একাধিক ফ্লাইট আসতে পারে)
-  // flightDate সহ পাঠানো হয় — ক্লায়েন্ট Save/Track করলে এই তারিখটাই
-  // customers/{uid}/savedFlights-এ লাগবে (checkWatchedFlights-এর
-  // flightDate কোয়েরির সাথে মিলিয়ে)
-  const normalizedList = results.slice(0, 20).map((r) => Object.assign(normalizeAviationstackFlight(r), { flightDate: todayKey }));
-
-  // সবচেয়ে বেশি পরিবর্তনশীল (active) ফ্লাইট থাকলে তার ভিত্তিতে cache-মেয়াদ ঠিক হয়
-  const worstTtlStatus = normalizedList.some((f) => f.status === "active") ? "active" : (normalizedList[0] && normalizedList[0].status);
-  try {
-    await cacheRef.set({
-      cacheKey,
-      flightDate: todayKey,
-      data: normalizedList,
-      cachedAt: FieldValue.serverTimestamp(),
-      expiresAt: Timestamp.fromMillis(Date.now() + flightCacheTtlMs(worstTtlStatus)),
-      lastApiUpdate: FieldValue.serverTimestamp(),
-    });
-  } catch (e) {
-    console.warn(JSON.stringify({ event: "FLIGHT_CACHE_WRITE_FAILED", error: String((e && e.message) || e) }));
-  }
-
-  return { flights: normalizedList, source: "live" };
+  console.log(JSON.stringify({ event: "FLIGHT_API_FIRST", cacheKey, monthUsed: budget.n }));
+  return { flights: list.map(flightWithClock), source: "live", hits };
 });
 
-/* ==================== 🔔 Smart Flight Tracking — Phase 2 (Saved Flights + Notification) ====================
-   Login করা কাস্টমার customers/{uid}/savedFlights/{flightId}-এ (ক্লায়েন্ট
-   থেকে সরাসরি Firestore write, firestore.rules-এ owner-only) একটা ফ্লাইট
-   Save করতে পারবেন, চাইলে Tracking (trackingEnabled) চালু করতে পারবেন।
-   চালু থাকলে প্রতি ৫ মিনিটে নিচের checkWatchedFlights status/gate/সময়
-   পরিবর্তন চেক করে — পরিবর্তন পেলেই sendFcmToCustomer() দিয়ে পুশ পাঠায়
-   (আগে থেকেই ট্রিপ-আপডেটে ব্যবহৃত ফাংশন, শুধু data.type "flight-update")।
-   ফ্লাইট landed/cancelled/diverted (চূড়ান্ত অবস্থা) হয়ে গেলে tracking
-   নিজে থেকেই বন্ধ হয়ে যায়। ⚠️ collectionGroup("savedFlights") কোয়েরি
-   প্রথমবার চালানোর সময় Firestore একটা composite index চাইতে পারে —
-   Cloud Function log-এ auto-create লিংক দেখাবে, সেটায় ক্লিক করলেই হবে। */
+/* ==================== 🔔 নজরে রাখা ফ্লাইট — পরের খবর (সার্ভার নিজে, ৫ মিনিট পরপর দেখে) ====================
+   flightCache-এ যেসব ফ্লাইটের nextHitAt পার হয়েছে শুধু সেগুলোর জন্য API — সাধারণত
+   নামার সময়ের ~২৫ মিনিট পরে একবার। খবর বদলালে যাঁরা ফ্লাইটটা সেভ করে
+   নজর চালু রেখেছেন (customers/{uid}/savedFlights) সবাইকে নোটিফিকেশন। */
 function flightChangeNotificationText(flight) {
-  if (flight.status === "cancelled") {
-    return { title: "🔴 ফ্লাইট বাতিল হয়েছে", body: `${flight.flightNumber} ফ্লাইটটা বাতিল করা হয়েছে।` };
-  }
-  if (flight.status === "landed") {
-    return { title: "🛬 ফ্লাইট অবতরণ করেছে", body: `${flight.flightNumber} নিরাপদে পৌঁছে গেছে।` };
-  }
-  if (flight.status === "diverted") {
-    return { title: "↪️ ফ্লাইট ভিন্ন গন্তব্যে সরানো হয়েছে", body: `${flight.flightNumber}-এর গন্তব্য পরিবর্তন হয়েছে।` };
-  }
-  if (flight.isDelayed) {
-    return { title: "🟡 ফ্লাইট বিলম্বিত", body: `${flight.flightNumber} প্রায় ${flight.delayMinutes} মিনিট দেরিতে চলছে।` };
-  }
-  if (flight.status === "active") {
-    return { title: "🟢 ফ্লাইট আকাশে", body: `${flight.flightNumber} এখন উড়ছে।` };
-  }
-  return { title: "✈️ ফ্লাইটের তথ্য আপডেট হয়েছে", body: `${flight.flightNumber}-এর সর্বশেষ তথ্য দেখুন — Smart Flight Information-এ চেক করুন।` };
+  const where = flight.arrivalAirport || flight.arrivalIata || "";
+  if (flight.status === "cancelled") return { title: "🔴 ফ্লাইট বাতিল হয়েছে", body: `${flight.flightNumber} ফ্লাইটটা বাতিল করা হয়েছে।` };
+  if (flight.status === "landed") return { title: "🛬 ফ্লাইট নেমেছে", body: `${flight.flightNumber} ${where ? where + "-এ " : ""}নেমেছে।` };
+  if (flight.status === "diverted") return { title: "↪️ ফ্লাইট অন্য জায়গায় নেমেছে", body: `${flight.flightNumber}-এর গন্তব্য বদলেছে — ${where || "বিস্তারিত দেখুন"}।` };
+  if (flight.isDelayed) return { title: "🟡 ফ্লাইট দেরিতে", body: `${flight.flightNumber} প্রায় ${flight.delayMinutes} মিনিট দেরিতে চলছে।` };
+  if (flight.status === "active") return { title: "🟢 ফ্লাইট আকাশে", body: `${flight.flightNumber} এখনো উড়ছে।` };
+  return { title: "✈️ ফ্লাইটের খবর", body: `${flight.flightNumber}-এর সর্বশেষ তথ্য দেখুন।` };
 }
 
-exports.checkWatchedFlights = onSchedule({ schedule: "every 5 minutes", secrets: [aviationstackApiKey] }, async () => {
+exports.flightFollowups = onSchedule({ schedule: "every 5 minutes", secrets: [aviationstackApiKey] }, async () => {
   const apiKey = aviationstackApiKey.value();
-  if (!apiKey) {
-    console.warn(JSON.stringify({ event: "FLIGHT_WATCH_NO_API_KEY" }));
-    return;
-  }
-  const todayKey = new Date().toISOString().slice(0, 10);
-
-  let watchedDocs;
+  if (!apiKey) return;
+  let due;
   try {
-    const snap = await db.collectionGroup("savedFlights")
-      .where("trackingEnabled", "==", true)
-      .where("flightDate", "==", todayKey)
-      .get();
-    watchedDocs = snap.docs;
-  } catch (e) {
-    console.warn(JSON.stringify({ event: "FLIGHT_WATCH_QUERY_FAILED", error: String((e && e.message) || e) }));
-    return;
-  }
-  if (watchedDocs.length === 0) return;
-
-  for (const doc of watchedDocs) {
-    const saved = doc.data();
-    const flightNumber = saved.flightNumber;
-    const customerUid = doc.ref.parent.parent && doc.ref.parent.parent.id;
-    if (!flightNumber || !customerUid) continue;
-
+    due = await db.collection("flightCache").where("nextHitAt", "<=", Timestamp.now()).limit(5).get();
+  } catch (e) { console.warn(JSON.stringify({ event: "FLIGHT_FOLLOWUP_QUERY_FAILED", error: String(e && e.message || e) })); return; }
+  for (const doc of due.docs) {
+    const c = doc.data();
+    const old = Array.isArray(c.data) && c.data[0];
+    const hits = Number(c.hits) || 0;
+    if (!old || !old.flightNumber || c.final || hits >= FLIGHT_MAX_HITS) { await doc.ref.update({ nextHitAt: null }).catch(() => {}); continue; }
+    // দখল — একই ফ্লাইটে দুবার না
+    const ok = await db.runTransaction(async (t) => {
+      const d = await t.get(doc.ref);
+      const nh = d.data().nextHitAt;
+      if (!nh || nh.toMillis() > Date.now()) return false;
+      t.update(doc.ref, { nextHitAt: null });
+      return true;
+    }).catch(() => false);
+    if (!ok) continue;
+    const budget = await flightTakeBudget("followup");
+    if (!budget.ok) { console.warn(JSON.stringify({ event: "FLIGHT_FOLLOWUP_NO_BUDGET", id: doc.id })); continue; }
+    let f;
     try {
-      const cacheRef = db.collection("flightCache").doc(`fn_${flightNumber}_${todayKey}`);
-      let normalized = null;
+      const res = await flightCallApi({ flight_iata: old.flightNumber }, apiKey);
+      if (!res.length) continue;
+      f = Object.assign(normalizeAviationstackFlight(res[0]), { flightDate: c.flightDate });
+    } catch (e) { console.warn(JSON.stringify({ event: "FLIGHT_FOLLOWUP_API_FAILED", id: doc.id, error: String(e && e.message || e) })); continue; }
+    const newHits = hits + 1;
+    const final = flightIsFinal(f.status);
+    await doc.ref.set({ data: [f], hits: newHits, final, nextHitAt: final ? null : flightNextHitAt(f, newHits),
+      lastApiUpdate: FieldValue.serverTimestamp() }, { merge: true });
+    console.log(JSON.stringify({ event: "FLIGHT_API_FOLLOWUP", id: doc.id, status: f.status, hits: newHits, monthUsed: budget.n }));
 
-      const cacheDoc = await cacheRef.get();
-      if (cacheDoc.exists) {
-        const cached = cacheDoc.data();
-        if (cached.expiresAt && cached.expiresAt.toMillis() > Date.now() && Array.isArray(cached.data) && cached.data[0]) {
-          normalized = cached.data[0];
+    // 🔔 নজরে রাখা সবাইকে
+    try {
+      const snap = await db.collectionGroup("savedFlights")
+        .where("trackingEnabled", "==", true).where("flightDate", "==", c.flightDate).get();
+      for (const s of snap.docs) {
+        const sv = s.data();
+        if (sv.flightNumber !== f.flightNumber && sv.flightNumber !== old.flightNumber) continue;
+        const customerUid = s.ref.parent.parent && s.ref.parent.parent.id;
+        if (!customerUid) continue;
+        const changed = f.status !== sv.lastKnownStatus || f.estimatedArrival !== sv.lastKnownEstimatedArrival || f.arrivalIata !== sv.lastKnownArrivalIata;
+        const upd = { lastKnownStatus: f.status, lastKnownEstimatedArrival: f.estimatedArrival, lastKnownArrivalIata: f.arrivalIata || null,
+          lastKnownEstimatedDeparture: f.estimatedDeparture, lastKnownGate: f.departureGate, lastCheckedAt: FieldValue.serverTimestamp() };
+        if (final) upd.trackingEnabled = false;
+        await s.ref.update(upd).catch(() => {});
+        if (changed || final) {
+          const { title, body } = flightChangeNotificationText(f);
+          await sendFcmToCustomer(customerUid, title, body, { type: "flight-update", flightNumber: f.flightNumber || "", flightDate: c.flightDate });
         }
       }
+    } catch (e) { console.warn(JSON.stringify({ event: "FLIGHT_NOTIFY_FAILED", error: String(e && e.message || e) })); }
+  }
+});
 
-      if (!normalized) {
-        const params = new URLSearchParams({ access_key: apiKey, flight_iata: flightNumber, flight_date: todayKey });
-        const apiRes = await fetch(`https://api.aviationstack.com/v1/flights?${params.toString()}`);
-        if (!apiRes.ok) continue;
-        const json = await apiRes.json();
-        if (json.error) continue;
-        const results = Array.isArray(json.data) ? json.data : [];
-        if (results.length === 0) continue;
-        const normalizedList = results.slice(0, 20).map((r) => normalizeAviationstackFlight(r));
-        normalized = normalizedList[0];
-        await cacheRef.set({
-          cacheKey: `fn_${flightNumber}_${todayKey}`,
-          flightDate: todayKey,
-          data: normalizedList,
-          cachedAt: FieldValue.serverTimestamp(),
-          expiresAt: Timestamp.fromMillis(Date.now() + flightCacheTtlMs(normalized.status)),
-          lastApiUpdate: FieldValue.serverTimestamp(),
-        }).catch(() => {});
-      }
-      if (!normalized) continue;
-
-      const changed =
-        normalized.status !== saved.lastKnownStatus ||
-        normalized.estimatedDeparture !== saved.lastKnownEstimatedDeparture ||
-        normalized.estimatedArrival !== saved.lastKnownEstimatedArrival ||
-        normalized.departureGate !== saved.lastKnownGate;
-
-      const updatePayload = {
-        lastKnownStatus: normalized.status,
-        lastKnownEstimatedDeparture: normalized.estimatedDeparture,
-        lastKnownEstimatedArrival: normalized.estimatedArrival,
-        lastKnownGate: normalized.departureGate,
-        lastCheckedAt: FieldValue.serverTimestamp(),
-      };
-      // 🛬 চূড়ান্ত অবস্থায় পৌঁছালে আর ট্র্যাক করার দরকার নেই — Cloud
-      // Function-এর নিয়মিত খরচ/API-কল বাঁচাতে নিজে থেকেই বন্ধ হয়ে যায়
-      if (["landed", "cancelled", "diverted"].includes(normalized.status)) {
-        updatePayload.trackingEnabled = false;
-      }
-      await doc.ref.update(updatePayload).catch(() => {});
-
-      // 🔔 প্রথমবার status বসানোর সময় (saved.lastKnownStatus আগে সেট করা
-      // ছিল না) নোটিফিকেশন পাঠানো হয় না — শুধু প্রকৃত পরিবর্তনেই পাঠানো হয়
-      if (changed && saved.lastKnownStatus) {
-        const { title, body } = flightChangeNotificationText(normalized);
-        await sendFcmToCustomer(customerUid, title, body, {
-          type: "flight-update",
-          flightNumber,
-          flightDate: todayKey,
-        });
-      }
-    } catch (e) {
-      console.warn(JSON.stringify({ event: "FLIGHT_WATCH_CHECK_FAILED", flightNumber, error: String((e && e.message) || e) }));
+/* 👥 দোকানের স্টাফ (সাব-ইউজার) — মালিক ব্লক / আনব্লক / ডিলিট করতে পারেন।
+   স্টাফ চলে গেলে তাঁর লগইন যেন আর কাজ না করে: ব্লকে Firebase লগইন বন্ধ + সেশন বাতিল + users/members ডকে blocked চিহ্ন
+   (firestore.rules-এর myShopId() blocked দেখলে খালি ফেরায়, তাই বৈধ টোকেন থাকলেও দোকানের ডেটা পড়া-লেখা বন্ধ)।
+   ডিলিটে members + users ডক আর Firebase লগইন মুছে যায়। দোকানের আগের বিক্রি/খাতা অক্ষত থাকে।
+   শুধু ওই দোকানের নিজের মালিক (বা সুপার-অ্যাডমিন) পারেন; মালিক নিজেকে বা অন্য রোলের কাউকে পারেন না। */
+exports.shopStaffAction = onCall(async (request) => {
+  try {
+    const callerUid = request.auth && request.auth.uid;
+    if (!callerUid) throw new HttpsError("unauthenticated", "লগইন করা নেই।");
+    const { targetUid, action } = request.data || {};
+    if (!targetUid || !["block", "unblock", "delete"].includes(action)) {
+      throw new HttpsError("invalid-argument", "targetUid ও action (block/unblock/delete) দিতে হবে।");
     }
+    if (targetUid === callerUid) throw new HttpsError("permission-denied", "নিজের অ্যাকাউন্টে এটা করা যাবে না।");
+
+    const isSuper = (await db.collection("superadmins").doc(callerUid).get()).exists;
+    const cu = await db.collection("users").doc(callerUid).get();
+    const c = cu.exists ? cu.data() : {};
+    if (!isSuper && !(c.role === "admin" && c.shopId)) throw new HttpsError("permission-denied", "শুধু দোকানের মালিক এটা করতে পারবেন।");
+
+    const tu = await db.collection("users").doc(targetUid).get();
+    const t = tu.exists ? tu.data() : null;
+    const shopId = isSuper ? (t && t.shopId) : c.shopId;
+    if (!shopId) throw new HttpsError("not-found", "দোকান পাওয়া যায়নি।");
+    const memRef = db.collection("shops").doc(shopId).collection("members").doc(targetUid);
+    const mem = await memRef.get();
+    const isStaff = (t && t.role === "subuser" && t.shopId === shopId) || (mem.exists && mem.data().role === "subuser");
+    if (!isStaff) throw new HttpsError("permission-denied", "এটা আপনার দোকানের কোনো স্টাফ নন।");
+
+    const auth = getAuth();
+    if (action === "block") {
+      const mark = { blocked: true, blockedAt: FieldValue.serverTimestamp(), blockedBy: callerUid };
+      await db.collection("users").doc(targetUid).set(mark, { merge: true });
+      await memRef.set(mark, { merge: true });
+      try { await auth.updateUser(targetUid, { disabled: true }); await auth.revokeRefreshTokens(targetUid); }
+      catch (e) { if (e.code !== "auth/user-not-found") throw e; }
+    } else if (action === "unblock") {
+      const clear = { blocked: false, blockedAt: FieldValue.delete(), blockedBy: FieldValue.delete() };
+      await db.collection("users").doc(targetUid).set(clear, { merge: true });
+      await memRef.set(clear, { merge: true });
+      try { await auth.updateUser(targetUid, { disabled: false }); }
+      catch (e) { if (e.code !== "auth/user-not-found") throw e; }
+    } else {
+      await memRef.delete().catch(() => {});
+      await db.collection("users").doc(targetUid).delete().catch(() => {});
+      try { await auth.deleteUser(targetUid); }
+      catch (e) { if (e.code !== "auth/user-not-found") throw new HttpsError("internal", "ডেটা মুছেছে, কিন্তু লগইন মুছতে সমস্যা: " + e.message); }
+    }
+    await db.collection("adminAudit").add({ action: "staff_" + action, byUid: callerUid, targetUid, shopId, at: FieldValue.serverTimestamp() }).catch(() => {});
+    return { success: true, action, targetUid };
+  } catch (err) {
+    if (err instanceof HttpsError) throw err;
+    console.error("shopStaffAction ব্যর্থ:", err);
+    throw new HttpsError("internal", "করা যায়নি — " + (err && err.message ? err.message : String(err)));
   }
 });
 
@@ -1589,12 +1915,24 @@ exports.deleteAccount = onCall(async (request) => {
     }
 
     const { targetUid, accountType } = request.data || {};
-    if (!targetUid || !["shop", "agent", "rider", "driver"].includes(accountType)) {
-      throw new HttpsError("invalid-argument", "targetUid ও accountType (shop/agent/rider/driver) দিতে হবে।");
+    if (!targetUid || !["shop", "agent", "rider", "driver", "restaurant", "tailor"].includes(accountType)) {
+      throw new HttpsError("invalid-argument", "targetUid ও accountType (shop/agent/rider/driver/restaurant/tailor) দিতে হবে।");
     }
 
+    // 🔐 যার লগইন মুছতে হবে — দোকানের মালিকের uid দোকানের আইডি থেকে আলাদা হতে পারে
+    const authUids = new Set([targetUid]);
     if (accountType === "shop") {
+      const sd = await db.collection("shops").doc(targetUid).get();
+      if (sd.exists && sd.data().ownerUid) authUids.add(sd.data().ownerUid);
       await db.recursiveDelete(db.collection("shops").doc(targetUid));
+    } else if (accountType === "restaurant") {
+      // 🍽️ রেস্টুরেন্ট — মেনু, বিল সব সাবকালেকশনসহ
+      await db.recursiveDelete(db.collection("restaurants").doc(targetUid));
+    } else if (accountType === "tailor") {
+      // 🧵 সেলাই ঘর — দোকান, ডিজাইনগুলো (আলাদা ঘরে থাকে) সব
+      await db.recursiveDelete(db.collection("tailors").doc(targetUid));
+      const ds = await db.collection("tailorDesigns").where("tailorId", "==", targetUid).limit(500).get();
+      await Promise.all(ds.docs.map((d) => db.recursiveDelete(d.ref)));
     } else if (accountType === "agent") {
       await db.recursiveDelete(db.collection("agents").doc(targetUid));
     } else if (accountType === "rider") {
@@ -1602,15 +1940,21 @@ exports.deleteAccount = onCall(async (request) => {
     } else if (accountType === "driver") {
       await db.recursiveDelete(db.collection("transportDrivers").doc(targetUid));
     }
-    await db.collection("users").doc(targetUid).delete().catch(() => {});
+    // 💰 ক্রেডিট/সাবস্ক্রিপশনের খাতা আর এজেন্টের স্টকও
+    await db.recursiveDelete(db.collection("billing").doc(targetUid)).catch(() => {});
+    if (accountType === "agent") await db.recursiveDelete(db.collection("agentStock").doc(targetUid)).catch(() => {});
 
-    try {
-      await getAuth().deleteUser(targetUid);
-    } catch (e) {
-      if (e.code !== "auth/user-not-found") {
-        throw new HttpsError("internal", "Firestore ডেটা মুছে গেছে, কিন্তু Auth অ্যাকাউন্ট মুছতে সমস্যা হয়েছে: " + e.message);
+    for (const uid of authUids) {
+      await db.collection("users").doc(uid).delete().catch(() => {});
+      try {
+        await getAuth().deleteUser(uid);
+      } catch (e) {
+        if (e.code !== "auth/user-not-found") {
+          throw new HttpsError("internal", "Firestore ডেটা মুছে গেছে, কিন্তু Auth অ্যাকাউন্ট মুছতে সমস্যা হয়েছে: " + e.message);
+        }
       }
     }
+    await db.collection("adminAudit").add({ action: "deleteAccount", byUid: callerUid, targetUid, accountType, at: FieldValue.serverTimestamp() }).catch(() => {});
 
     return { success: true, deletedUid: targetUid, accountType };
   } catch (err) {
@@ -1737,6 +2081,7 @@ async function sealDeliveryForReceipt(docs, now) {
     const delivery = {
       chargeId, status: g ? g.status : quote.status,
       groupKey: g ? g.groupKey : null, charge: 0, sealedAt: FieldValue.serverTimestamp(),
+      mode: g && g.mode ? g.mode : "rider",   // দলের সব পণ্যেই থাকে, শুধু চার্জ-ধারকে নয়
     };
     if (g && g.status === "ok" && !holderOf[g.groupKey]) {
       holderOf[g.groupKey] = d.id;
@@ -1800,12 +2145,17 @@ exports.releaseHeldOrders = onSchedule({ schedule: "every 1 minutes", secrets: [
     if (sealed) {
       batch.set(db.collection("orderDeliveryCharges").doc(sealed.chargeId), sealed.snapshot, { merge: true });
     }
-    docs.forEach((d) => {
+    for (const d of docs) {
       const upd = { status: "pending", releasedAt: FieldValue.serverTimestamp() };
       if (sealed) upd.delivery = sealed.perDoc[d.id];
+      // 💰 অর্ডার-ফি চালু থাকলে গ্রাহকের তথ্য গ্রহণ পর্যন্ত লুকানো (billing.js)
+      try {
+        const hide = await __billing.maskOnRelease(d, batch, sealed ? sealed.perDoc[d.id] : (d.data().delivery || null));
+        if (hide) Object.assign(upd, hide);
+      } catch (e) { console.warn(JSON.stringify({ event: "BILLING_MASK_FAILED", error: String(e && e.message || e) })); }
       batch.set(d.ref, upd, { merge: true });
       released++;
-    });
+    }
   }
   if (released) await batch.commit();
   console.log(JSON.stringify({ event: "HELD_ORDERS_RELEASED", count: released, waitingForRoute: waiting }));
@@ -1887,7 +2237,7 @@ exports.notifyRestaurantNewOrder = onDocumentWritten(
       const item = after.productName || "খাবার";
       const qty = Number(after.qty) || 1;
 
-      await getMessaging().send({
+      await hbMessaging().send({
         token,
         notification: {
           title: "🔔 নতুন অর্ডার এসেছে!",
@@ -1898,7 +2248,7 @@ exports.notifyRestaurantNewOrder = onDocumentWritten(
           orderId: String(after.customerUid || event.params.orderId),
           shopId: String(after.shopId),
         },
-        webpush: { fcmOptions: { link: "/restaurant-pos.html" } },
+        webpush: { headers: { Urgency: "high" }, fcmOptions: { link: `${APP_DOMAIN}/restaurant-pos.html` } }, // ⚠️ আগে "/restaurant-pos.html" ছিল — Firebase পুরো https ঠিকানা ছাড়া পুশ পাঠাতেই রাজি হয় না, তাই রেস্টুরেন্টে নতুন অর্ডারের পুশ কখনো যেত না
       });
     } catch (err) {
       if (err && (err.code === "messaging/registration-token-not-registered" ||
@@ -1934,8 +2284,15 @@ exports.adminResetPassword = onCall(async (request) => {
     }
 
     const superAdminDoc = await db.collection("superadmins").doc(callerUid).get();
-    if (!superAdminDoc.exists) {
-      throw new HttpsError("permission-denied", "শুধু সুপার অ্যাডমিন এই কাজ করতে পারবেন।");
+    const isSuper = superAdminDoc.exists;
+    // 🧑‍💼 সুপার এডমিন না হলে — শুধু সক্রিয় এজেন্ট, এবং শুধু নিজের অধীনের রাইডার/ড্রাইভার/রেস্টুরেন্ট/সেলাই ঘরের জন্য
+    let agentDoc = null;
+    if (!isSuper) {
+      const ad = await db.collection("agents").doc(callerUid).get();
+      if (!ad.exists || (ad.data().status && ad.data().status !== "active")) {
+        throw new HttpsError("permission-denied", "শুধু সুপার অ্যাডমিন বা এজেন্ট এই কাজ করতে পারবেন।");
+      }
+      agentDoc = ad.data();
     }
 
     const { targetUid, accountType, newPassword } = request.data || {};
@@ -1952,7 +2309,7 @@ exports.adminResetPassword = onCall(async (request) => {
     // হচ্ছে — যাতে ভুল uid দিলে অন্য কারো পাসওয়ার্ড বদলে না যায়।
     const COLLECTION = {
       shop: "shops", rider: "riders", restaurant: "restaurants",
-      agent: "agents", transport_driver: "transportDrivers"
+      agent: "agents", transport_driver: "transportDrivers", tailor: "tailors"
     };
     const col = COLLECTION[accountType];
     if (!col) {
@@ -1964,6 +2321,18 @@ exports.adminResetPassword = onCall(async (request) => {
       throw new HttpsError("not-found", "এই একাউন্ট খুঁজে পাওয়া যায়নি।");
     }
 
+    // 🧑‍💼 এজেন্ট: নিজের অধীনের (assignedAgentId, না থাকলে একই বাজারের) রাইডার/ড্রাইভার/রেস্টুরেন্ট/সেলাই ঘর ছাড়া কারো না
+    if (!isSuper) {
+      if (!["rider", "transport_driver", "restaurant", "tailor"].includes(accountType)) {
+        throw new HttpsError("permission-denied", "এজেন্ট শুধু রাইডার, ড্রাইভার, রেস্টুরেন্ট আর সেলাই ঘরের পাসওয়ার্ড বদলাতে পারেন।");
+      }
+      const t = snap.data() || {};
+      const mine = t.assignedAgentId === callerUid || (!t.assignedAgentId && t.marketId && t.marketId === agentDoc.marketId);
+      if (!mine) {
+        throw new HttpsError("permission-denied", "এই একাউন্ট আপনার অধীনে নয়।");
+      }
+    }
+
     // দোকানের ক্ষেত্রে মালিকের uid আলাদা হতে পারে
     const authUid = (col === "shops" && snap.data().ownerUid) ? snap.data().ownerUid : targetUid;
 
@@ -1973,6 +2342,7 @@ exports.adminResetPassword = onCall(async (request) => {
     // কোথাও লেখা হয় না, শুধু ঘটনাটা লেখা হয়।
     await db.collection("adminAudit").add({
       action: "resetPassword",
+      byRole: isSuper ? "superadmin" : "agent",
       byUid: callerUid,
       targetUid: authUid,
       accountType,
@@ -2059,6 +2429,11 @@ async function dispatchTripToNearestDriver(tripId, tripData, excludeDriverIds) {
   candidates.forEach((d) => {
     d.distanceKm = haversineKm(tripData.pickupLat, tripData.pickupLng, d.liveLocation.lat, d.liveLocation.lng);
   });
+  candidates = candidates.filter((d) => d.distanceKm <= TRIP_MAX_KM); // 📏 ৪ কিমির বেশি দূরের চালক বাদ
+  if (candidates.length === 0) {
+    console.log(`পিকআপ থেকে ${TRIP_MAX_KM} কিমির মধ্যে কোনো অনলাইন ড্রাইভার নেই`);
+    return null;
+  }
   candidates.sort((a, b) => a.distanceKm - b.distanceKm);
   const nearest = candidates[0];
 
@@ -2298,7 +2673,185 @@ exports.cleanupOldHistory = onSchedule("every 24 hours", async () => {
   await Promise.all(oldPickups.docs.map((doc) => doc.ref.delete()));
   totalDeleted += oldPickups.size;
 
+  // ৪-৭. 👀 "গ্রাহক কী দেখছেন"-এর হিসাব — ৭ দিনের বেশি পুরনো হলে মুছে যায়
+  //   সুপার-এডমিন: activeSessions (lastHeartbeat)
+  //   POS: shopVisits, productViews (timestamp)
+  //   সেলাই ঘর: tailorDesignViews (lastAt — শেষবার দেখার সময়; ৭ দিনে আর না দেখলে মোছে)
+  //   একটা মাত্র ফিল্ডে "<" খোঁজা, তাই আলাদা index লাগে না। একবারে ৪০০টা করে মোছে,
+  //   অনেক জমে থাকলে প্রতিদিন কিছু কিছু করে শেষ হবে (একদিনে সর্বোচ্চ ~৮০০০টা প্রতি ঘর)।
+  const VIEW_LOGS = [
+    ["activeSessions", "lastHeartbeat"],
+    ["shopVisits", "timestamp"],
+    ["productViews", "timestamp"],
+    ["tailorDesignViews", "lastAt"],
+  ];
+  for (const [col, field] of VIEW_LOGS) {
+    let removed = 0;
+    try {
+      for (let round = 0; round < 20; round++) {
+        const snap = await db.collection(col).where(field, "<", sevenDaysAgo).limit(400).get();
+        if (snap.empty) break;
+        const batch = db.batch();
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+        removed += snap.size;
+        if (snap.size < 400) break;
+      }
+    } catch (e) {
+      console.error(`👀 ${col} পরিষ্কার করা যায়নি:`, e.message || e);
+    }
+    if (removed) console.log(`👀 ${col}: ৭ দিনের পুরনো ${removed}টা মুছে ফেলা হয়েছে`);
+    totalDeleted += removed;
+  }
+
+  // 📄 প্রেসক্রিপশন — expireAt (কোর্স শেষ + ৩ দিন, উত্তর না এলে ১০ দিন) পার হলে
+  //    Storage-এর ছবি আর Firestore-এর নথি (খাওয়ার নিয়মসহ) দুটোই মুছে ফেলা হয়
+  try {
+    let rxRemoved = 0;
+    const bucket = getStorage().bucket();
+    for (let round = 0; round < 10; round++) {
+      const snap = await db.collection("prescriptions").where("expireAt", "<", Timestamp.now()).limit(200).get();
+      if (snap.empty) break;
+      await Promise.all(snap.docs.map(async (d) => {
+        const path = d.data().photoPath;
+        if (path && /^prescriptions\//.test(path)) {
+          await bucket.file(path).delete().catch((e) => { if (e.code !== 404) console.warn("📄 ছবি মোছা যায়নি", path, e.message || e); });
+        }
+      }));
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      rxRemoved += snap.size;
+      if (snap.size < 200) break;
+    }
+    if (rxRemoved) console.log(`📄 মেয়াদ শেষ ${rxRemoved}টা প্রেসক্রিপশন (ছবি + নিয়ম) মুছে ফেলা হয়েছে`);
+  } catch (e) {
+    console.error("📄 প্রেসক্রিপশন পরিষ্কার করা যায়নি:", e.message || e);
+  }
+
   console.log(`🗑️ ৭ দিনের পুরনো ${totalDeleted}টা হিস্ট্রি রেকর্ড মুছে ফেলা হয়েছে`);
+});
+
+/* ==================== 📊 বাজারের রিপোর্ট (bazarStats) — ৭ দিনের পুরনো নিজে থেকে মোছা ====================
+   "কোন অংশে গ্রাহক বেশি" হিসাবের নথির নামই তারিখ (যেমন 2026-10-31, বাংলাদেশ সময়)।
+   তাই নামের তুলনা করেই পুরনোগুলো বেছে নেওয়া যায় — আলাদা index লাগে না।
+   এডমিন প্যানেলে "আজ" ও "৭ দিন" রিপোর্ট দেখা যায়, তাই ৭ দিন পর্যন্ত সব থাকে;
+   তার আগেরগুলোই শুধু মোছে। প্রতিদিন একবার চলে, একবারে ৪০০টা করে (বছরের শেষেও দিনে ১টাই মুছবে)।
+   ⚠️ অন্য কোনো কালেকশনে হাত দেয় না। */
+exports.cleanupOldBazarStats = onSchedule("every 24 hours", async () => {
+  const dhakaNow = new Date(Date.now() + 6 * 3600000);
+  const cutoffKey = new Date(dhakaNow.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+  let removed = 0;
+  try {
+    for (let round = 0; round < 10; round++) {
+      const snap = await db.collection("bazarStats")
+        .where("__name__", "<", db.collection("bazarStats").doc(cutoffKey))
+        .limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      removed += snap.size;
+      if (snap.size < 400) break;
+    }
+  } catch (e) {
+    console.error("📊 bazarStats পরিষ্কার করা যায়নি:", e.message || e);
+  }
+  if (removed) console.log(`📊 bazarStats: ${cutoffKey}-এর আগের ${removed}টা দিনের হিসাব মুছে ফেলা হয়েছে`);
+});
+
+/* ==================== 🔑 লগইন রিপোর্ট (loginLogs) — ৭ দিন পর নিজে থেকে মোছা ====================
+   loginLogs/{দিন}_{uid}-এর day ফিল্ড (ঢাকার তারিখ, "YYYY-MM-DD") কাটঅফের আগের হলে মুছে যায়।
+   একটাই ফিল্ডে "<" খোঁজা, তাই আলাদা index লাগে না। ⚠️ শুধু loginLogs কালেকশনে হাত দেয়। */
+exports.cleanupOldLoginLogs = onSchedule("every 24 hours", async () => {
+  const dhakaNow = new Date(Date.now() + 6 * 3600000);
+  const cutoffKey = new Date(dhakaNow.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+  let removed = 0;
+  try {
+    for (let round = 0; round < 10; round++) {
+      const snap = await db.collection("loginLogs").where("day", "<", cutoffKey).limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      removed += snap.size;
+      if (snap.size < 400) break;
+    }
+  } catch (e) {
+    console.error("🔑 loginLogs পরিষ্কার করা যায়নি:", e.message || e);
+  }
+  if (removed) console.log(`🔑 loginLogs: ${cutoffKey}-এর আগের ${removed}টা এন্ট্রি মুছে ফেলা হয়েছে`);
+});
+
+/* ==================== 🧹 ট্রিপ ও বুকিং হিস্ট্রি — ৭ দিন পর নিজে থেকে মোছা ====================
+   যাত্রীর "আমার ট্রিপ হিস্ট্রি" (trips), "আমার বুকিং" (transportBookings) আর ড্রাইভার অ্যাপের "আগের বুকিং" — সবই এই দুই কালেকশন থেকে আসে।
+   • trips: শেষ হওয়া (completed/cancelled/expired) আর ৭ দিনের পুরনো searching/waiting_selection মোছা হয়।
+     ⚠️ হিসেবে যায় না: ড্রাইভারের আগাম-বুকিং/সময়সূচির এন্ট্রি (hasSchedule:true)।
+   • transportBookings: শেষ হওয়া (completed/declined/cancelled) মোছা হয় শেষ বদলানোর ৭ দিন পর; পুরনো pending মোছা হয়;
+     accepted হলে — যাত্রার সময় বসানো থাকলে সেই সময়ের ৭ দিন পর, না থাকলে বুকিংয়ের ৭ দিন পর। ভবিষ্যতের বুকিং কখনো মোছা হয় না।
+   • চ্যাট (লেখা/ভয়েস) আর private নম্বর সাবকালেকশনসহ পুরোটা মোছে (recursiveDelete)।
+   • আয়ের হিসাব (dailyEarnings) আর রেটিং আলাদা জায়গায় — এগুলোতে হাত পড়ে না। */
+const HISTORY_KEEP_DAYS = 7;
+exports.cleanupOldTripAndBookingHistory = onSchedule("every 24 hours", async () => {
+  const cutoffMs = Date.now() - HISTORY_KEEP_DAYS * 86400000;
+  const cutoff = Timestamp.fromMillis(cutoffMs);
+  const ms = (v) => (v && typeof v.toMillis === "function") ? v.toMillis() : 0;
+  const TRIP_DONE = new Set(["completed", "cancelled", "expired"]);
+  const TRIP_STALE = new Set(["searching", "waiting_selection"]);
+  const BK_DONE = new Set(["completed", "declined", "cancelled"]);
+  const tripGone = (d) => d.hasSchedule !== true &&
+    (TRIP_DONE.has(d.status) ? Math.max(ms(d.updatedAt), ms(d.createdAt)) < cutoffMs : TRIP_STALE.has(d.status));
+  const bookingGone = (d) => {
+    if (BK_DONE.has(d.status)) return Math.max(ms(d.updatedAt), ms(d.createdAt)) < cutoffMs;
+    if (d.status === "accepted") return d.tripAt ? ms(d.tripAt) < cutoffMs : ms(d.createdAt) < cutoffMs;
+    return d.status === "pending"; // পুরনো (createdAt কাটঅফের আগের — নিচের কোয়েরিতেই সীমা)
+  };
+  async function sweep(col, gone) {
+    let removed = 0, last = null;
+    for (let page = 0; page < 10; page++) {
+      let q = db.collection(col).where("createdAt", "<", cutoff).orderBy("createdAt").limit(300);
+      if (last) q = q.startAfter(last);
+      const snap = await q.get();
+      if (snap.empty) break;
+      for (const d of snap.docs) {
+        try { if (gone(d.data())) { await db.recursiveDelete(d.ref); removed++; } }
+        catch (e) { console.error(`🧹 ${col}/${d.id} মোছা যায়নি:`, e.message || e); }
+      }
+      last = snap.docs[snap.docs.length - 1];
+      if (snap.size < 300) break;
+    }
+    return removed;
+  }
+  try {
+    const t = await sweep("trips", tripGone);
+    const b = await sweep("transportBookings", bookingGone);
+    if (t || b) console.log(`🧹 ${HISTORY_KEEP_DAYS} দিনের পুরনো হিস্ট্রি মোছা হয়েছে — ট্রিপ ${t}টা, বুকিং ${b}টা`);
+  } catch (e) {
+    console.error("🧹 ট্রিপ/বুকিং হিস্ট্রি পরিষ্কার করা যায়নি:", e.message || e);
+  }
+});
+
+/* ==================== 📝 মতামত (feedback) — ৯০ দিন পর নিজে থেকে মোছা ====================
+   feedback/{id}-এর createdAt (সার্ভারের সময়) ৯০ দিনের পুরনো হলে মুছে যায়।
+   একটা মাত্র ফিল্ডে "<" খোঁজা, তাই আলাদা index লাগে না। প্রতিদিন একবার, একবারে ৪০০টা করে।
+   ⚠️ শুধু feedback কালেকশনে হাত দেয়। */
+exports.cleanupOldFeedback = onSchedule("every 24 hours", async () => {
+  const cutoff = Timestamp.fromMillis(Date.now() - 90 * 86400000);
+  let removed = 0;
+  try {
+    for (let round = 0; round < 10; round++) {
+      const snap = await db.collection("feedback").where("createdAt", "<", cutoff).limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      removed += snap.size;
+      if (snap.size < 400) break;
+    }
+  } catch (e) {
+    console.error("📝 feedback পরিষ্কার করা যায়নি:", e.message || e);
+  }
+  if (removed) console.log(`📝 feedback: ৯০ দিনের পুরনো ${removed}টা উত্তর মুছে ফেলা হয়েছে`);
 });
 
 /* ==================== 🔐 Honey Messenger — প্রাইভেসি মোডের মেসেজ অটো-মুছে ফেলা ====================
@@ -2960,7 +3513,7 @@ async function tmPush(col, uid, title, body, data, link, withActions) {
     // "✅ গ্রহণ করুন / ❌ বাতিল করুন" বোতামসহ নোটিফিকেশন দেখাতে পারে
     // সবসময় শুধু data পাঠানো হয় — firebase-messaging-sw.js নিজে নোটিফিকেশন দেখায়,
     // তাই ডাবল নোটিফিকেশন হয় না আর চাপ দিলে ঠিক পাতাটাই খোলে
-    await getMessaging().send({
+    await hbMessaging().send({
       token,
       data: Object.assign({}, data, { link, title, body }, withActions ? { actions: "1" } : {}),
       webpush: { headers: { Urgency: "high" } },
@@ -3032,7 +3585,7 @@ async function pushToShop(shopId, payload) {
   const docs = snap.docs.filter((d) => d.data() && d.data().token);
   if (!docs.length) return false;
   const tokens = docs.map((d) => d.data().token);
-  const res = await getMessaging().sendEachForMulticast({
+  const res = await hbMessaging().sendEachForMulticast({
     tokens, data: hubData(Object.assign({ link: SHOP_POS_URL }, payload)), webpush: { headers: { Urgency: "high" } },
   });
   await Promise.all(res.responses.map((r, i) => (!r.success && DEAD_TOKEN(r.error)) ? docs[i].ref.delete().catch(() => {}) : null));
@@ -3043,7 +3596,7 @@ async function pushToRestaurant(rid, payload) {
   const token = snap.exists ? snap.data().fcmToken : null;
   if (!token) return false;
   try {
-    await getMessaging().send({ token, data: hubData(Object.assign({ link: RESTAURANT_POS_URL }, payload)), webpush: { headers: { Urgency: "high" } } });
+    await hbMessaging().send({ token, data: hubData(Object.assign({ link: RESTAURANT_POS_URL }, payload)), webpush: { headers: { Urgency: "high" } } });
     return true;
   } catch (e) {
     if (DEAD_TOKEN(e)) await snap.ref.update({ fcmToken: FieldValue.delete() }).catch(() => {});
@@ -3055,7 +3608,7 @@ async function pushToRiderHub(riderId, payload) {
   const token = snap.exists ? snap.data().fcmToken : null;
   if (!token) return false;
   try {
-    await getMessaging().send({ token, data: hubData(Object.assign({ link: riderAppUrl(snap.data()) }, payload)), webpush: { headers: { Urgency: "high" } } });
+    await hbMessaging().send({ token, data: hubData(Object.assign({ link: riderAppUrl(snap.data()) }, payload)), webpush: { headers: { Urgency: "high" } } });
     return true;
   } catch (e) {
     if (DEAD_TOKEN(e)) await snap.ref.update({ fcmToken: FieldValue.delete() }).catch(() => {});
@@ -3068,6 +3621,35 @@ async function pushToSeller(shopId, payload) {
   if (r.exists) return pushToRestaurant(shopId, payload);
   return pushToShop(shopId, payload);
 }
+
+/* 📄 প্রেসক্রিপশনের খবর —
+   ১) গ্রাহকের ছবি আপলোড শেষ হলে (photoReady) → ফার্মেসির সব ফোনে
+   ২) ফার্মেসি দাম/নিয়ম পাঠালে বা "নিতে পারব না" বললে → গ্রাহকের ফোনে
+   নোটিফিকেশনে কখনো ওষুধের নাম থাকে না — লক-স্ক্রিনে কেউ দেখে ফেললেও কিছু বোঝা যাবে না। */
+exports.onPrescriptionNotify = onDocumentWritten("prescriptions/{rxId}", async (event) => {
+  try {
+    const after = event.data.after.exists ? event.data.after.data() : null;
+    if (!after) return;
+    const b = event.data.before.exists ? event.data.before.data() : {};
+    const rxId = event.params.rxId;
+    if (after.photoReady === true && b.photoReady !== true && after.status === "new" && after.shopId) {
+      await pushToShop(after.shopId, {
+        type: "shop-new-rx", tag: `rx-${rxId}`, link: `${APP_DOMAIN}/pharmacy.html#rx`,
+        title: "📄 নতুন প্রেসক্রিপশন এসেছে",
+        body: `${after.customerName || "একজন গ্রাহক"} প্রেসক্রিপশন পাঠিয়েছেন — দেখে ওষুধ, দাম আর নিয়ম লিখে দিন।`,
+      });
+    }
+    if (after.status !== b.status && after.customerUid && (after.status === "quoted" || after.status === "rejected")) {
+      const quoted = after.status === "quoted";
+      await sendOrderPushToCustomer(after.customerUid,
+        quoted ? "📄 প্রেসক্রিপশনের উত্তর এসেছে" : "📄 প্রেসক্রিপশন নিয়ে ফার্মেসির খবর",
+        quoted ? "ফার্মেসি ওষুধ, দাম আর খাওয়ার নিয়ম পাঠিয়েছে — দেখে নিন।" : "ফার্মেসি এই প্রেসক্রিপশন নিতে পারছে না — কারণ দেখে নিন।",
+        { type: "rx", orderId: `rx-${rxId}`, link: `${BAZAR_APP_URL}?screen=pharmacy` });
+    }
+  } catch (e) {
+    console.error("onPrescriptionNotify ব্যর্থ:", e);
+  }
+});
 
 exports.onOrderPushHub = onDocumentWritten("orderRequests/{orderId}", async (event) => {
   try {
@@ -3165,24 +3747,45 @@ exports.onDeliveryCallAnswered = onDocumentUpdated("shops/{shopId}/deliveryCalls
    "আবার খুঁজুন" চাপলে আগের জনদের বাদ দিয়ে নতুন ৫ জন। */
 const TRIP_TURN_MS = 40 * 1000;
 const TRIP_QUEUE_SIZE = 5;
-const TRIP_MAX_KM = 25;
+const TRIP_MAX_KM = 4; // 📏 যাত্রীর পিকআপ থেকে ৪ কিমির বেশি দূরের চালক/রাইডার এই ট্রিপের অফার পাবে না (আগে ২৫ ছিল)
 
+/* 🚕 গাড়ির ধরন মিলিয়ে ড্রাইভার বাছা — যাত্রী CNG বাছলে শুধু CNG চালকের কাছে, ইজিবাইক বাছলে শুধু ইজিবাইক চালকের কাছে।
+   যাত্রীর ফর্মে ধরন বাছা বাধ্যতামূলক। বাছাইয়ের ধরন (trip.vehicleType) → চালকের vehicle.type (transportDrivers) এর তালিকা।
+   রাইডার (riders) এর vehicleType লেখা-ভিত্তিক, তাই লেখা দেখে ধরন চেনা হয়; চেনা না গেলে রাইডার বাদ। */
+const TRIP_VEHICLE_TYPES = { CNG: ["cng"], EasyBike: ["easy_bike"], Car: ["sedan"], Bike: ["bike"], Bus: ["hiace", "microbus"] };
+const WAIT_VEHICLE_TYPES = { AUTO: ["cng"], EASY: ["easy_bike"], CAR: ["sedan"], BIKE: ["bike"], BUS: ["hiace", "microbus"] };
+function riderTripType(v) {
+  const s = String(v || "").toLowerCase();
+  if (/easy|ইজি/.test(s)) return "easy_bike";
+  if (/bike|motor|বাইক|মোটর/.test(s)) return "bike";
+  if (/cng|auto|সিএনজি|অটো/.test(s)) return "cng";
+  if (/car|sedan|কার/.test(s)) return "sedan";
+  return "";
+}
 async function tripBuildQueue(trip, exclude) {
   const ex = new Set(exclude || []);
   const p = trip.pickupLocation || {};
   const hasPickup = p.lat != null && p.lng != null;
   const cands = [];
+  const allowedTypes = TRIP_VEHICLE_TYPES[trip && trip.vehicleType] || null; // ধরন না থাকলে (পুরনো ট্রিপ) ছাঁকনি নেই
   const busy = (x) => x.currentStatus === "on_trip" || x.currentStatus === "on_waiting";
   try {
-    const rs = await db.collection("riders").where("online", "==", true).where("transportModeOn", "==", true).get();
-    rs.docs.forEach((d) => { const r = d.data(); if (r.status && r.status !== "active") return; if (busy(r)) return; cands.push({ id: d.id, kind: "rider", loc: r.liveLocation }); });
+    const rs = await db.collection("riders").where("online", "==", true).get(); // 🔀 ডেলিভারি+যাত্রী এক সাথে
+    rs.docs.forEach((d) => { const r = d.data(); if (r.status && r.status !== "active") return; if (r.passengerOff !== false) return; /* 🛵 রাইডার নিজে যাত্রী-রিকোয়েস্ট চালু না করলে (ডিফল্ট বন্ধ) ট্রিপ যায় না */ if (busy(r)) return; if (allowedTypes && !allowedTypes.includes(riderTripType(r.vehicleType))) return; cands.push({ id: d.id, kind: "rider", loc: r.liveLocation }); });
   } catch (e) { console.warn("TRIP_QUEUE_RIDERS_FAILED", String(e && e.message || e)); }
   try {
     const ds = await db.collection("transportDrivers").where("driverStatus", "==", "online").get();
-    ds.docs.forEach((d) => { const r = d.data(); if (r.createdByAgent !== true) return; if (r.status === "blocked") return; if (busy(r)) return; cands.push({ id: d.id, kind: "driver", loc: r.liveLocation }); });
+    ds.docs.forEach((d) => { const r = d.data(); if (r.createdByAgent !== true && r.canReceivePassengerRequests !== true) return; if (r.status === "blocked") return; if (busy(r)) return; if (allowedTypes && !allowedTypes.includes((r.vehicle || {}).type)) return; cands.push({ id: d.id, kind: "driver", loc: r.liveLocation }); });
   } catch (e) { console.warn("TRIP_QUEUE_DRIVERS_FAILED", String(e && e.message || e)); }
   const seen = new Set();
   let list = cands.filter((c) => !ex.has(c.id) && !seen.has(c.id) && seen.add(c.id));
+  // 💰 ট্রান্সপোর্টে সাবস্ক্রিপশন চালু থাকলে — সাবস্ক্রিপশন ছাড়া চালক ও রাইডার বাদ (ডেলিভারি সবসময় ফ্রি, শুধু যাত্রী ট্রিপে সাবস্ক্রিপশন লাগে)
+  try {
+    const okDrivers = await __billing.driversWithSub(list.filter((c) => c.kind === "driver").map((c) => c.id));
+    if (okDrivers) list = list.filter((c) => c.kind !== "driver" || okDrivers.has(c.id));
+    const okRiders = await __billing.ridersWithSub(list.filter((c) => c.kind === "rider").map((c) => c.id));
+    if (okRiders) list = list.filter((c) => c.kind !== "rider" || okRiders.has(c.id));
+  } catch (e) { console.warn("TRIP_QUEUE_SUB_CHECK_FAILED", String(e && e.message || e)); }
   list.forEach((c) => {
     c.km = (hasPickup && c.loc && c.loc.lat != null) ? haversineKm(p.lat, p.lng, c.loc.lat, c.loc.lng) : null;
   });
@@ -3191,6 +3794,11 @@ async function tripBuildQueue(trip, exclude) {
   return list.slice(0, TRIP_QUEUE_SIZE);
 }
 
+// 🔗 চালকের টোকেন যে অ্যাপে নেওয়া (fcmApp) সেই অ্যাপেই নোটিফিকেশন খোলে: ড্রাইভার অ্যাপ → "যাত্রী ট্রিপ" পাতা,
+//    নইলে (পুরনো/ডেলিভারি-অ্যাপের ড্রাইভার মোড) আগের মতোই shop-ledger-app
+function tripDriverLink(fcmApp) {
+  return fcmApp === "honey-bee-driver.html" ? `${APP_DOMAIN}/honey-bee-driver.html#trips` : RIDER_MODE_URL;
+}
 async function tripPushTurn(tripId, trip, uid, kinds) {
   const title = `🚕 নতুন যাত্রী — গন্তব্য: ${trip.destination || "—"}`;
   const body = `${trip.fareType === "fixed" ? "নির্দিষ্ট ভাড়া " + (trip.proposedFare || "") + " · " : ""}শুধু আপনাকে পাঠানো হয়েছে — ৪০ সেকেন্ডের মধ্যে অ্যাপ খুলে সাড়া দিন।`;
@@ -3201,13 +3809,57 @@ async function tripPushTurn(tripId, trip, uid, kinds) {
   const token = snap.exists ? snap.data().fcmToken : null;
   if (!token) return false;
   try {
-    await getMessaging().send({ token, data: hubData(Object.assign({ link: RIDER_MODE_URL }, payload)), webpush: { headers: { Urgency: "high" } } });
+    await hbMessaging().send({ token, data: hubData(Object.assign({ link: tripDriverLink(snap.data().fcmApp) }, payload)), webpush: { headers: { Urgency: "high" } } });
     return true;
   } catch (e) {
     if (DEAD_TOKEN(e)) await snap.ref.update({ fcmToken: FieldValue.delete() }).catch(() => {});
     return false;
   }
 }
+
+/* ==================== 📡 "I Am Waiting On Road" — কাছের চালকদের ফোনে পুশ ====================
+   বাজার থেকে যাত্রী "রাস্তায় অপেক্ষা" চাপলে (passenger_waiting_queue/{id}, status WAITING) ২ কিমির মধ্যের অনলাইন চালকদের
+   (যাত্রী-রিকোয়েস্ট চালু + সাবস্ক্রিপশন ঠিক + ট্রিপে ব্যস্ত নন) ফোনে খবর যায় — অ্যাপ বন্ধ থাকলেও স্ট্যাটাস বারে দেখা যায়,
+   চাপলে ড্রাইভার অ্যাপের "যাত্রী ট্রিপ" পাতা খোলে। সবচেয়ে কাছের সর্বোচ্চ ১০ জন। ⚠️ যাত্রীর পরিচয়/সঠিক লোকেশন পুশে যায় না। */
+const WAITING_PUSH_KM = 2;
+const WAITING_PUSH_MAX = 10;
+exports.onWaitingPassengerCreated = onDocumentCreated("passenger_waiting_queue/{pid}", async (event) => {
+  try {
+    const p = event.data && event.data.data();
+    if (!p || p.status !== "WAITING" || !p.location) return;
+    const lat = p.location.latitude, lng = p.location.longitude;
+    if (lat == null || lng == null) return;
+    const wantTypes = (p.transport_types || []).flatMap((t) => WAIT_VEHICLE_TYPES[t] || []); // কিছু না বাছলে সবাই
+    const ds = await db.collection("transportDrivers").where("driverStatus", "==", "online").get();
+    let cands = [];
+    ds.docs.forEach((d) => {
+      const r = d.data();
+      if (r.createdByAgent !== true && r.canReceivePassengerRequests !== true) return;
+      if (r.status === "blocked" || r.currentStatus === "on_trip" || r.currentStatus === "on_waiting") return;
+      if (!r.fcmToken || !r.liveLocation || r.liveLocation.lat == null) return;
+      if (wantTypes.length && !wantTypes.includes((r.vehicle || {}).type)) return;
+      const km = haversineKm(lat, lng, r.liveLocation.lat, r.liveLocation.lng);
+      if (km <= WAITING_PUSH_KM) cands.push({ id: d.id, ref: d.ref, token: r.fcmToken, km, app: r.fcmApp });
+    });
+    if (!cands.length) return;
+    try {
+      const ok = await __billing.driversWithSub(cands.map((c) => c.id));
+      if (ok) cands = cands.filter((c) => ok.has(c.id));
+    } catch (e) { console.warn("WAITING_PUSH_SUB_CHECK_FAILED", String(e && e.message || e)); }
+    cands.sort((a, b) => a.km - b.km);
+    cands = cands.slice(0, WAITING_PUSH_MAX);
+    await Promise.all(cands.map(async (c) => {
+      const dist = c.km < 1 ? Math.max(50, Math.round(c.km * 1000 / 50) * 50) + " মিটার" : c.km.toFixed(1) + " কিমি";
+      try {
+        await hbMessaging().send({
+          token: c.token,
+          data: hubData({ type: "waiting-passenger", tag: `waiting-${event.params.pid}`, title: "📡 কাছে যাত্রী অপেক্ষা করছেন", body: `প্রায় ${dist} দূরে একজন যাত্রী রাস্তায় অপেক্ষা করছেন — অ্যাপ খুলে তুলে নিন।`, link: tripDriverLink(c.app) }),
+          webpush: { headers: { Urgency: "high" } },
+        });
+      } catch (e) { if (DEAD_TOKEN(e)) await c.ref.update({ fcmToken: FieldValue.delete() }).catch(() => {}); }
+    }));
+  } catch (e) { console.warn("WAITING_PUSH_FAILED", String(e && e.message || e)); }
+});
 
 async function tripAdvance(ref, force) {
   return db.runTransaction(async (tx) => {
@@ -3270,4 +3922,366 @@ exports.advanceTripDispatch = onSchedule("every 1 minutes", async () => {
   const snap = await db.collection("trips").where("dispatch.active", "==", true).limit(100).get();
   if (snap.empty) return;
   await Promise.all(snap.docs.map((doc) => tripAdvance(doc.ref, false).catch((e) => console.warn("TRIP_ADVANCE_FAILED", doc.id, String(e && e.message || e)))));
+});
+
+/* ==================== 🧵 সেলাই ঘর — অর্ডার, রাইডার আর পুশ (অক্টোবর ২০২৬) ====================
+   ধাপগুলো (tailorOrders/{id}.status):
+     placed → (দর্জি) accepted → (রাইডার নিলেন) collecting → (দর্জিকে দিলেন) stitching
+            → (দর্জি) ready → (রাইডার নিলেন) returning → (গ্রাহককে দিলেন) delivered
+     placed → declined (দর্জি) / cancelled (গ্রাহক)
+   রাইডার দুইবার লাগে: কাপড় আনা (গ্রাহক → দর্জি) আর পোশাক ফেরত (দর্জি → গ্রাহক)।
+   দুইবারই বাজারের অর্ডারের মতো — একজন একজন করে সর্বোচ্চ ৫ জন, প্রত্যেকে ৪০ সেকেন্ড।
+   ডেলিভারি চার্জ সার্ভারেই হিসাব হয় (গ্রাহক নিজে লিখে কম দিতে পারেন না)।
+   Google Maps-এর খরচ নেই — সোজা দূরত্ব (haversine) দিয়ে হিসাব। */
+const TAILOR_APP_URL = `${APP_DOMAIN}/tailor-app.html`;
+const TAILOR_BAZAR_URL = `${APP_DOMAIN}/honey-bee-bazar.html?screen=tailor`;
+// 💰 প্রতি যাত্রা (একদিক): ৩০ + কিমি প্রতি ১২ টাকা, কমপক্ষে ৪০, বেশি হলে ৩০০ — bazar-এর tlrLegCharge()-এর সাথে হুবহু এক
+const TAILOR_LEG_BASE = 30, TAILOR_LEG_PER_KM = 12, TAILOR_LEG_MIN = 40, TAILOR_LEG_MAX = 300;
+const TAILOR_RIDER_MAX_KM = 25;
+function tailorLegCharge(km) {
+  if (km == null || !isFinite(km)) return TAILOR_LEG_MIN;
+  return Math.min(TAILOR_LEG_MAX, Math.max(TAILOR_LEG_MIN, Math.round(TAILOR_LEG_BASE + TAILOR_LEG_PER_KM * km)));
+}
+
+// 🧵 দর্জির ফোনে — টোকেন tailors/{id}/private/push-এ (দোকানের নথি সবাই পড়তে পারে, তাই টোকেন আলাদা ঘরে)
+async function pushToTailor(tailorId, payload) {
+  try {
+    const ref = db.collection("tailors").doc(tailorId).collection("private").doc("push");
+    const snap = await ref.get();
+    const token = snap.exists ? snap.data().token : null;
+    if (!token) return false;
+    try {
+      await hbMessaging().send({ token, data: hubData(Object.assign({ link: TAILOR_APP_URL }, payload)), webpush: { headers: { Urgency: "high" } } });
+      return true;
+    } catch (e) {
+      if (DEAD_TOKEN(e)) await ref.delete().catch(() => {});
+      return false;
+    }
+  } catch (e) {
+    console.warn(JSON.stringify({ event: "TAILOR_PUSH_FAILED", tailorId, error: String(e && e.message || e) }));
+    return false;
+  }
+}
+
+async function dispatchTailorLeg(orderId, o, excludeRiderIds) {
+  const ref = db.collection("tailorOrders").doc(orderId);
+  const leg = o.status === "ready" ? "return" : "pickup";
+  const exclude = excludeRiderIds || [];
+  const setDispatch = (d) => ref.set({ dispatch: d }, { merge: true });
+  if (exclude.length >= MAX_RIDERS_PER_ORDER) {
+    await setDispatch({ leg, state: "waiting_for_rider", offered: exclude, offerId: null });
+    return null;
+  }
+  const custLoc = o.customerLoc && o.customerLoc.lat != null ? o.customerLoc : null;
+  const tlLoc = o.tailorLoc && o.tailorLoc.lat != null ? o.tailorLoc : null;
+  const from = leg === "pickup" ? custLoc : tlLoc;
+  const to = leg === "pickup" ? tlLoc : custLoc;
+
+  const snap = await riderEligibilityQuery().get();
+  const cands = snap.docs
+    .filter((d) => !exclude.includes(d.id))
+    .map((d) => {
+      const r = { id: d.id, ...d.data() };
+      r.km = (from && r.liveLocation && r.liveLocation.lat != null)
+        ? haversineKm(from.lat, from.lng, r.liveLocation.lat, r.liveLocation.lng) : null;
+      return r;
+    })
+    // কাপড় যেখান থেকে তুলতে হবে তার ২৫ কিমির মধ্যে; লোকেশন না থাকলে শুধু তখনই নেওয়া হয় যখন জায়গাটাই অজানা
+    .filter((r) => from ? (r.km != null && r.km <= TAILOR_RIDER_MAX_KM) : true)
+    .sort((a, b) => (a.km == null ? Infinity : a.km) - (b.km == null ? Infinity : b.km));
+
+  if (!cands.length) {
+    console.log(JSON.stringify({ event: "TAILOR_NO_RIDER", orderId, leg }));
+    await setDispatch({ leg, state: "waiting_for_rider", offered: exclude, offerId: null });
+    return null;
+  }
+  const r = cands[0];
+  const legCharge = typeof o.legCharge === "number" ? o.legCharge : TAILOR_LEG_MIN;
+  const offerRef = await db.collection("deliveryOffers").add({
+    tailorOrderId: orderId, leg, riderId: r.id, status: "pending",
+    jobKind: "tailor",
+    jobLabel: leg === "pickup" ? "🧵 সেলাই — গ্রাহকের কাপড় দর্জির কাছে" : "🧵 সেলাই — তৈরি পোশাক গ্রাহকের কাছে",
+    pickupName: leg === "pickup" ? `👤 ${o.customerName || "গ্রাহক"} (কাপড় আনুন)` : `🧵 ${o.tailorName || "সেলাই ঘর"}`,
+    pickupIsRestaurant: false,
+    pickupAddress: leg === "pickup" ? (o.customerAddress || null) : (o.tailorAddress || null),
+    orderCode: o.orderCode || null,
+    deliveryCharge: legCharge,
+    pickupLat: from ? from.lat : null, pickupLng: from ? from.lng : null,
+    dropLat: to ? to.lat : null, dropLng: to ? to.lng : null,
+    dropAddress: leg === "pickup" ? `🧵 ${o.tailorName || "সেলাই ঘর"}${o.tailorAddress ? " — " + o.tailorAddress : ""}` : `👤 ${o.customerName || "গ্রাহক"}${o.customerAddress ? " — " + o.customerAddress : ""}${o.source === "walkin" && o.customerPhone ? " · 📞 " + o.customerPhone : ""}`,
+    distanceKm: r.km != null ? Math.round(r.km * 10) / 10 : null,
+    createdAt: FieldValue.serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + OFFER_TIMEOUT_SECONDS * 1000),
+  });
+  await setDispatch({ leg, state: "offer_sent", offered: exclude.concat([r.id]), offerId: offerRef.id });
+  console.log(JSON.stringify({ event: "TAILOR_OFFER_CREATED", orderId, leg, riderId: r.id, offerId: offerRef.id }));
+  await sendFcmToRider(r.id, "🧵 সেলাইয়ের কাপড় নিতে ইচ্ছুক?",
+    `${leg === "pickup" ? "গ্রাহক → দর্জি" : "দর্জি → গ্রাহক"}${o.orderCode ? " · " + o.orderCode : ""} · চার্জ ৳${legCharge} — ৪০ সেকেন্ডের মধ্যে সাড়া দিন`,
+    { offerId: offerRef.id, tailorOrderId: orderId });
+  return offerRef.id;
+}
+
+// রাইডার "না" বললেন / ৪০ সেকেন্ড পেরোল → পরের জন (onOfferResolved থেকে ডাকা হয়)
+async function tailorOfferResolved(offerId, offer) {
+  const snap = await db.collection("tailorOrders").doc(offer.tailorOrderId).get();
+  if (!snap.exists) return;
+  const o = snap.data(), d = o.dispatch || {};
+  if (d.offerId !== offerId || d.state !== "offer_sent") return; // পুরনো অফার — এর মধ্যে অন্য কিছু ঘটে গেছে
+  if (o.status !== "accepted" && o.status !== "ready") return;
+  await dispatchTailorLeg(offer.tailorOrderId, o, d.offered || []);
+}
+
+// রাইডার "হ্যাঁ" বললেন → এই অর্ডারটা তাঁর (একসাথে দুইজন নিলেও একজনই পাবেন)
+async function tailorOfferAccepted(offerId, offer, offerRef) {
+  const ref = db.collection("tailorOrders").doc(offer.tailorOrderId);
+  const rd = await db.collection("riders").doc(offer.riderId).get();
+  const rider = rd.exists ? rd.data() : {};
+  const ok = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return false;
+    const o = s.data(), d = o.dispatch || {};
+    if (d.offerId !== offerId || d.state === "assigned") return false;
+    const leg = d.leg === "return" ? "return" : "pickup";
+    if (leg === "pickup" && o.status !== "accepted") return false;
+    if (leg === "return" && o.status !== "ready") return false;
+    tx.set(ref, {
+      status: leg === "pickup" ? "collecting" : "returning",
+      riderId: offer.riderId, riderName: rider.name || "রাইডার", riderPhone: rider.phone || null,
+      pickedUp: false,
+      [leg + "RiderId"]: offer.riderId,
+      [leg + "AssignedAt"]: FieldValue.serverTimestamp(),
+      dispatch: Object.assign({}, d, { state: "assigned" }),
+    }, { merge: true });
+    return true;
+  });
+  if (!ok) {
+    console.log(JSON.stringify({ event: "TAILOR_ASSIGN_BLOCKED", orderId: offer.tailorOrderId, riderId: offer.riderId }));
+    await offerRef.update({ status: "cancelled" }).catch(() => {});
+  }
+}
+
+exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (event) => {
+  const id = event.params.id;
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  const ref = event.data.after.ref;
+  const code = after.orderCode ? after.orderCode + " · " : "";
+  const toCust = (t, b) => sendOrderPushToCustomer(after.customerUid, t, b, { type: "tailor-order", orderId: id, link: TAILOR_BAZAR_URL })
+    .catch(() => false);
+  const toTailor = (t, b) => pushToTailor(after.tailorId, { type: "tailor-order", title: t, body: b, tag: "tailor-" + id });
+  try {
+    // 🏪 দোকানে আসা গ্রাহকের অর্ডার — দর্জি নিজে বানান (status: ready), শুধু ফেরত যাত্রা লাগে।
+    //    রাইডার নেবেন: বাকি মজুরি (dueAmount) + ডেলিভারি চার্জ। চার্জ দর্জি ঠিক করেন, সার্ভার ৪০-৩০০-এর মধ্যে রাখে।
+    if (!before && after.source === "walkin") {
+      const ts = await db.collection("tailors").doc(after.tailorId).get();
+      const t = ts.exists ? ts.data() : {};
+      const tLoc = t.storeLocation && t.storeLocation.lat != null ? { lat: t.storeLocation.lat, lng: t.storeLocation.lng } : null;
+      const asked = Math.round(Number(after.walkinCharge || 0));
+      const legCharge = Math.min(TAILOR_LEG_MAX, Math.max(TAILOR_LEG_MIN, asked || TAILOR_LEG_MIN));
+      const due = Math.max(0, Math.round(Number(after.dueAmount || 0)));
+      const orderCode = "S" + String(Math.floor(1000 + Math.random() * 9000));
+      const fields = {
+        orderCode, tailorLoc: tLoc, tailorName: t.name || "সেলাই ঘর",
+        tailorPhone: t.phone || null, tailorAddress: [t.address, t.area].filter(Boolean).join(", ") || null,
+        distanceKm: null, legCharge, deliveryCharge: legCharge, stitchTotal: due, total: due + legCharge,
+      };
+      await ref.set(fields, { merge: true });
+      if (!tLoc) {
+        await ref.set({ dispatch: { leg: "return", state: "waiting_for_rider", offered: [], offerId: null } }, { merge: true });
+        return;
+      }
+      await dispatchTailorLeg(id, Object.assign({}, after, fields), []);
+      return;
+    }
+
+    // 🆕 নতুন অর্ডার — দর্জির লোকেশন/ঠিকানা আর চার্জ সার্ভার নিজে বসায়
+    if (!before) {
+      const ts = await db.collection("tailors").doc(after.tailorId).get();
+      const t = ts.exists ? ts.data() : {};
+      const tLoc = t.storeLocation && t.storeLocation.lat != null ? { lat: t.storeLocation.lat, lng: t.storeLocation.lng } : null;
+      const cLoc = after.customerLoc && after.customerLoc.lat != null ? after.customerLoc : null;
+      const km = (tLoc && cLoc) ? haversineKm(tLoc.lat, tLoc.lng, cLoc.lat, cLoc.lng) : null;
+      const dm = after.deliveryMode;
+      const custBrings = dm === "self" || dm === "drop"; // গ্রাহক নিজে কাপড় দোকানে দেবেন — আনার রাইডার নেই
+      const custTakes = dm === "self" || dm === "pick";  // গ্রাহক নিজে দোকান থেকে নেবেন — ফেরতের রাইডার নেই
+      const nLegs = (custBrings ? 0 : 1) + (custTakes ? 0 : 1);
+      const selfMode = dm === "self"; // 🚶 গ্রাহক নিজে দোকানে দেবেন-নেবেন — রাইডার নেই, চার্জ নেই
+      const legCharge = nLegs ? tailorLegCharge(km) : 0;
+      const stitch = Math.round(Number(after.price || 0) * Number(after.qty || 1));
+      const orderCode = "S" + String(Math.floor(1000 + Math.random() * 9000));
+      await ref.set({
+        orderCode, tailorLoc: tLoc, tailorName: t.name || after.tailorName || "সেলাই ঘর",
+        tailorPhone: t.phone || null, tailorAddress: [t.address, t.area].filter(Boolean).join(", ") || null,
+        distanceKm: km != null ? Math.round(km * 10) / 10 : null,
+        legCharge, deliveryCharge: legCharge * nLegs, stitchTotal: stitch, total: stitch + legCharge * nLegs,
+      }, { merge: true });
+      await toTailor("🧵 নতুন সেলাই অর্ডার!", `${orderCode} · ${after.customerName || "গ্রাহক"} — ${after.designTitle || "ডিজাইন"} × ${after.qty || 1}. চাপ দিয়ে গ্রহণ করুন।`);
+      return;
+    }
+
+    const st = after.status;
+    if (st !== before.status) {
+      const total = after.total != null ? ` · মোট ৳${after.total}` : "";
+      const dm2 = after.deliveryMode;
+      const custBrings = dm2 === "self" || dm2 === "drop";
+      const custTakes = dm2 === "self" || dm2 === "pick";
+      if (st === "accepted" && custBrings) {
+        await toCust("✅ দর্জি অর্ডার নিয়েছেন", `${code}${after.tailorName || "সেলাই ঘর"} — কাপড় নিয়ে দোকানে যান${after.tailorAddress ? " (" + after.tailorAddress + ")" : ""}।`);
+      } else if (st === "accepted") {
+        await toCust("✅ দর্জি অর্ডার নিয়েছেন", `${code}${after.tailorName || "সেলাই ঘর"} — রাইডার শিগগিরই আপনার কাপড় নিতে আসবেন।`);
+        await dispatchTailorLeg(id, after, []);
+      } else if (st === "declined") {
+        await toCust("❌ দর্জি এই অর্ডারটা নিতে পারছেন না", `${code}${after.tailorName || ""}${after.tailorNote ? " — " + after.tailorNote : ""}. অন্য দর্জি দেখুন।`);
+      } else if (st === "cancelled") {
+        if (after.source === "walkin") return; // দর্জি নিজেই রাইডারে পাঠানো বাতিল করেছেন
+        await toTailor("✕ গ্রাহক অর্ডার বাতিল করেছেন", `${code}${after.customerName || "গ্রাহক"} — ${after.designTitle || ""}`);
+      } else if (st === "collecting") {
+        await toCust("🛵 রাইডার আসছেন কাপড় নিতে", `${code}${after.riderName || "রাইডার"}${after.riderPhone ? " (" + after.riderPhone + ")" : ""} — কাপড় গুছিয়ে রাখুন।`);
+        await toTailor("🛵 রাইডার পাওয়া গেছে", `${code}${after.riderName || "রাইডার"} গ্রাহকের কাপড় নিয়ে আসবেন।`);
+      } else if (st === "stitching") {
+        if (!custBrings) await toTailor("📦 কাপড় পৌঁছেছে — সেলাই শুরু করুন", `${code}${after.customerName || "গ্রাহক"} — ${after.designTitle || ""} × ${after.qty || 1}`);
+        await toCust("✂️ কাপড় দর্জির হাতে পৌঁছেছে", `${code}${after.days ? after.days + " দিনের মধ্যে" : "শিগগিরই"} তৈরি হবে — তৈরি হলেই জানাব।`);
+        await markTailorLegDone(after);
+      } else if (st === "ready" && custTakes) {
+        await toCust("🎉 আপনার পোশাক তৈরি!", `${code}দোকান থেকে নিয়ে যান${total}`);
+      } else if (st === "ready") {
+        await toCust("🎉 আপনার পোশাক তৈরি!", `${code}রাইডার শিগগিরই নিয়ে আসবেন${total}`);
+        await dispatchTailorLeg(id, after, []);
+      } else if (st === "returning") {
+        await toCust("🛵 রাইডার আপনার পোশাক আনতে যাচ্ছেন", `${code}${after.riderName || "রাইডার"}${after.riderPhone ? " (" + after.riderPhone + ")" : ""}${total} — নগদ রাখুন।`);
+        await toTailor("🛵 রাইডার পোশাক নিতে আসছেন", `${code}${after.riderName || "রাইডার"} — প্যাকেট তৈরি রাখুন।`);
+      } else if (st === "delivered") {
+        if (!custTakes) await toTailor("✅ পোশাক গ্রাহকের হাতে পৌঁছেছে", `${code}${after.customerName || "গ্রাহক"}${total}`);
+        await toCust("✅ পোশাক পৌঁছে গেছে", `${code}সেলাই ঘর ব্যবহারের জন্য ধন্যবাদ!`);
+        if (!custTakes) await markTailorLegDone(after);
+      }
+      return;
+    }
+
+    // 🛵 রাইডার মাল তুলে রওনা দিলেন
+    if (!before.pickedUp && after.pickedUp) {
+      if (st === "collecting") await toTailor("🛵 কাপড় নিয়ে রওনা দিয়েছেন", `${code}${after.riderName || "রাইডার"} গ্রাহকের কাপড় নিয়ে আসছেন।`);
+      if (st === "returning") await toCust("🛵 পোশাক নিয়ে রওনা দিয়েছেন", `${code}${after.riderName || "রাইডার"} আসছেন — মোট ৳${after.total || ""} নগদ রাখুন।`);
+      return;
+    }
+
+    // 🔁 দর্জি "আবার রাইডার খুঁজুন" চাপলেন
+    const ms = (x) => (x && x.toMillis ? x.toMillis() : 0);
+    const d = after.dispatch || {}, bd = before.dispatch || {};
+    if (ms(after.retryAt) > ms(before.retryAt) && (st === "accepted" || st === "ready") && d.state === "waiting_for_rider") {
+      await dispatchTailorLeg(id, after, []);
+      return;
+    }
+
+    // ⚠️ কাউকে পাওয়া গেল না — দর্জিকে জানানো (একবারই)
+    if (d.state === "waiting_for_rider" && bd.state !== "waiting_for_rider") {
+      await toTailor("⚠️ এখন কোনো রাইডার পাওয়া যায়নি", `${code}অ্যাপ খুলে "🔁 আবার রাইডার খুঁজুন" চাপুন।`);
+    }
+  } catch (e) {
+    console.error(JSON.stringify({ event: "TAILOR_ORDER_HANDLER_FAILED", id, error: String(e && e.message || e) }));
+  }
+});
+
+// 💰 যাত্রা শেষ — রাইডারের আজকের আয়ে যোগ হয় (অ্যাপের হিসাব deliveryOffers-এর delivered দেখে)
+async function markTailorLegDone(o) {
+  const offerId = o.dispatch && o.dispatch.offerId;
+  if (!offerId) return;
+  await db.collection("deliveryOffers").doc(offerId)
+    .set({ status: "delivered", riderIncome: typeof o.legCharge === "number" ? o.legCharge : TAILOR_LEG_MIN, deliveredAt: FieldValue.serverTimestamp() }, { merge: true })
+    .catch(() => {});
+}
+
+/* 🤝🐝 Honey Bee Org — সংগঠন (আলাদা ফাইল: org.js) */
+Object.assign(exports, require("./org")({ db, FieldValue, Timestamp, onCall, HttpsError, onSchedule, onDocumentWritten, getStorage }));
+
+/* 💰 আয়ের পথ — ক্রেডিট, সেটিংস, দিনের সারাংশ (আলাদা ফাইল: billing.js) — সব শুরুতে বন্ধ */
+const __billing = require("./billing")({ db, FieldValue, Timestamp, onCall, HttpsError, onDocumentCreated, onDocumentWritten });
+Object.assign(exports, __billing.exports);
+
+/* 💳 ওয়ালেট/পয়েন্ট — যোগ ও ভাড়া কাটা শুধু সার্ভারে (আলাদা ফাইল: wallet.js) */
+Object.assign(exports, require("./wallet")({ db, FieldValue, onCall, HttpsError }));
+
+/* 🌦️ আবহাওয়ার আগাম সতর্কতা — ফোনে নোটিফিকেশন (আলাদা ফাইল: weather.js) */
+Object.assign(exports, require("./weather")({ db, FieldValue, onSchedule, getMessaging }));
+
+/* 🕌 নামাজ / সেহরি / ইফতারের নোটিফিকেশন (আলাদা ফাইল: prayer.js) */
+Object.assign(exports, require("./prayer")({ db, FieldValue, Timestamp, onSchedule, getMessaging }));
+
+// 🐝 মৌ — দোকান/দর্জি/রেস্টুরেন্টের মালিক অনলাইনে না থাকলে Messenger-এ তাঁর হয়ে উত্তর (functions/mou-shop.js)
+exports.mouShopAutoReply = require("./mou-shop")({ db, FieldValue, Timestamp, onDocumentCreated, geminiApiKey }).mouShopAutoReply;
+
+/* 🐝 দোকানদারের মৌ (POS-এর "মৌ — দোকানের সহকারী") — ফোন সাধারণ প্রশ্নের উত্তর নিজেই দেয়;
+   অন্য রকম প্রশ্ন হলে দোকানের হিসাবের ছোট সারাংশ (facts) পাঠায়। মৌ শুধু সেই
+   সারাংশ থেকে উত্তর দেয়, কিছু বানায় না। শুধু Google-লগইন করা মানুষ, আর দৈনিক সীমার ভেতরে। */
+exports.mouOwner = onCall({ secrets: [geminiApiKey] }, async (request) => {
+  const a = request.auth;
+  if (!a || (a.token && a.token.firebase && a.token.firebase.sign_in_provider === "anonymous")) {
+    throw new HttpsError("unauthenticated", "লগইন প্রয়োজন");
+  }
+  const text = request.data && typeof request.data.text === "string" ? request.data.text.trim().slice(0, 300) : "";
+  const facts = request.data && typeof request.data.facts === "string" ? request.data.facts.slice(0, 9000) : "";
+  if (!text || !facts) throw new HttpsError("invalid-argument", "প্রশ্ন আর হিসাব দুটোই লাগবে");
+  // 💸 AI বন্ধ (ডিফল্ট) — ফোনের হিসাব থেকেই যা বলা যায় তা ফোন নিজেই বলে; এখানে শুধু "বন্ধ" জানানো
+  if (!(await mouLimits()).aiEnabled) return { off: true };
+  let quota = { ok: true };
+  try { quota = await mouTakeQuota("owner_" + a.uid, true); } catch (e) { /* সীমা পড়া না গেলেও উত্তর দেওয়া হয় */ }
+  if (!quota.ok) return { reply: "আজকের প্রশ্নের সীমা শেষ 🐝 কাল আবার জিজ্ঞেস করবেন।" };
+  const apiKey = geminiApiKey.value();
+  if (!apiKey) return { reply: "এই মুহূর্তে উত্তর দিতে পারছি না 🐝" };
+  const sys = `তুমি "মৌ" — একজন দোকানদারের সহকারী। নিচে তাঁর দোকানের হিসাবের সারাংশ (JSON) আছে।
+নিয়ম:
+- শুধু এই সারাংশ থেকে উত্তর দেবে। এতে নেই এমন সংখ্যা, নাম বা তথ্য কখনো বানাবে না — না থাকলে বলবে "এই হিসাবটা আমার কাছে নেই"।
+- sales.today/yesterday/week(গত ৭ দিন)/month/lastMonth: sales=বিক্রি, profit=লাভ, paid=হাতে এসেছে, bills=বিল, qty=পণ্য সংখ্যা।
+- dueTop=সবচেয়ে বেশি বাকি যাঁদের, lowStock=কম স্টক (qty ০ মানে শেষ), expenseToday/expenseMonth=খরচ।
+- বাংলায়, ছোট (সর্বোচ্চ ৬ লাইন), টাকা লিখবে "৳" দিয়ে। পরামর্শ চাইলে সারাংশ দেখে সহজ, বাস্তব পরামর্শ দিতে পারো।
+- শুধু JSON: {"reply":"..."}
+
+===== দোকানের হিসাব =====
+${facts}`;
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${apiKey}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text }] }], generationConfig: { temperature: 0.3, responseMimeType: "application/json" } }),
+    });
+    if (!res.ok) throw new Error(`Gemini ${res.status}`);
+    const data = await res.json();
+    const raw = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+    const reply = String((JSON.parse(raw || "{}").reply) || "").trim();
+    if (!reply) throw new Error("empty");
+    return { reply: reply.slice(0, 900) };
+  } catch (e) {
+    console.warn(JSON.stringify({ event: "MOU_OWNER_FAILED", error: String(e && e.message || e) }));
+    return { reply: "এই মুহূর্তে উত্তর দিতে পারছি না 🐝 একটু পরে আবার চেষ্টা করুন।" };
+  }
+});
+
+/* ==================== ⏱️ ২টা আসল ঘড়ি (উপরের onSchedule-এর ব্যাখ্যা দেখুন) ==================== */
+for (const k of Object.keys(exports)) {
+  if (exports[k] && exports[k].__hbJob) { exports[k].name = k; delete exports[k]; }
+}
+async function hbRunJobs(jobs, label) {
+  const t0 = Date.now();
+  const res = await Promise.allSettled(jobs.map(async (j) => {
+    try { await j.fn(); } catch (e) { console.error(JSON.stringify({ event: "HB_JOB_FAILED", job: j.name, error: String(e && e.message || e) })); }
+  }));
+  if (Date.now() - t0 > 20000) console.log(JSON.stringify({ event: "HB_TICK_SLOW", label, ms: Date.now() - t0, jobs: jobs.map((j) => j.name) }));
+  return res;
+}
+// প্রতি মিনিটে: ১/২/৫/১৫ মিনিটের কাজ নিজের পালায়; ঘণ্টার কাজ প্রতি ঘণ্টার ৭ মিনিটে
+exports.hbTickMinute = onScheduleReal({
+  schedule: "every 1 minutes", timeZone: "UTC", timeoutSeconds: 540, memory: "256MiB",
+  secrets: [aviationstackApiKey, googleMapsApiKey],
+}, async (event) => {
+  const t = new Date(event && event.scheduleTime ? event.scheduleTime : Date.now());
+  const min = t.getUTCHours() * 60 + t.getUTCMinutes();
+  const due = __HB_JOBS.filter((j) => j.every < 1440 && (j.every <= 1 || (j.every >= 60 ? min % j.every === 7 : min % j.every === 0)));
+  if (due.length) await hbRunJobs(due, "minute");
+});
+// দিনে একবার (বাংলাদেশ সময় রাত ৩:১০): পুরনো ছবি/ইতিহাস মোছা
+exports.hbTickDaily = onScheduleReal({
+  schedule: "every day 03:10", timeZone: "Asia/Dhaka", timeoutSeconds: 540, memory: "512MiB",
+}, async () => {
+  const due = __HB_JOBS.filter((j) => j.every >= 1440);
+  if (due.length) await hbRunJobs(due, "daily");
 });

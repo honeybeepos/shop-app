@@ -634,20 +634,24 @@ function measureHTML(m, key){
   if(m.note) h += `<div class="muted" style="margin-top:4px">📝 মাপের নোট: ${esc(m.note)}</div>`;
   return h + `</div></details>`;
 }
+// 🚚 ৪ রকম দেওয়া-নেওয়া: rider (আনা+ফেরত) · self (কোনো রাইডার নয়) · drop (গ্রাহক দিয়ে যাবেন, রাইডার ফেরত দেবে) · pick (রাইডার আনবে, গ্রাহক নিয়ে যাবেন)
+const bringS = (o)=> o.deliveryMode === "self" || o.deliveryMode === "drop"; // গ্রাহক নিজে কাপড় দিয়ে যাবেন
+const takeS  = (o)=> o.deliveryMode === "self" || o.deliveryMode === "pick"; // গ্রাহক নিজে পোশাক নিয়ে যাবেন
 function billHTML(o){
   const stitch = o.stitchTotal != null ? o.stitchTotal : Number(o.price||0) * Number(o.qty||1);
   return `<div class="bill">
     <div><span>সেলাইয়ের মজুরি (${tk(o.price)} × ${bn(o.qty||1)})</span><b>${tk(stitch)}</b></div>
     ${o.deliveryMode === "self"
       ? `<div><span>🚶 গ্রাহক নিজে দেবেন-নেবেন</span><b>${tk(0)}</b></div>`
-      : `<div><span>🛵 ডেলিভারি (আনা + ফেরত)${o.distanceKm != null ? " · " + bn(o.distanceKm) + " কিমি" : ""}</span><b>${o.deliveryCharge != null ? tk(o.deliveryCharge) : "হিসাব হচ্ছে…"}</b></div>`}
+      : `<div><span>🛵 ডেলিভারি (${o.deliveryMode === "drop" ? "শুধু ফেরত দেওয়া" : o.deliveryMode === "pick" ? "শুধু কাপড় আনা" : "আনা + ফেরত"})${o.distanceKm != null ? " · " + bn(o.distanceKm) + " কিমি" : ""}</span><b>${o.deliveryCharge != null ? tk(o.deliveryCharge) : "হিসাব হচ্ছে…"}</b></div>`}
     <div style="border-top:1px dashed var(--pink2);padding-top:5px;margin-top:5px;font-size:15px"><b>মোট (গ্রাহক দেবেন)</b><b style="color:var(--plum)">${o.total != null ? tk(o.total) : "—"}</b></div>
     <div class="muted" style="display:block;margin-top:3px">আপনার মজুরি: <b style="color:var(--green)">${tk(stitch)}</b></div>
   </div>`;
 }
 function riderHTML(o){
-  if(o.deliveryMode === "self") return (o.status === "accepted" || o.status === "ready")
-    ? `<div class="info">🚶 রাইডার লাগবে না — গ্রাহক নিজে ${o.status === "accepted" ? "কাপড় দিয়ে যাবেন" : "পোশাক নিয়ে যাবেন"}।${o.customerPhone ? " দরকারে ফোন করুন।" : ""}</div>` : "";
+  if(o.status === "accepted" && bringS(o)) return `<div class="info">🚶 আনার রাইডার লাগবে না — গ্রাহক নিজে কাপড় দিয়ে যাবেন।${o.customerPhone ? " দরকারে ফোন করুন।" : ""}</div>`;
+  if(o.status === "ready" && takeS(o)) return `<div class="info">🚶 ফেরতের রাইডার লাগবে না — গ্রাহক নিজে পোশাক নিয়ে যাবেন।${o.customerPhone ? " দরকারে ফোন করুন।" : ""}</div>`;
+  if(o.deliveryMode === "self") return "";
   const d = o.dispatch || {};
   const waiting = d.state === "waiting_for_rider" && (o.status === "accepted" || o.status === "ready");
   if(waiting) return `<div class="info warn">⚠️ এখন কোনো রাইডার পাওয়া যায়নি।<button class="btn small" type="button" data-retry="${esc(o.id)}" style="display:block;margin-top:8px;width:100%">🔁 আবার রাইডার খুঁজুন</button></div>`;
@@ -663,16 +667,17 @@ function riderHTML(o){
 }
 function orderCardHTML(o){
   const selfM = o.deliveryMode === "self";
-  const s = (selfM && OST_SELF[o.status]) || OST[o.status] || ["•", o.status, "#333"];
+  const bringM = bringS(o), takeM = takeS(o);
+  const s = (o.status === "accepted" && bringM && OST_SELF.accepted) || (o.status === "ready" && takeM && OST_SELF.ready) || (o.status === "delivered" && takeM && OST_SELF.delivered) || OST[o.status] || ["•", o.status, "#333"];
   const dz = designs.find(x=> x.id === o.designId);
   const showContact = !["placed","declined","cancelled"].includes(o.status);
   let acts = "";
   if(o.status === "placed") acts = `<div class="btnrow"><button class="btn ok" type="button" data-acc="${esc(o.id)}">✅ গ্রহণ করুন</button><button class="btn no" type="button" data-dec="${esc(o.id)}">❌ পারব না</button></div>`;
-  if(o.status === "stitching") acts = `<button class="btn ok" type="button" data-ready="${esc(o.id)}" data-self="${selfM ? 1 : ""}" style="margin-top:10px">${selfM ? "✅ সেলাই শেষ — গ্রাহককে জানান" : "✅ সেলাই শেষ — ফেরত পাঠান"}</button>`;
-  if(selfM && o.status === "accepted") acts = `<button class="btn ok" type="button" data-sgot="${esc(o.id)}" style="margin-top:10px">📦 গ্রাহক কাপড় দিয়ে গেছেন — সেলাই শুরু</button>`;
-  if(selfM && o.status === "ready") acts = `<button class="btn ok" type="button" data-sdone="${esc(o.id)}" style="margin-top:10px">🤝 গ্রাহক পোশাক নিয়ে গেছেন${o.total != null ? " · " + tk(o.total) + " পেলাম" : ""}</button>`;
+  if(o.status === "stitching") acts = `<button class="btn ok" type="button" data-ready="${esc(o.id)}" data-self="${takeM ? 1 : ""}" style="margin-top:10px">${takeM ? "✅ সেলাই শেষ — গ্রাহককে জানান" : "✅ সেলাই শেষ — ফেরত পাঠান"}</button>`;
+  if(bringM && o.status === "accepted") acts = `<button class="btn ok" type="button" data-sgot="${esc(o.id)}" style="margin-top:10px">📦 গ্রাহক কাপড় দিয়ে গেছেন — সেলাই শুরু</button>`;
+  if(takeM && o.status === "ready") acts = `<button class="btn ok" type="button" data-sdone="${esc(o.id)}" style="margin-top:10px">🤝 গ্রাহক পোশাক নিয়ে গেছেন${o.total != null ? " · " + tk(o.total) + " পেলাম" : ""}</button>`;
   return `<div class="ord ${o.status === "placed" ? "new" : ""}">
-    <div class="hd"><span class="chip">🧾 ${esc(o.orderCode || "নতুন")}${selfM ? " · 🚶" : ""}</span><span class="muted">${when(o.createdAt)}</span></div>
+    <div class="hd"><span class="chip">🧾 ${esc(o.orderCode || "নতুন")}${selfM ? " · 🚶" : o.deliveryMode === "drop" ? " · 🚶→🛵" : o.deliveryMode === "pick" ? " · 🛵→🚶" : ""}</span><span class="muted">${when(o.createdAt)}</span></div>
     <div class="st" style="color:${s[2]}">${s[0]} ${s[1]}</div>
     <div class="dz2" style="margin-top:8px">
       ${dz && dz.img ? `<img src="${esc(dz.img)}" alt="">` : `<div style="width:56px;height:72px;border-radius:10px;background:var(--pink);display:flex;align-items:center;justify-content:center;font-size:26px">🧵</div>`}
@@ -710,7 +715,7 @@ function renderOrders(){
   box.querySelectorAll("[data-acc]").forEach(b=> b.onclick = ()=> !((orders.find(x=> x.id === b.dataset.acc)||{}).deliveryMode === "self") && !(T.data.storeLocation && T.data.storeLocation.lat != null)
     ? (alert("আগে দোকানের লোকেশন সেট করুন (👤 প্রোফাইল → 📍) — রাইডার এটা দেখেই কাপড় আনবেন।"), go("profile"))
     : setStatus(b.dataset.acc, { status:"accepted", acceptedAt: firebase.firestore.FieldValue.serverTimestamp() },
-        (orders.find(x=> x.id === b.dataset.acc)||{}).deliveryMode === "self" ? "✅ গ্রহণ করেছেন — গ্রাহক কাপড় নিয়ে আসবেন" : "✅ গ্রহণ করেছেন — রাইডার গ্রাহকের কাপড় আনবেন", b));
+        bringS(orders.find(x=> x.id === b.dataset.acc)||{}) ? "✅ গ্রহণ করেছেন — গ্রাহক কাপড় নিয়ে আসবেন" : "✅ গ্রহণ করেছেন — রাইডার গ্রাহকের কাপড় আনবেন", b));
   box.querySelectorAll("[data-dec]").forEach(b=> b.onclick = ()=>{
     const why = prompt("কেন নিতে পারছেন না? (গ্রাহক দেখবেন — খালিও রাখতে পারেন)", "এখন অনেক কাজ আছে");
     if(why === null) return;
