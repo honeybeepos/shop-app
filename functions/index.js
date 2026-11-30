@@ -110,7 +110,28 @@ const aviationstackApiKey = defineSecret("AVIATIONSTACK_API_KEY");
 const OFFER_TIMEOUT_SECONDS = 40; // ⏱️ প্রতি রাইডার ৪০ সেকেন্ড (অক্টোবর ২০২৬ — আগে ৬০)
 const MAX_RIDERS_PER_ORDER = 5;  // 🔁 এক অর্ডার সর্বোচ্চ ৫ জন রাইডারের কাছে, এক এক করে
 // রাইডার/এজেন্ট/হানি-বি — আয়ের ভাগ (Phase 5 ব্লুপ্রিন্ট অনুযায়ী: ৭০/২০/১০)
-const RIDER_SHARE = 0.7;
+const RIDER_SHARE = 0.7; // ডিফল্ট (৩০% কমিশন) — আসল হার এখন সুপার এডমিন/এজেন্ট প্যানেল থেকে বদলায়, নিচের riderShareFor দেখুন
+/* 🛵 রাইডারের ভাগ কত — কমিশন বন্ধ থাকলে ১ (পুরোটা রাইডারের)।
+   ক্রম: সুপার এডমিনের মূল সুইচ (platformSettings/riderCommission) বন্ধ → কোথাও কমিশন নেই;
+         নইলে বাজারের নিজস্ব সেটিং (deliveryPricing/{বাজার}.commission) → না থাকলে সুপার এডমিনের ডিফল্ট % → না থাকলে ৩০%। */
+async function riderShareFor(marketId) {
+  try {
+    const g = (await db.collection("platformSettings").doc("riderCommission").get()).data() || {};
+    if (g.enabled === false) return 1;
+    let pct = typeof g.percent === "number" ? g.percent : 30;
+    if (marketId) {
+      const m = (await db.collection("deliveryPricing").doc(marketId).get()).data() || {};
+      const c = m.commission;
+      if (c && c.enabled === false) return 1;
+      if (c && typeof c.percent === "number") pct = c.percent;
+    }
+    pct = Math.max(0, Math.min(50, pct));
+    return 1 - pct / 100;
+  } catch (e) {
+    console.warn(JSON.stringify({ event: "RIDER_COMMISSION_READ_FAILED", error: String(e && e.message || e) }));
+    return RIDER_SHARE;
+  }
+}
 // একজন রাইডারকে একসাথে সর্বোচ্চ কতগুলো চলমান (shipped) অর্ডার দেওয়া যাবে —
 // Route Batching-এ "unlimited order assign করা যাবে না" শর্ত রক্ষা করতে
 const MAX_CONCURRENT_ORDERS_PER_RIDER = 4;
@@ -449,7 +470,8 @@ async function dispatchToNearestRider(shopId, callId, callData, excludeRiderIds)
 
   const dropAddress = await reverseGeocode(callData.customerLocation.lat, callData.customerLocation.lng);
   const estimatedCharge = callData.estimatedCharge || 0;
-  const riderIncome = Math.round(estimatedCharge * RIDER_SHARE * 100) / 100;
+  const riderShare = await riderShareFor(shopData.marketId || null);
+  const riderIncome = Math.round(estimatedCharge * riderShare * 100) / 100;
 
   const expiresAt = Timestamp.fromMillis(Date.now() + OFFER_TIMEOUT_SECONDS * 1000);
 
