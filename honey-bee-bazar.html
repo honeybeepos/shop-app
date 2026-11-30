@@ -9606,6 +9606,15 @@ async function hbFavRender(){
   if(__favTab === "shops"){
     const ids = currentCustomer.favoriteShops || [];
     const list = (allShops || []).filter(x=> ids.includes(x.id));
+    // বর্তমান বাজারের তালিকায় না থাকা সংরক্ষিত দোকান সরাসরি ডাটাবেস থেকে আনা হয়
+    const missing = ids.filter(id=> !list.some(x=> x.id === id));
+    if(missing.length){
+      body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
+      await Promise.all(missing.map(async id=>{
+        try{ const d = await db.collection("shops").doc(id).get(); if(d.exists) list.push({ id:d.id, ...d.data() }); }catch(e){}
+      }));
+      if(__favTab !== "shops") return;
+    }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">এখনো কোনো দোকান সংরক্ষণ করেননি।<br>দোকানের কার্ডে 🔖 চাপলে এখানে জমা হবে।</div>'; return; }
     body.innerHTML = list.map(x=> hbShopCardHTML(x, "selectShop('" + x.id + "')")).join("");
   } else {
@@ -13804,6 +13813,9 @@ window.toggleFavoriteShop = async function(ev, shopId){
   const updated = isFav ? favs.filter(id=>id!==shopId) : [...favs, shopId];
   currentCustomer.favoriteShops = updated;
   renderShops(getFilteredShops());
+  // 🔖 দোকানের পাতার উপরের কার্ডেও সংরক্ষণের অবস্থা সাথে সাথে বদলাবে + ছোট বার্তা
+  try{ if(currentShopId && $("shopHeaderCard") && $("shopHeaderCard").innerHTML){ hbFillShopHeader(allShops.find(x=> x.id === currentShopId)); } }catch(e){}
+  hbToastLite(updated.includes(shopId) ? "🔖 সংরক্ষণ হয়েছে — Favorite-এ আছে" : "সংরক্ষণ সরানো হয়েছে");
   // 📍 "কাছের বাজার"-এর তালিকাটা আলাদা কন্টেইনারে থাকে — সংরক্ষণ বাটনের
   // অবস্থা (🔖) তাৎক্ষণিকভাবে সেখানেও দেখানোর জন্য এটাও রিফ্রেশ করা হচ্ছে
   if(__nearbyMarketId) renderNearbyMarketShops(__nearbyMarketId, hbMarketShops());
