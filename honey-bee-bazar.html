@@ -4761,7 +4761,7 @@ async function tlrOpenOrder(designId){
     // প্রতিটা অপশনের গায়ে চার্জ
     body.querySelectorAll(".tlrModeChip").forEach(c=>{
       const n = LEGS[c.dataset.chip];
-      c.textContent = n === 0 ? "চার্জ ৳0" : (loc ? "৳ " + (leg*n) : (n === 2 ? "২ বার চার্জ" : "১ বার চার্জ"));
+      c.textContent = n === 0 ? "চার্জ ৳0" : (n === 2 ? (loc ? "৳ " + leg + " + পরে ৳ " + leg : "এখন ১ + পরে ১") : (loc ? "৳ " + leg : "১ বার চার্জ"));
       c.style.color = n === 0 ? "#86efac" : "#fcd34d";
     });
     if(legs === 0){
@@ -4775,9 +4775,9 @@ async function tlrOpenOrder(designId){
     body.querySelector("#tlrOrdBill").innerHTML = `
       <div style="font-weight:800; margin-bottom:6px;">🧾 বিল</div>
       <div style="display:flex; justify-content:space-between;"><span>সেলাইয়ের মজুরি (৳${escapeHtml(String(d.price))} × ${qty})</span><b>৳ ${stitch}</b></div>
-      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:3px;"><span>${BILL_LBL[m]}${km != null ? ` (${km.toFixed(1)} কিমি${legs === 2 ? " × ২" : ""})` : ""}</span><b style="white-space:nowrap;">${loc ? "৳ " + (leg*legs) : "লোকেশন দিলে দেখাবে"}</b></div>
-      <div style="display:flex; justify-content:space-between; margin-top:6px; padding-top:6px; border-top:1px dashed rgba(255,255,255,0.2); font-size:15px;"><span><b>মোট</b></span><b style="color:#f472b6;">${loc ? "৳ " + (stitch + leg*legs) : "—"}</b></div>
-      ${loc ? `<div style="font-size:11px; color:var(--muted); margin-top:4px;">ডেলিভারি চার্জ দূরত্ব দেখে নিজে থেকে হিসাব হয় — ${legs === 2 ? "যাওয়া-আসা দুই দিকের" : "শুধু একদিকের"} চার্জ লাগছে।</div>` : ""}`;
+      <div style="display:flex; justify-content:space-between; gap:8px; margin-top:3px;"><span>${legs === 2 ? "🛵 কাপড় আনার চার্জ" : BILL_LBL[m]}${km != null ? ` (${km.toFixed(1)} কিমি)` : ""}</span><b style="white-space:nowrap;">${loc ? "৳ " + leg : "লোকেশন দিলে দেখাবে"}</b></div>
+      <div style="display:flex; justify-content:space-between; margin-top:6px; padding-top:6px; border-top:1px dashed rgba(255,255,255,0.2); font-size:15px;"><span><b>এখনকার মোট</b></span><b style="color:#f472b6;">${loc ? "৳ " + (stitch + leg) : "—"}</b></div>
+      ${legs === 2 ? `<div style="font-size:11.5px; color:#fcd34d; margin-top:6px; line-height:1.5;">⚠️ পোশাক তৈরি হলে <b>ফেরত দেওয়ার চার্জ ${loc ? "৳ " + leg : "আলাদা"} আবার যোগ হবে</b> — তখন কোন রাইডার যাবেন তা ঠিক হয়, তাই এখন ধরা হচ্ছে না।</div>` : (loc ? `<div style="font-size:11px; color:var(--muted); margin-top:4px;">ডেলিভারি চার্জ দূরত্ব দেখে নিজে থেকে হিসাব হয় — শুধু একদিকের চার্জ লাগছে।</div>` : "")}`;
   };
   // 🛵 / 🚶 বাছাই — শেষবার যেটা বেছেছিলেন সেটাই আগে থেকে থাকে
   let lastMode = "rider"; try{ const x = localStorage.getItem("hbTlrMode"); if(["rider","self","drop","pick"].includes(x)) lastMode = x; }catch(e){}
@@ -4861,6 +4861,11 @@ async function tlrSubmitOrder(){
     return;
   }
   const mode = __tlrOrd.mode, self = mode === "self";
+  if(mode === "rider"){
+    // ⚠️ পপআপ: ফেরতের চার্জ পরে আবার দিতে হবে
+    const k = loc ? tlrKm(loc, t.storeLocation) : null, lg = tlrLegCharge(k);
+    if(!confirm("🛵 এখন শুধু কাপড় আনার ডেলিভারি চার্জ" + (loc ? " ৳" + lg : "") + " ধরা হবে।\n\nপোশাক তৈরি হলে ফেরত দেওয়ার চার্জ" + (loc ? " ৳" + lg : "") + " আবার যোগ হবে — তখন কোন রাইডার যাবেন তা ঠিক হয়।\n\nঠিক আছে, অর্ডার দিন?")) return;
+  }
   if(!/^[0-9+\-\s]{8,20}$/.test(phone)){ err(self ? "📱 সঠিক মোবাইল নম্বর লিখুন — দর্জি দরকারে কল করবেন।" : "📱 সঠিক মোবাইল নম্বর লিখুন — রাইডার কল করবেন।"); return; }
   const addr = body.querySelector("#tlrOrdAddr").value.trim();
   if(!self && addr.length < 4){ err("🏠 ঠিকানা লিখুন — রাইডার যেন খুঁজে পান।"); return; }
