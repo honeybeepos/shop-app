@@ -2546,6 +2546,7 @@
     <div style="display:flex; gap:8px; margin-bottom:14px;">
       <button type="button" class="mfChip active" data-favtab="shops" style="flex:1; padding:10px 4px; font-size:13px;">🏪 দোকান</button>
       <button type="button" class="mfChip" data-favtab="products" style="flex:1; padding:10px 4px; font-size:13px;">📦 প্রোডাক্ট</button>
+      <button type="button" class="mfChip" data-favtab="priv" style="flex:1; padding:10px 4px; font-size:13px;">🔒 ব্যক্তিগত</button>
       <button type="button" class="mfChip" data-favtab="cats" style="flex:1; padding:10px 4px; font-size:13px;">🗂️ ক্যাটাগরি</button>
     </div>
     <div id="favBody"></div>
@@ -9594,14 +9595,72 @@ async function hbOpenFavorites(){
   document.querySelectorAll(".footerNavItem").forEach(i=> i.classList.remove("active"));
   $("footerNavCategory") && $("footerNavCategory").classList.add("active");
   showScreen("screenFavorites");
-  __favTab = "shops";
+  __favTab = "shops"; __favPrivOk = false; // ব্যক্তিগত অংশ প্রতিবার খুলতে আবার যাচাই
   hbFavRender();
+}
+let __favPrivOk = false;
+// 🔒 আঙুলের ছাপ (অ্যাপে) → না হলে/না থাকলে ৪ সংখ্যার PIN দিয়ে খোলা
+async function hbFavUnlock(){
+  const user = phRealUser();
+  if(!user){ alert("ব্যক্তিগত পণ্য দেখতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।"); return false; }
+  try{
+    const B = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeBiometric;
+    if(B){
+      await B.verifyIdentity({ reason:"ব্যক্তিগত পণ্য দেখতে যাচাই করুন", title:"ব্যক্তিগত পণ্য", subtitle:"আঙুলের ছাপ দিন", useFallback:false, maxAttempts:3 });
+      return true;
+    }
+  }catch(e){ /* আঙুল না মিললে বা না থাকলে নিচে PIN */ }
+  return await new Promise(async (resolve)=>{
+    let rec = null;
+    try{ rec = await phLoadPinRec(user.uid); }catch(e){}
+    const ov = hbPrivModal(); ov.style.display = "flex";
+    const done = ok=>{ ov.style.display = "none"; ov.innerHTML = ""; resolve(ok); };
+    ov.innerHTML = `<div style="width:100%; max-width:340px; background:#1a1206; border:1px solid var(--border); border-radius:20px; padding:20px; color:#fff8e8; text-align:center;">
+      <div style="font-size:34px;">🔒</div>
+      <b style="font-size:16px;">${rec ? "PIN দিন" : "নিজের PIN বানান"}</b>
+      <div style="font-size:12.5px; color:var(--muted); margin:6px 0 12px;">${rec ? "আঙুলের ছাপ নেই/মেলেনি — ৪ সংখ্যার PIN দিয়ে খুলুন।" : "যেকোনো ৪ সংখ্যার PIN দিন, এটাই ব্যক্তিগত যত্নের PIN।"}</div>
+      ${phPinInput("fvPin1")}
+      ${rec ? "" : `<div style="margin:10px 0 4px; font-size:12px; color:var(--muted);">আবার একই PIN</div>` + phPinInput("fvPin2")}
+      <div id="fvMsg" style="min-height:18px; margin-top:8px; font-size:12.5px; color:#fca5a5;"></div>
+      <button type="button" id="fvGo" style="width:100%; padding:12px; border:0; border-radius:12px; background:linear-gradient(135deg,var(--amber),var(--gold)); color:var(--bg1); font-family:inherit; font-weight:800; font-size:14px; cursor:pointer;">🔓 খুলুন</button>
+      <button type="button" id="fvNo" style="margin-top:8px; border:0; background:transparent; color:var(--muted); font-family:inherit; font-size:12.5px; cursor:pointer;">বাতিল</button></div>`;
+    const m = t=>{ ov.querySelector("#fvMsg").textContent = t; };
+    let fails = 0;
+    ov.querySelector("#fvNo").onclick = ()=> done(false);
+    ov.querySelector("#fvPin1").focus();
+    ov.querySelector("#fvGo").onclick = async ()=>{
+      const v = phDigits(ov.querySelector("#fvPin1").value);
+      if(v.length !== 4){ m("ঠিক ৪টা সংখ্যা দিন"); return; }
+      try{
+        if(rec){
+          if((await phPinHash(v, rec.salt)) === rec.hash){ done(true); return; }
+          fails++; ov.querySelector("#fvPin1").value = "";
+          if(fails >= 5){ done(false); return; }
+          m("PIN ভুল — আর " + (5 - fails) + " বার চেষ্টা করা যাবে");
+        } else {
+          if(phDigits(ov.querySelector("#fvPin2").value) !== v){ m("দুই ঘরের PIN মেলেনি"); return; }
+          const salt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+          const hash = await phPinHash(v, salt);
+          await db.collection("customers").doc(user.uid).set({ pharmaPin: { salt, hash, v:1, setAt: firebase.firestore.FieldValue.serverTimestamp() } }, { merge:true });
+          __phPinUid = user.uid; __phPinRec = { salt, hash, v:1 };
+          done(true);
+        }
+      }catch(e){ console.error(e); m("হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন"); }
+    };
+  });
 }
 async function hbFavRender(){
   const scr = $("screenFavorites"); if(!scr) return;
   scr.querySelectorAll("[data-favtab]").forEach(b=> b.classList.toggle("active", b.dataset.favtab === __favTab));
   const body = $("favBody");
   if(__favTab === "cats"){ mcOpenMarketCategories(); return; }
+  if(__favTab === "priv" && !__favPrivOk){
+    body.innerHTML = '<div class="mfEmpty">🔒 ব্যক্তিগত পণ্য লুকানো আছে</div>';
+    const ok = await hbFavUnlock();
+    if(!ok){ __favTab = "shops"; hbFavRender(); return; }
+    __favPrivOk = true;
+  }
+  if(__favTab !== "priv" && __favTab !== "products") __favPrivOk = __favPrivOk; // অপরিবর্তিত
   if(!currentCustomer){ body.innerHTML = '<div class="mfEmpty">পছন্দের তালিকা দেখতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।</div>'; return; }
   if(__favTab === "shops"){
     const ids = currentCustomer.favoriteShops || [];
@@ -9619,12 +9678,15 @@ async function hbFavRender(){
     body.innerHTML = list.map(x=> hbShopCardHTML(x, "selectShop('" + x.id + "')")).join("");
   } else {
     const ids = currentCustomer.favoriteProducts || [];
+    if(!ids.length && __favTab === "priv"){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!ids.length){ body.innerHTML = '<div class="mfEmpty">এখনো কোনো প্রোডাক্ট সংরক্ষণ করেননি।<br>প্রোডাক্টের 🤍 চাপলে এখানে জমা হবে।</div>'; return; }
     if(!marketFeedProducts.length && allShops && allShops.length){
       body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
       try{ await loadMarketFeedProducts(); }catch(e){}
     }
-    const list = marketFeedProducts.filter(x=> ids.includes(x.id));
+    const wantPriv = __favTab === "priv";
+    const list = marketFeedProducts.filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
+    if(!list.length && wantPriv){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">সংরক্ষিত প্রোডাক্ট এই বাজারে পাওয়া যায়নি।<br>প্রথমে হোম থেকে আপনার বাজারটা বেছে নিন।</div>'; return; }
     body.innerHTML = '<div class="pGrid">' + list.map((x,i)=> mfCardHTML(x,i)).join("") + '</div>';
   }
