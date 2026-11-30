@@ -12379,6 +12379,10 @@ async function goToFavoriteMarket(){
   // 📍 আগেরবার যে জেলা/থানা/বাজার বেছেছিলেন সেটাই আবার বসে যায়
   if(savedArea && (savedArea.d || savedArea.u || savedArea.m) && typeof mfAreaSet === "function"){
     mfAreaSet(savedArea.d, savedArea.u, savedArea.m);
+  } else if(typeof mfShowAllAreas === "function"){
+    // নতুন ইউজার / এলাকা বাছা নেই — জেলা-থানা-বাজার "সব" ধরে সব এলাকার পণ্য দেখানো হয়;
+    // জেলা/থানা/বাজার বাছলে তখন সেই এলাকার পণ্যে ছেঁকে যায়
+    mfShowAllAreas();
   }
 }
 
@@ -12824,6 +12828,8 @@ function mfSyncPill(){
     const mSel = $("mfAreaMkt");
     const mName = (mfArea.m && mSel && mSel.selectedOptions[0] && mSel.value) ? mSel.selectedOptions[0].textContent : "";
     name = mName || mfArea.u || mfArea.d;
+  }else if(__mfBdMode){
+    name = "সব এলাকা";
   }else{
     const m = (typeof allMarkets !== "undefined" && allMarkets) ? allMarkets.find(x=> x.id === currentMarketId) : null;
     name = m ? (m.name || currentMarketId) : (currentMarketId || "");
@@ -12871,6 +12877,22 @@ async function mfAreaApply(){
   mfUpdateFilterNote();
   renderMarketFeed();
 }
+// 🌍 এলাকা বাছা না থাকলে সব এলাকার সব পণ্য (ফিল্টার ছাড়া)
+async function mfShowAllAreas(){
+  if(mfAreaOn()) return;
+  const grid = $("marketFeedGrid");
+  try{
+    if(!__mfBdProducts){
+      if(grid && !(marketFeedProducts && marketFeedProducts.length)) grid.innerHTML = '<div class="loadingMsg">সব এলাকার পণ্য আনা হচ্ছে...</div>';
+      await mfLoadAllBdProducts();
+    }
+  }catch(e){ console.warn("সব এলাকার পণ্য আনা যায়নি — এই বাজারের পণ্যই থাকছে", e); return; }
+  if(mfAreaOn()) return; // এর মধ্যে এলাকা বেছে ফেলেছেন
+  __mfBdMode = true;
+  mfSyncPill();
+  mfUpdateFilterNote();
+  renderMarketFeed();
+}
 function mfAreaSet(d,u,m){
   mfArea = { d:d||"", u:u||"", m:m||"" };
   try{
@@ -12893,7 +12915,7 @@ if($("mfAreaDist")){
   $("mfAreaDist").addEventListener("change", e=> mfAreaSet(e.target.value,"",""));
   $("mfAreaUpz").addEventListener("change", e=> mfAreaSet(mfArea.d, e.target.value, ""));
   $("mfAreaMkt").addEventListener("change", e=> mfAreaSet(mfArea.d, mfArea.u, e.target.value));
-  $("mfAreaClear").addEventListener("click", ()=>{ mfAreaSet("","",""); });
+  $("mfAreaClear").addEventListener("click", ()=>{ mfAreaSet("","",""); mfShowAllAreas(); }); // ✕ চাপলে আবার সব এলাকা
   mfAreaFill();
 }
 
