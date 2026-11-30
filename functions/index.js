@@ -4137,7 +4137,10 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
         orderCode, tailorLoc: tLoc, tailorName: t.name || after.tailorName || "সেলাই ঘর",
         tailorPhone: t.phone || null, tailorAddress: [t.address, t.area].filter(Boolean).join(", ") || null,
         distanceKm: km != null ? Math.round(km * 10) / 10 : null,
-        legCharge, deliveryCharge: legCharge * nLegs, stitchTotal: stitch, total: stitch + legCharge * nLegs,
+        // 🛵 আনা-নেওয়া দুটোই রাইডার হলে এখন শুধু কাপড় আনার চার্জ ধরা হয়; ফেরতের চার্জ পোশাক তৈরি হলে যোগ হয়
+        // (তখন কোন রাইডার যাবে তা ঠিক হয়, দূরত্ব/সময় বদলাতে পারে)
+        legCharge, deliveryCharge: legCharge * (dm === "rider" ? 1 : nLegs), stitchTotal: stitch,
+        total: stitch + legCharge * (dm === "rider" ? 1 : nLegs), returnLegDeferred: dm === "rider",
       }, { merge: true });
       await toTailor("🧵 নতুন সেলাই অর্ডার!", `${orderCode} · ${after.customerName || "গ্রাহক"} — ${after.designTitle || "ডিজাইন"} × ${after.qty || 1}. চাপ দিয়ে গ্রহণ করুন।`);
       return;
@@ -4226,8 +4229,17 @@ exports.onTailorOrderWritten = onDocumentWritten("tailorOrders/{id}", async (eve
       } else if (st === "ready" && custTakes) {
         await toCust("🎉 আপনার পোশাক তৈরি!", `${code}দোকান থেকে নিয়ে যান${total}`);
       } else if (st === "ready") {
-        await toCust("🎉 আপনার পোশাক তৈরি!", `${code}রাইডার শিগগিরই নিয়ে আসবেন${total}`);
-        await dispatchTailorLeg(id, after, []);
+        let after2 = after;
+        let extra = "";
+        if (after.returnLegDeferred && typeof after.legCharge === "number") {
+          const stitchT = Number(after.stitchTotal != null ? after.stitchTotal : 0);
+          const dc = after.legCharge * 2;
+          await ref.set({ deliveryCharge: dc, total: stitchT + dc, returnLegDeferred: false }, { merge: true });
+          after2 = Object.assign({}, after, { deliveryCharge: dc, total: stitchT + dc, returnLegDeferred: false });
+          extra = ` — ফেরতের ডেলিভারি চার্জ ৳${after.legCharge} এখন যোগ হলো (মোট ৳${stitchT + dc})`;
+        }
+        await toCust("🎉 আপনার পোশাক তৈরি!", `${code}রাইডার শিগগিরই নিয়ে আসবেন${extra || total}`);
+        await dispatchTailorLeg(id, after2, []);
       } else if (st === "returning") {
         await toCust("🛵 রাইডার আপনার পোশাক আনতে যাচ্ছেন", `${code}${after.riderName || "রাইডার"}${after.riderPhone ? " (" + after.riderPhone + ")" : ""}${total} — নগদ রাখুন।`);
         await toTailor("🛵 রাইডার পোশাক নিতে আসছেন", `${code}${after.riderName || "রাইডার"} — প্যাকেট তৈরি রাখুন।`);
