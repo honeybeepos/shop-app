@@ -255,13 +255,13 @@ body{background:linear-gradient(160deg,#1a1206,#3d2405) fixed!important;color:va
 .hbArea select option{color:#111}
 .hbArea .clr{border:0;background:transparent;color:#ffb703;font-weight:800;font-size:12px;cursor:pointer}
 .hbArea .sum{font-size:11.5px;margin-top:6px;opacity:.85}
-/* 📍 রেস্টুরেন্ট পাতার মতো: "▾" বাটনে চাপলে জেলা › থানা › বাজার খোলে */
-.hbArea .tg{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:10px 12px;border:1.5px solid #ffd166;border-radius:12px;background:rgba(255,209,102,.14);color:#ffd166;font:inherit;font-size:13px;font-weight:800;text-align:left;cursor:pointer}
-.hbArea .tg .tgt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hbArea .tg .arr{font-size:16px;transition:transform .2s}
-.hbArea:not(.collapsed) .tg .arr{transform:rotate(180deg)}
-.hbArea.collapsed .g,.hbArea.collapsed .sum{display:none}
-.hbArea .g{margin-top:2px}
+/* 📍 হেডারে "এলাকা দিয়ে খুঁজুন ▾" বাটন — চাপলে নিচে এলাকার প্যানেল ভেসে ওঠে (দর্জি/রেস্টুরেন্ট পাতার মতো) */
+.brandrow .brand{flex:1;min-width:0}
+.header-actions{flex-shrink:0}
+.hbAreaHdrBtn{flex:1;min-width:0;margin-left:2px;text-align:left;border:1px solid rgba(255,209,102,.5);background:rgba(255,255,255,.06);color:#fff8e8;font:inherit;font-weight:800;font-size:12.5px;padding:11px 12px;border-radius:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hbAreaPop{display:none}
+.hbAreaPop.open{display:block;position:fixed;left:50%;transform:translateX(-50%);width:min(448px,calc(100% - 32px));z-index:60;background:#1c1409;border:1px solid #ffb703;border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.6);padding:10px;max-height:62vh;overflow-y:auto;margin:0}
+.hbAreaPop .hbArea,.top .hbAreaHost.hbAreaPop .hbArea{margin-top:0;padding:0;border:0;background:transparent}
 .hbArea select{padding:11px 6px;border:1.5px solid rgba(255,209,102,.55)}
 
 /* 🖥️ কম্পিউটার লেআউট (৮৬০px+, বাজারের ভেতরের জানালাতেও কাজ করে) — মোবাইলের সরু ৪৮০px কলামের বদলে চওড়া পেজ:
@@ -317,7 +317,7 @@ button[disabled].hbOff{opacity:.4;cursor:not-allowed;box-shadow:none}
 <body>
 <div class="app">
 <header class="top">
- <div class="brandrow"><div class="brand" role="button" tabindex="0" aria-label="Bazar-এ ফিরে যান" title="Bazar-এ ফিরে যান" onclick="hbBackToBazar()" style="cursor:pointer"><span aria-hidden="true" style="font-size:30px;line-height:1;opacity:.85;margin-right:2px">‹</span><div class="bee">🐝</div><div>Honey Bee<div class="subbrand">TRANSPORT · PASSENGER</div></div></div><div class="header-actions"><button class="round notification-btn" aria-label="নোটিফিকেশন" onclick="showPage('bookingsPage')" title="আমার বুকিং">🔔</button><button class="round menu-btn" aria-label="মেনু খুলুন" onclick="toggleMainMenu()" aria-expanded="false" id="mainMenuButton"><span></span><span></span><span></span></button></div></div>
+ <div class="brandrow"><div class="brand" role="button" tabindex="0" aria-label="Bazar-এ ফিরে যান" title="Bazar-এ ফিরে যান" onclick="hbBackToBazar()" style="cursor:pointer"><span aria-hidden="true" style="font-size:30px;line-height:1;opacity:.85;margin-right:2px">‹</span><div class="bee">🐝</div><button type="button" id="hbAreaHdrBtn" class="hbAreaHdrBtn" aria-expanded="false" onclick="event.stopPropagation();hbAreaPopToggle()">📍 <span id="hbAreaHdrTxt">এলাকা দিয়ে খুঁজুন</span> ▾</button></div><div class="header-actions"><button class="round notification-btn" aria-label="নোটিফিকেশন" onclick="showPage('bookingsPage')" title="আমার বুকিং">🔔</button><button class="round menu-btn" aria-label="মেনু খুলুন" onclick="toggleMainMenu()" aria-expanded="false" id="mainMenuButton"><span></span><span></span><span></span></button></div></div>
  
  <div class="main-menu-panel" id="mainMenuPanel" hidden>
   <button onclick="showPage('homePage');closeMainMenu()">🏠 হোম</button>
@@ -338,7 +338,7 @@ button[disabled].hbOff{opacity:.4;cursor:not-allowed;box-shadow:none}
   <div style="font-size:11px;color:#777;line-height:1.6;margin:8px 2px 12px">উদাহরণ: গাবতলী থেকে মিরপুর যেতে চাইলে—প্রথম ঘরে <b>ঢাকা, গাবতলী</b>, দ্বিতীয় ঘরে <b>ঢাকা, মিরপুর</b> লিখুন।</div><button class="primary" style="margin-top:13px" onclick="searchRides()">🔍 গন্তব্যের গাড়ি খুঁজুন</button>
   </div>
  </div>
- <div class="hbAreaHost"></div>
+ <div class="hbAreaHost hbAreaPop" id="hbAreaPop"></div>
 </header>
 <main>
 <section id="homePage" class="page active">
@@ -643,13 +643,26 @@ async function hbAreaLoadMarkets(){
     return qs.docs.map(x=>({id:x.id,name:String(x.data().name||x.id)})).sort((a,b)=>a.name.localeCompare(b.name,'bn')); }catch(e){ return []; }
 }
 function hbAreaSave(){ try{ localStorage.setItem('hbTmArea',JSON.stringify(__hbArea)); }catch(e){} }
-function hbAreaToggle(){ window.__hbAreaOpen=!window.__hbAreaOpen; hbAreaRender(); }
+function hbAreaPopClose(){ const p=document.getElementById('hbAreaPop'), b=document.getElementById('hbAreaHdrBtn'); if(p) p.classList.remove('open'); if(b) b.setAttribute('aria-expanded','false'); }
+function hbAreaPopToggle(){
+  const p=document.getElementById('hbAreaPop'), b=document.getElementById('hbAreaHdrBtn'); if(!p||!b) return;
+  if(p.classList.contains('open')){ hbAreaPopClose(); return; }
+  p.style.top=(b.getBoundingClientRect().bottom+8)+'px';
+  p.classList.add('open'); b.setAttribute('aria-expanded','true');
+}
+document.addEventListener('click',function(e){
+  const p=document.getElementById('hbAreaPop'); if(!p||!p.classList.contains('open')) return;
+  const path=e.composedPath?e.composedPath():[];
+  if(path.includes(p)||(e.target.closest&&e.target.closest('#hbAreaHdrBtn'))) return;
+  hbAreaPopClose();
+});
 async function hbAreaRender(){
   const E=hbEsc, dists=hbAreaDistricts(), ups=__hbArea.d?hbAreaUpazilas(__hbArea.d):[];
   const mk=__hbArea.u?await hbAreaLoadMarkets():[];
   const opt=(v,l,sel)=>`<option value="${E(v)}"${sel?' selected':''}>${E(l)}</option>`;
   const where=[__hbArea.d,__hbArea.u,__hbArea.mName].filter(Boolean).join(' › ');
-  const html=`<div class="hbArea${window.__hbAreaOpen?'':' collapsed'}"><div class="t"><button type="button" class="tg" onclick="hbAreaToggle()" aria-expanded="${window.__hbAreaOpen?'true':'false'}"><span class="tgt">📍 ${__hbArea.d?E(where):'এলাকা দিয়ে খুঁজুন'}</span><span class="arr">▾</span></button>${__hbArea.d?'<button type="button" class="clr" onclick="hbAreaSet(\'\',\'\',\'\')">✕ সব এলাকা</button>':''}</div>
+  const hdrTxt=document.getElementById('hbAreaHdrTxt'); if(hdrTxt) hdrTxt.textContent=where||'এলাকা দিয়ে খুঁজুন';
+  const html=`<div class="hbArea"><div class="t"><span>জেলা › থানা › বাজার</span>${__hbArea.d?'<button type="button" class="clr" onclick="hbAreaSet(\'\',\'\',\'\')">✕ সব এলাকা</button>':''}</div>
    <div class="g">
     <select aria-label="জেলা" onchange="hbAreaSet(this.value,'','')">${opt('','জেলা',!__hbArea.d)}${dists.map(d=>opt(d,d,d===__hbArea.d)).join('')}</select>
     <select aria-label="থানা/উপজেলা" ${__hbArea.d?'':'disabled'} onchange="hbAreaSet(__hbArea.d,this.value,'')">${opt('','থানা',!__hbArea.u)}${ups.map(u=>opt(u,u,u===__hbArea.u)).join('')}</select>
@@ -660,6 +673,7 @@ async function hbAreaRender(){
 }
 function hbAreaSet(d,u,m,mName){
   __hbArea={d:d||'',u:u||'',m:m||'',mName:m?(mName||''):''}; hbAreaSave();
+  if(m) hbAreaPopClose();
   hbAreaRender(); try{ render(); }catch(e){}
   if(d && typeof hbRefreshDriverStatus==='function') hbRefreshDriverStatus();
 }
