@@ -12,10 +12,22 @@
 // 🔔 পুশ নোটিফিকেশন — এই ফাইলটা একা বসলেও (পুরনো পাতা থেকে) অ্যাপ বন্ধ অবস্থায় পুশ আসবে
 importScripts("sw-push.js");
 
-const CACHE_VERSION = "shop-app-v254";
+const CACHE_VERSION = "shop-app-v255";
 
 const APP_SHELL = [
   "login.html",
+  "honey-bee-bazar.html",
+  "bazar-manifest.json",
+  "bazar-icon-192.png",
+  "bd-locations.js",
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-functions-compat.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js",
+  "https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js",
   "admin.html",
   "shop-ledger-app.html",
   "delivery-man-app.html",
