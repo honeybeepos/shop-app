@@ -9659,6 +9659,77 @@ async function hbFavUnlock(){
     };
   });
 }
+/* ❤️ অন্য বাজারের সংরক্ষিত পণ্য: কোন দোকানের পণ্য সেটা customers/{uid}.favoriteProductShops-এ রাখা হয়;
+   পুরোনো সেভ করা পণ্যের জন্য তা না থাকলে সক্রিয় দোকানগুলোতে খুঁজে নেওয়া হয় (পেলে মনে রাখা হয়) */
+let __favExtra = [];
+function hbFavRememberShop(productId, wasFav, shopIdHint){
+  try{
+    if(!currentCustomer) return;
+    const map = Object.assign({}, currentCustomer.favoriteProductShops || {});
+    if(wasFav){ delete map[productId]; }
+    else{
+      const q = (typeof marketFeedProducts !== "undefined" && Array.isArray(marketFeedProducts)) ? marketFeedProducts.find(x=> x.id === productId) : null;
+      const sid = shopIdHint || (q && q.__shopId);
+      if(!sid) return;
+      map[productId] = sid;
+    }
+    currentCustomer.favoriteProductShops = map;
+    const cref = db.collection("customers").doc(currentCustomer.uid);
+    cref.update({ favoriteProductShops: map }).catch(()=> cref.set({ favoriteProductShops: map }, { merge:true }).catch(()=>{}));
+  }catch(e){}
+}
+async function hbFavFetchMissing(missingIds){
+  const map = Object.assign({}, currentCustomer.favoriteProductShops || {});
+  const shopCache = {};
+  const getShop = async (sid)=>{
+    if(shopCache[sid]) return shopCache[sid];
+    const known = (allShops || []).find(x=> x.id === sid);
+    if(known) return (shopCache[sid] = known);
+    const d = await db.collection("shops").doc(sid).get();
+    return (shopCache[sid] = d.exists ? { id:d.id, ...d.data() } : null);
+  };
+  const build = (doc, shop)=>{
+    const cur = shop.currencySymbol
+      || (shop.currencyCode && typeof window.hbGetCurrencySymbol === 'function' ? window.hbGetCurrencySymbol(shop.currencyCode) : null)
+      || '৳';
+    return { ...doc.data(), id: doc.id, __shopId: shop.id, __shopName: shop.name || shop.shopName || "দোকান",
+      __shopCategory: shop.category || "", __shopArea: shop.upazila || shop.district || "", __shopIsOpen: shop.isShopOpen !== false, __cur: cur };
+  };
+  let changed = false;
+  const todo = [];
+  for(const pid of missingIds){
+    if(__favExtra.some(x=> x.id === pid)) continue;
+    const sid = map[pid];
+    if(sid){
+      try{
+        const shop = await getShop(sid);
+        const d = shop && await db.collection("shops").doc(sid).collection("publicStock").doc(pid).get();
+        if(d && d.exists){ __favExtra.push(build(d, shop)); continue; }
+      }catch(e){}
+    }
+    todo.push(pid);
+  }
+  if(todo.length){
+    // দোকান জানা নেই — সব সক্রিয় দোকানে খোঁজা
+    let shops = [];
+    try{ const qs = await db.collection("shops").where("status","==","active").get(); shops = qs.docs.map(d=> ({ id:d.id, ...d.data() })); }catch(e){}
+    for(let i=0; i<shops.length && todo.some(pid=> !__favExtra.some(x=> x.id === pid)); i+=15){
+      await Promise.all(shops.slice(i, i+15).map(async shop=>{
+        for(const pid of todo){
+          if(__favExtra.some(x=> x.id === pid)) continue;
+          try{
+            const d = await db.collection("shops").doc(shop.id).collection("publicStock").doc(pid).get();
+            if(d.exists && !__favExtra.some(x=> x.id === pid)){ __favExtra.push(build(d, shop)); map[pid] = shop.id; changed = true; }
+          }catch(e){}
+        }
+      }));
+    }
+  }
+  if(changed){
+    currentCustomer.favoriteProductShops = map;
+    try{ await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProductShops: map }, { merge:true }); }catch(e){}
+  }
+}
 async function hbFavRender(){
   const scr = $("screenFavorites"); if(!scr) return;
   scr.querySelectorAll("[data-favtab]").forEach(b=> b.classList.toggle("active", b.dataset.favtab === __favTab));
@@ -9696,6 +9767,14 @@ async function hbFavRender(){
     }
     const wantPriv = __favTab === "priv";
     const list = marketFeedProducts.filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
+    // বর্তমান বাজারে না থাকা সংরক্ষিত পণ্য (অন্য বাজার/দোকান) সরাসরি ডাটাবেস থেকে আনা হয়
+    const missingP = ids.filter(id=> !list.some(x=> x.id === id) && !marketFeedProducts.some(x=> x.id === id));
+    if(missingP.length){
+      body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
+      try{ await hbFavFetchMissing(missingP); }catch(e){ console.warn("fav fetch failed", e); }
+      if(__favTab !== "products" && __favTab !== "priv") return;
+    }
+    __favExtra.forEach(x=>{ if(ids.includes(x.id) && !!x.private === wantPriv && !list.some(y=> y.id === x.id && y.__shopId === x.__shopId)) list.push(x); });
     if(!list.length && wantPriv){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">সংরক্ষিত প্রোডাক্ট এই বাজারে পাওয়া যায়নি।<br>প্রথমে হোম থেকে আপনার বাজারটা বেছে নিন।</div>'; return; }
     body.innerHTML = '<div class="pGrid">' + list.map((x,i)=> mfCardHTML(x,i)).join("") + '</div>';
@@ -12595,6 +12674,7 @@ window.mfToggleFavoriteProduct = async function(ev, productId){
   const isFav = favs.includes(productId);
   const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
   currentCustomer.favoriteProducts = updated;
+  hbFavRememberShop(productId, isFav); // সংরক্ষিত পণ্য অন্য বাজারে থাকলেও পরে খুঁজে পাওয়ার জন্য দোকানের আইডি রাখা
   // ❤️ তাৎক্ষণিক ভিজ্যুয়াল ফিডব্যাক — গ্রিড রিরেন্ডার হওয়ার আগেই বাউন্স+পালস এনিমেশন দেখানো হয়,
   // নাহলে renderMarketFeed() সাথে সাথে DOM রিপ্লেস করে দেওয়ায় এনিমেশনটা চোখেই পড়তো না
   const heartEl = ev.currentTarget;
@@ -13440,7 +13520,7 @@ function hbBindImageZoomTap(wrapEl, url){
 })();
 
 window.hbOpenMarketProductDetail = function(shopId, productId){
-  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId);
+  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId) || __favExtra.find(x=> x.id === productId && x.__shopId === shopId);
   if(!p) return;
   if(!p.private && typeof hbStartProductViewTimer === 'function') hbStartProductViewTimer(shopId, productId, p.name); // 🔒 গোপনীয় পণ্য দেখা লগ হয় না
   __hbDetailSelectedVariant = { color: null, size: null }; // নতুন প্রোডাক্ট খোলার সময় আগের সিলেকশন রিসেট
@@ -14603,6 +14683,7 @@ window.toggleFavoriteProduct = async function(ev, productId){
   const isFav = favs.includes(productId);
   const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
   currentCustomer.favoriteProducts = updated;
+  hbFavRememberShop(productId, isFav, currentShopId);
   loadProducts(currentShopId);
   try{
     await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProducts: updated }, { merge: true });
