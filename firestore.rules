@@ -950,6 +950,33 @@ service cloud.firestore {
       allow delete: if isSignedIn() && resource.data.customerUid == request.auth.uid;
     }
 
+    // 📝 মুদি লিস্ট — গ্রাহক নিজের ভাষায় লিস্ট লেখে, দোকানদার প্রতিটার দাম বসিয়ে পাঠায়,
+    // গ্রাহক "হ্যাঁ নিলাম" চাপলে অর্ডার (Cart) হয়। দাম শুধু দোকানদার বদলাতে পারে।
+    match /groceryLists/{glId} {
+      allow create: if isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+        request.resource.data.customerUid == request.auth.uid &&
+        request.resource.data.shopId is string &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000 &&
+        request.resource.data.status == 'new';
+      allow read: if isSignedIn() &&
+        (resource.data.customerUid == request.auth.uid ||
+         (myShopId() != null && resource.data.shopId == myShopId()));
+      allow update: if isSignedIn() && (
+        (resource.data.customerUid == request.auth.uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedAt']) &&
+          ((request.resource.data.status == 'cancelled' && resource.data.status in ['new','quoted']) ||
+           (request.resource.data.status == 'accepted' && resource.data.status == 'quoted'))) ||
+        (myShopId() != null && resource.data.shopId == myShopId() &&
+          request.resource.data.customerUid == resource.data.customerUid &&
+          request.resource.data.shopId == resource.data.shopId &&
+          request.resource.data.text == resource.data.text &&
+          request.resource.data.status in ['new','quoted','rejected'])
+      );
+      allow delete: if isSignedIn() && resource.data.customerUid == request.auth.uid;
+    }
+
     // 🔧 Bazar কাস্টমার শপ ভিজিট / প্রোডাক্ট ডিটেইল দেখার সময় লগ করে (honey-bee-bazar.html,
     // hbLogShopVisit/hbLogProductView) — এগুলো শুধু create-only (কাস্টমার কখনো নিজের
     // পুরনো লগ read/update/delete করতে পারবে না), আর দোকান মালিক নিজের দোকানের

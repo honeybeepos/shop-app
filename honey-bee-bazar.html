@@ -252,7 +252,7 @@
     position:relative; width:100%; aspect-ratio:1300/550; background:rgba(255,255,255,0.04);
     display:flex; align-items:center; justify-content:center; font-size:52px; overflow:hidden;
   }
-  .shopPostImgWrap img{ width:100%; height:100%; object-fit:cover; }
+  .shopPostImgWrap img{ width:100%; height:100%; object-fit:contain; background:#0b0f14; }
   .shopPostImgWrap .pCardBadges{ position:absolute; top:8px; left:8px; }
   .shopPostBody{ padding:11px 12px 6px; }
   .shopPostDesc{
@@ -7801,6 +7801,7 @@ function phLock(){
   if(!__phUnlockedUid) return;
   __phUnlockedUid = null;
   if(typeof phRxStop === "function") phRxStop();
+  if(typeof glStop === "function") glStop();
   const g = document.getElementById("phGrid"); if(g) g.innerHTML = "";
   if(phIsOpen()) phApplyGate();
 }
@@ -8222,6 +8223,110 @@ const PH_MED_CAT = "cat-medicine";
 let phArea = { d:"", u:"" };
 try{ const a = JSON.parse(localStorage.getItem("hbPhArea")||"null") || JSON.parse(localStorage.getItem("hbEkaArea")||"null") || JSON.parse(localStorage.getItem("hbTlrArea")||"null"); if(a && a.d) phArea = { d:a.d, u:a.u||"" }; }catch(e){}
 let __phReady = false, __phSeq = 0, __phItems = [], __phShop = "", __phKind = "";
+/* 📝 মুদি লিস্ট — গ্রাহক নিজের ভাষায় লিস্ট লেখে → দোকানদার দাম বসিয়ে পাঠায় → "হ্যাঁ নিলাম" চাপলে Cart/অর্ডার */
+let __glUnsub = null, __glDocs = [], __glFirst = true;
+const GL_ST = {
+  new:      { t:"⏳ দোকানদারের উত্তরের অপেক্ষায়", c:"#fbbf24" },
+  quoted:   { t:"💰 দাম এসেছে — দেখে নিন",          c:"#4ade80" },
+  accepted: { t:"✅ অর্ডার করা হয়েছে",             c:"#4ade80" },
+  rejected: { t:"❌ দোকান দিতে পারেনি",              c:"#f87171" },
+  cancelled:{ t:"🚫 বাতিল করেছেন",                  c:"#9ca3af" }
+};
+function glStop(){ if(__glUnsub){ __glUnsub(); __glUnsub = null; } __glDocs = []; __glFirst = true; }
+function glListen(){
+  const u = phRealUser(); if(!u || __glUnsub) return;
+  __glUnsub = db.collection("groceryLists").where("customerUid","==",u.uid).onSnapshot(qs=>{
+    if(!__glFirst){
+      qs.docChanges().forEach(ch=>{
+        if(ch.type === "modified" && ch.doc.data().status === "quoted") hbToastLite("💰 " + (ch.doc.data().shopName || "দোকান") + " লিস্টের দাম পাঠিয়েছে");
+      });
+    }
+    __glFirst = false;
+    __glDocs = qs.docs.map(d=> ({ id:d.id, ...d.data() }))
+      .sort((a,b)=> (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0) - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0));
+    if(document.getElementById("glMineBox")) glRenderMine();
+  }, err=> console.warn("groceryLists listen failed", err));
+}
+function hbGlOpenSend(ev, shopId, nameEnc){
+  if(ev){ ev.stopPropagation(); ev.preventDefault(); }
+  const user = phRealUser(); if(!user){ if(typeof phApplyGate === "function") phApplyGate(); return; }
+  glListen();
+  const shopName = decodeURIComponent(nameEnc || "") || "দোকান";
+  const ov = hbPrivModal(); ov.style.display = "flex";
+  const close = ()=>{ ov.style.display = "none"; ov.innerHTML = ""; };
+  ov.innerHTML = `<div style="width:100%; max-width:460px; background:#1a1206; border:1px solid var(--border); border-radius:20px; padding:18px; color:#fff8e8; max-height:92vh; overflow:auto;">
+    <div style="display:flex; align-items:center;"><b style="font-size:16px;">📝 মুদি লিস্ট — ${phEsc(shopName)}</b><span id="glX" style="margin-left:auto; font-size:20px; cursor:pointer;">✕</span></div>
+    <div style="font-size:12.5px; color:var(--muted); margin-top:6px; line-height:1.7;">দোকানদারকে যেভাবে মুখে বলেন সেভাবেই লিখুন। দোকানদার প্রতিটার দাম আর মোট টাকা পাঠাবেন, আপনি দেখে "হ্যাঁ নিলাম" চাপলে অর্ডার হবে।</div>
+    <textarea id="glText" maxlength="2000" rows="7" placeholder="যেমন:\nআটা ১ কেজি\nময়দা ২ কেজি\nচাল ৫ কেজি" style="margin-top:10px; width:100%; box-sizing:border-box; padding:12px; border-radius:12px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:15px; line-height:1.6;"></textarea>
+    <div id="glMsg" style="min-height:18px; margin-top:6px; font-size:12.5px; color:#f87171;"></div>
+    <button type="button" id="glSend" style="width:100%; padding:13px; border:0; border-radius:12px; background:#16a34a; color:#fff; font-family:inherit; font-weight:800; font-size:14.5px; cursor:pointer;">📤 লিস্ট পাঠান</button>
+    <div id="glMineBox" style="margin-top:16px;"></div>
+  </div>`;
+  ov.querySelector("#glX").onclick = close;
+  glRenderMine(shopId);
+  ov.querySelector("#glSend").onclick = async ()=>{
+    const text = ov.querySelector("#glText").value.trim();
+    const m = ov.querySelector("#glMsg");
+    if(text.length < 2){ m.textContent = "লিস্ট লিখুন"; return; }
+    const btn = ov.querySelector("#glSend"); btn.disabled = true; btn.textContent = "⏳ পাঠানো হচ্ছে...";
+    try{
+      await db.collection("groceryLists").add({
+        customerUid: user.uid, customerName: (currentCustomer && currentCustomer.name) || "গ্রাহক",
+        shopId, shopName, text: text.slice(0, 2000), status: "new", items: [], total: 0,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      ov.querySelector("#glText").value = "";
+      hbToastLite("✅ লিস্ট পাঠানো হয়েছে");
+      btn.disabled = false; btn.textContent = "📤 লিস্ট পাঠান";
+    }catch(e){ console.error(e); btn.disabled = false; btn.textContent = "📤 লিস্ট পাঠান"; m.textContent = "পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন"; }
+  };
+}
+function glRenderMine(shopId){
+  const box = document.getElementById("glMineBox"); if(!box) return;
+  if(shopId) box.dataset.shop = shopId; else shopId = box.dataset.shop;
+  const list = __glDocs.filter(l=> l.shopId === shopId && l.status !== "cancelled" && l.status !== "accepted").slice(0, 6);
+  if(!list.length){ box.innerHTML = ""; return; }
+  box.innerHTML = `<div style="font-size:12px; font-weight:800; color:var(--muted); margin-bottom:6px;">আমার পাঠানো লিস্ট</div>` + list.map(l=>{
+    const st = GL_ST[l.status] || GL_ST.new;
+    let body = `<div style="white-space:pre-wrap; font-size:13px; line-height:1.6; color:#e8dcc0;">${phEsc(l.text)}</div>`;
+    if(l.status === "quoted" && Array.isArray(l.items) && l.items.length){
+      body = `<div style="margin-top:2px;">` + l.items.map(it=> `<div style="display:flex; gap:8px; font-size:13.5px; padding:5px 0; border-bottom:1px dashed rgba(255,255,255,0.12);"><span style="flex:1;">${phEsc(it.name)}${it.qty ? ` <span style="color:var(--muted);">(${phEsc(it.qty)})</span>` : ""}</span><b>${it.unavailable ? "নেই" : "৳" + Number(it.price || 0)}</b></div>`).join("") + `</div>
+        <div style="display:flex; font-size:15px; font-weight:900; margin-top:8px;"><span>মোট</span><span style="margin-left:auto; color:#4ade80;">৳${Number(l.total) || 0}</span></div>
+        ${l.shopNote ? `<div style="margin-top:6px; font-size:12.5px; color:#fde68a;">🏪 ${phEsc(l.shopNote)}</div>` : ""}
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button type="button" data-gl-yes="${l.id}" style="flex:2; padding:12px; border:0; border-radius:12px; background:#16a34a; color:#fff; font-family:inherit; font-weight:800; font-size:14px; cursor:pointer;">✅ হ্যাঁ নিলাম</button>
+          <button type="button" data-gl-no="${l.id}" style="flex:1; padding:12px; border:1px solid var(--border); border-radius:12px; background:transparent; color:#fff8e8; font-family:inherit; font-weight:700; font-size:13px; cursor:pointer;">❌ না</button>
+        </div>`;
+    } else if(l.status === "rejected"){
+      body += l.shopNote ? `<div style="margin-top:6px; font-size:12.5px;">দোকান বলেছে: ${phEsc(l.shopNote)}</div>` : "";
+    } else if(l.status === "new"){
+      body += `<button type="button" data-gl-no="${l.id}" style="margin-top:8px; padding:7px 12px; border:1px solid var(--border); border-radius:10px; background:transparent; color:var(--muted); font-family:inherit; font-size:12px; cursor:pointer;">বাতিল করুন</button>`;
+    }
+    return `<div style="margin-bottom:10px; padding:12px; border-radius:14px; border:1px solid var(--border); background:rgba(255,255,255,0.04);"><div style="font-size:12.5px; font-weight:800; color:${st.c}; margin-bottom:6px;">${st.t}</div>${body}</div>`;
+  }).join("");
+  box.querySelectorAll("[data-gl-no]").forEach(b=> b.onclick = async ()=>{
+    if(!confirm("লিস্টটা বাতিল করবেন?")) return;
+    await db.collection("groceryLists").doc(b.dataset.glNo).update({ status:"cancelled" }).catch(()=> alert("হয়নি — আবার চেষ্টা করুন"));
+  });
+  box.querySelectorAll("[data-gl-yes]").forEach(b=> b.onclick = async ()=>{
+    const l = __glDocs.find(x=> x.id === b.dataset.glYes); if(!l) return;
+    b.disabled = true; b.textContent = "⏳ একটু অপেক্ষা...";
+    try{
+      await db.collection("groceryLists").doc(l.id).update({ status:"accepted", acceptedAt: firebase.firestore.FieldValue.serverTimestamp() });
+      const cart = hbCartGet();
+      (l.items || []).forEach((it, i)=>{
+        if(it.unavailable) return;
+        const pid = `rx:gl-${l.id}:${i}`;
+        if(cart.find(c=> c.productId === pid && c.shopId === l.shopId)) return;
+        cart.push({ shopId: l.shopId, shopName: l.shopName || "দোকান", productId: pid, productName: it.name + (it.qty ? " (" + it.qty + ")" : ""), price: Number(it.price) || 0, qty: 1, variantColor:null, variantSize:null, isPrivate:false, glId: l.id });
+      });
+      hbCartSet(cart);
+      const ov = document.getElementById("hbPrivOverlay"); if(ov){ ov.style.display = "none"; ov.innerHTML = ""; }
+      hbToastLite("🛒 লিস্টের জিনিস Cart-এ আছে — ঠিকানা দিয়ে অর্ডার করুন");
+      if(typeof hbOpenCart === "function") hbOpenCart();
+    }catch(e){ console.error(e); b.disabled = false; b.textContent = "✅ হ্যাঁ নিলাম"; alert("হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন"); }
+  });
+}
 function phEsc(v){ return String(v == null ? "" : v).replace(/[&<>"']/g, c=> ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function phAreaFill(){
   const dS = document.getElementById("phDist"), uS = document.getElementById("phUpz");
@@ -8313,6 +8418,7 @@ function phInit(){
   }
   phAreaFill(); phLoad();
   if(typeof phRxListen === "function") phRxListen();
+  if(typeof glListen === "function") glListen();
 }
 async function phLoad(){
   const grid = document.getElementById("phGrid"), note = document.getElementById("phAreaNote");
@@ -13577,6 +13683,7 @@ function hbShopCardHTML(s, onClickExpr){
         <button type="button" class="shopSocialBtn" onclick="hbOpenShopComments(event,'${s.id}')">💬 কমেন্ট ${s.logoCommentCount||0}</button>
         <button type="button" class="shopSocialBtn" onclick="hbShareShop(event,'${s.id}')">↗️ শেয়ার</button>
         <button type="button" class="shopSocialBtn${isFav ? ' saved' : ''}" onclick="toggleFavoriteShop(event,'${s.id}')">🔖 সংরক্ষণ</button>
+        <button type="button" class="shopSocialBtn" onclick="hbGlOpenSend(event,'${s.id}','${encodeURIComponent(s.name || s.shopName || 'দোকান')}')">📝 মুদি লিস্ট</button>
       </div>${contactRow}
     </div>`;
 }

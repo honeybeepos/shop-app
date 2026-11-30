@@ -3726,6 +3726,7 @@ window.hbLoadLib = function(name){
     <div class="ordSubtab" data-ostatus="shipped">🚚 পথে আছে</div>
     <div class="ordSubtab" data-ostatus="delivered">✅ ডেলিভার্ড</div>
     <div class="ordSubtab" data-ostatus="cancelled">❌ বাতিল</div>
+    <div class="ordSubtab" data-ostatus="glist">📝 লিস্ট</div>
   </div>
   <div class="ordList" id="ordList"><div class="ordEmpty">লোড হচ্ছে...</div></div>
 </div>
@@ -7836,10 +7837,77 @@ function ordExtractShopPhone(text){
   return digits.length >= 10 ? digits : null;
 }
 
+/* 📝 মুদি লিস্ট — গ্রাহকের লেখা লিস্টে প্রতিটার দাম বসিয়ে মোট সহ পাঠানো */
+function glParseLines(t){
+  return String(t||'').split(/\r?\n|,|،|;/).map(x=> x.trim()).filter(Boolean);
+}
+function glListen(session){
+  const el = document.getElementById('ordList');
+  __ordUnsub = db.collection('groceryLists').where('shopId','==',session.shopId).onSnapshot((qs)=>{
+    const rank = { new:0, quoted:1, rejected:2, accepted:3, cancelled:4 };
+    const rows = qs.docs.map(d=> ({ id:d.id, ...d.data() }))
+      .sort((a,b)=> (rank[a.status]-rank[b.status]) || ((b.createdAt?b.createdAt.toMillis():0) - (a.createdAt?a.createdAt.toMillis():0)))
+      .slice(0, 60);
+    if(el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // টাইপ করার সময় রিফ্রেশ নয়
+    if(!rows.length){ el.innerHTML = '<div class="ordEmpty">কোনো লিস্ট আসেনি</div>'; return; }
+    const stTxt = { new:'🟡 নতুন', quoted:'💰 দাম পাঠানো হয়েছে', rejected:'❌ ফিরিয়ে দিয়েছেন', accepted:'✅ গ্রাহক নিয়েছেন', cancelled:'🚫 গ্রাহক বাতিল করেছেন' };
+    el.innerHTML = rows.map(l=>{
+      const head = `<div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;"><b>👤 ${escapeHtml(l.customerName||'গ্রাহক')}</b><span style="margin-left:auto; font-size:12px; color:#fbbf24;">${stTxt[l.status]||l.status}</span></div>`;
+      if(l.status === 'new'){
+        const lines = glParseLines(l.text);
+        return `<div class="glCard" data-gl="${l.id}" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:14px; padding:12px; margin-bottom:12px;">
+          ${head}
+          ${lines.map((ln,i)=> `<div class="glRow" style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+            <input class="glName" value="${escapeAttr(ln)}" style="flex:1; min-width:0; padding:9px; border-radius:9px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.25); color:#fff; font-family:inherit; font-size:14px;">
+            <input class="glPrice" type="number" inputmode="decimal" min="0" placeholder="৳" style="width:76px; padding:9px; border-radius:9px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.25); color:#fff; font-family:inherit; font-size:14px;">
+            <label style="font-size:11px; color:#fca5a5; white-space:nowrap;"><input class="glNo" type="checkbox"> নেই</label>
+          </div>`).join('')}
+          <input class="glNote" placeholder="গ্রাহককে নোট (ঐচ্ছিক)" maxlength="200" style="width:100%; box-sizing:border-box; margin:4px 0 8px; padding:9px; border-radius:9px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.25); color:#fff; font-family:inherit; font-size:13px;">
+          <div style="display:flex; font-size:16px; font-weight:900; margin-bottom:10px;"><span>মোট</span><span class="glTotal" style="margin-left:auto; color:#4ade80;">৳0</span></div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="glSend" style="flex:2; padding:12px; border:0; border-radius:12px; background:#16a34a; color:#fff; font-family:inherit; font-weight:800; font-size:14px; cursor:pointer;">📤 দাম পাঠান</button>
+            <button type="button" class="glRej" style="flex:1; padding:12px; border:1px solid rgba(255,255,255,0.25); border-radius:12px; background:transparent; color:#fff; font-family:inherit; font-size:13px; cursor:pointer;">দিতে পারব না</button>
+          </div></div>`;
+      }
+      const items = Array.isArray(l.items) ? l.items : [];
+      return `<div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:12px; margin-bottom:10px;">${head}
+        ${items.length ? items.map(it=> `<div style="display:flex; font-size:13px; padding:3px 0;"><span style="flex:1;">${escapeHtml(it.name)}</span><b>${it.unavailable?'নেই':'৳'+Number(it.price||0)}</b></div>`).join('') + `<div style="display:flex; font-weight:800; margin-top:6px;"><span>মোট</span><span style="margin-left:auto;">৳${Number(l.total)||0}</span></div>` : `<div style="white-space:pre-wrap; font-size:13px; opacity:.8;">${escapeHtml(l.text||'')}</div>`}
+      </div>`;
+    }).join('');
+    el.querySelectorAll('.glCard').forEach(card=>{
+      const id = card.dataset.gl;
+      const calc = ()=>{
+        let t = 0;
+        card.querySelectorAll('.glRow').forEach(r=>{ if(!r.querySelector('.glNo').checked) t += Number(r.querySelector('.glPrice').value) || 0; });
+        card.querySelector('.glTotal').textContent = '৳' + t; return t;
+      };
+      card.addEventListener('input', calc); card.addEventListener('change', calc);
+      card.querySelector('.glSend').onclick = async ()=>{
+        const items = []; let bad = false;
+        card.querySelectorAll('.glRow').forEach(r=>{
+          const name = r.querySelector('.glName').value.trim(); if(!name) return;
+          const un = r.querySelector('.glNo').checked; const pr = Number(r.querySelector('.glPrice').value);
+          if(!un && !(pr > 0)) bad = true;
+          items.push({ name: name.slice(0,120), qty:'', price: un ? 0 : pr, unavailable: un });
+        });
+        if(bad){ toast('প্রতিটা জিনিসের দাম দিন (না থাকলে "নেই" টিক দিন)'); return; }
+        if(!items.some(i=> !i.unavailable)){ toast('একটাও জিনিসের দাম নেই — "দিতে পারব না" চাপুন'); return; }
+        await db.collection('groceryLists').doc(id).update({ items, total: calc(), shopNote: card.querySelector('.glNote').value.trim().slice(0,200), status:'quoted', quotedAt: firebase.firestore.FieldValue.serverTimestamp() })
+          .then(()=> toast('✅ দাম পাঠানো হয়েছে')).catch(e=> toast('পাঠানো যায়নি: ' + e.message));
+      };
+      card.querySelector('.glRej').onclick = async ()=>{
+        const note = prompt('গ্রাহককে কারণ লিখুন (ঐচ্ছিক)', '') ; if(note === null) return;
+        await db.collection('groceryLists').doc(id).update({ status:'rejected', shopNote: String(note).trim().slice(0,200) }).catch(e=> toast('হয়নি: ' + e.message));
+      };
+    });
+  }, (err)=>{ el.innerHTML = '<div class="ordEmpty">লোড করা যায়নি। ' + escapeAttr(err.message||'') + '</div>'; });
+}
+
 function ordListen(){
   const session = (typeof getSession === 'function') ? getSession() : null;
   if(!session || !session.shopId) return;
   if(__ordUnsub) __ordUnsub();
+  if(__ordCurrentStatus === 'glist'){ document.getElementById('ordList').innerHTML = '<div class="ordEmpty">লোড হচ্ছে...</div>'; return glListen(session); }
   document.getElementById('ordList').innerHTML = '<div class="ordEmpty">লোড হচ্ছে...</div>';
   // ⚠️ শুধু shopId+status দিয়ে ফিল্টার করা হয় (orderBy বাদ) — দুটো
   // equality-where-এর সাথে orderBy একসাথে দিলে Firestore-এ আলাদা
