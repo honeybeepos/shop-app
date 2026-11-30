@@ -4713,8 +4713,11 @@ async function tlrOpenOrder(designId){
       <div><label style="${TLR_LBL}">কয়টা বানাবেন</label><input id="tlrOrdQty" type="number" inputmode="numeric" min="1" max="20" value="1" style="${TLR_IN}"></div>
       <div><label style="${TLR_LBL}">📱 আপনার মোবাইল</label><input id="tlrOrdPhone" type="tel" inputmode="tel" maxlength="20" value="${escapeHtml(phone)}" placeholder="01XXXXXXXXX" style="${TLR_IN}"></div>
     </div>
-    <label style="${TLR_LBL}">🚚 কাপড় কীভাবে দেওয়া-নেওয়া হবে?</label>
-    <div style="display:grid; gap:8px;">
+    <button type="button" id="tlrModeHead" aria-expanded="false" style="${TLR_LBL} display:flex; align-items:center; gap:8px; width:100%; margin-top:14px; padding:11px 12px; border:1.5px solid var(--border); border-radius:12px; background:rgba(255,255,255,0.05); color:inherit; font-family:inherit; cursor:pointer; text-align:left;">
+      <span style="flex:1; min-width:0;"><span style="display:block; font-size:13.5px; font-weight:800;">🚚 কাপড় কীভাবে দেওয়া-নেওয়া হবে?</span><span id="tlrModeSummary" style="display:block; font-size:11.5px; color:#fcd34d; margin-top:2px;"></span></span>
+      <span id="tlrModeChev" style="font-size:15px; transition:transform .2s;">▾</span>
+    </button>
+    <div id="tlrModeList" style="display:none; gap:8px; margin-top:8px; grid-template-columns:1fr;">
       ${[
         ["rider","🛵","রাইডার আনবে, রাইডার দেবে","বাড়ি থেকে কাপড় নেবে + তৈরি হলে বাড়িতে পৌঁছে দেবে"],
         ["drop","🚶➜🛵","আমি দিয়ে আসব, রাইডার পৌঁছে দেবে","আমি নিজে দর্জির কাছে দেব — তৈরি হলে রাইডার বাড়িতে দেবে"],
@@ -4788,6 +4791,8 @@ async function tlrOpenOrder(designId){
   const setMode = (m)=>{
     __tlrOrd.mode = m;
     try{ localStorage.setItem("hbTlrMode", m); }catch(e){}
+    { const names = { rider:"🛵 রাইডার আনবে, রাইডার দেবে", drop:"🚶➜🛵 আমি দিয়ে আসব, রাইডার পৌঁছে দেবে", pick:"🛵➜🚶 রাইডার নেবে, আমি নিয়ে আসব", self:"🚶 আমি দেব, আমিই আনব" };
+      const sm = body.querySelector("#tlrModeSummary"); if(sm) sm.textContent = (__tlrOrd.picked ? "✔ " : "(আগের পছন্দ) ") + names[m] + " — বদলাতে চাপুন"; }
     body.querySelectorAll(".tlrModeBtn").forEach(b=>{
       const on = b.dataset.mode === m;
       b.style.border = "1.5px solid " + (on ? "#f472b6" : "var(--border)");
@@ -4801,7 +4806,16 @@ async function tlrOpenOrder(designId){
     body.querySelector("#tlrOrdPayTxt").textContent = PAY_TXT[m];
     bill();
   };
-  body.querySelectorAll(".tlrModeBtn").forEach(b=> b.onclick = ()=> setMode(b.dataset.mode));
+  const tlrModeToggle = (open)=>{
+    const list = body.querySelector("#tlrModeList"), head = body.querySelector("#tlrModeHead");
+    const show = open != null ? open : list.style.display === "none";
+    list.style.display = show ? "grid" : "none";
+    head.setAttribute("aria-expanded", show ? "true" : "false");
+    body.querySelector("#tlrModeChev").style.transform = show ? "rotate(180deg)" : "none";
+  };
+  __tlrOrd.openModes = ()=> { tlrModeToggle(true); body.querySelector("#tlrModeHead").scrollIntoView({ behavior:"smooth", block:"center" }); };
+  body.querySelector("#tlrModeHead").onclick = ()=> tlrModeToggle();
+  body.querySelectorAll(".tlrModeBtn").forEach(b=> b.onclick = ()=>{ __tlrOrd.picked = true; setMode(b.dataset.mode); tlrModeToggle(false); });
   setMode(lastMode);
   body.querySelector("#tlrOrdQty").addEventListener("input", bill);
   { const ms2 = body.querySelector("#tlrOrdMeasure"), on = body.querySelector("#tlrOrdOldNote");
@@ -4840,6 +4854,12 @@ async function tlrSubmitOrder(){
   const qty = Math.round(Number(body.querySelector("#tlrOrdQty").value));
   if(!(qty >= 1 && qty <= 20)){ err("কয়টা বানাবেন — ১ থেকে ২০-এর মধ্যে লিখুন।"); return; }
   const phone = body.querySelector("#tlrOrdPhone").value.trim();
+  if(!__tlrOrd.picked){
+    // 🚚 এখনো নিজে বেছে নেননি — অপশনগুলো খুলে দেখাই, অর্ডার যায় না
+    if(__tlrOrd.openModes) __tlrOrd.openModes();
+    err("🚚 আগে বেছে নিন কাপড় কীভাবে দেওয়া-নেওয়া হবে — তারপর অর্ডার দিন।");
+    return;
+  }
   const mode = __tlrOrd.mode, self = mode === "self";
   if(!/^[0-9+\-\s]{8,20}$/.test(phone)){ err(self ? "📱 সঠিক মোবাইল নম্বর লিখুন — দর্জি দরকারে কল করবেন।" : "📱 সঠিক মোবাইল নম্বর লিখুন — রাইডার কল করবেন।"); return; }
   const addr = body.querySelector("#tlrOrdAddr").value.trim();
