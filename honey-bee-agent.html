@@ -411,6 +411,15 @@
     </div>
 
     <div class="card">
+      <h2>✂️ রাইডার থেকে কমিশন</h2>
+      <label class="dpSwitch"><input type="checkbox" id="dpComOn"><span>কমিশন চালু</span></label>
+      <label for="dpComPct">কমিশন (%) — ০ থেকে ৫০</label>
+      <input type="number" id="dpComPct" min="0" max="50" step="1" inputmode="decimal">
+      <p class="dpHint">বন্ধ করলে রাইডার ডেলিভারির পুরো টাকা পাবেন। শুধু নতুন অর্ডারে লাগবে।</p>
+      <p class="dpHint" id="dpComGlobal" style="display:none; color:#fca5a5;">⚠️ সুপার এডমিন সব বাজারে কমিশন বন্ধ রেখেছেন — এখানে যা-ই দিন, কমিশন কাটবে না।</p>
+    </div>
+
+    <div class="card">
       <h2>🧮 মিলিয়ে দেখুন</h2>
       <div class="dpGrid2">
         <div><label for="dpTestKm">দূরত্ব (কিমি)</label>
@@ -1214,6 +1223,7 @@ const DP_DEFAULTS = {
   night: { enabled:false, amount:0, start:"22:30", end:"08:00" },
   allowApprox: false, roadFactor: 1.3,
   rider: { baseCharge: 0, perKmRate: 0 },
+  commission: { enabled: true, percent: 30 }, // 🛵 রাইডারের পাওনা থেকে প্ল্যাটফর্মের কমিশন
   courier: { enabled: true, aboveCharge: 80, flatCharge: 120 }
 };
 let dpCurrent = null;   // সার্ভারে এখন যা আছে (ইতিহাসে "আগের মান" হিসেবে লাগে)
@@ -1225,6 +1235,7 @@ function dpMerge(saved){
   ["extraPerKm","minCharge","maxDistanceKm","allowApprox","roadFactor"].forEach(k=>{ if(saved[k] != null) d[k] = saved[k]; });
   if(saved.night) Object.assign(d.night, saved.night);
   if(saved.rider) Object.assign(d.rider, saved.rider);
+  if(saved.commission) Object.assign(d.commission, saved.commission);
   if(saved.courier) Object.assign(d.courier, saved.courier);
   return d;
 }
@@ -1275,6 +1286,8 @@ function dpFill(cfg){
   $("dpApprox").checked = !!cfg.allowApprox;
   $("baseChargeInput").value = cfg.rider.baseCharge;
   $("perKmInput").value = cfg.rider.perKmRate;
+  $("dpComOn").checked = !!cfg.commission.enabled;
+  $("dpComPct").value = cfg.commission.percent;
   $("dpCourierOn").checked = !!cfg.courier.enabled;
   $("dpCourierAbove").value = cfg.courier.aboveCharge;
   $("dpCourierFlat").value = cfg.courier.flatCharge;
@@ -1295,6 +1308,7 @@ function dpReadForm(){
              start: $("dpNightStart").value || "22:30", end: $("dpNightEnd").value || "08:00" },
     allowApprox: $("dpApprox").checked, roadFactor: base.roadFactor,
     rider: { baseCharge: dpNum("baseChargeInput"), perKmRate: dpNum("perKmInput") },
+    commission: { enabled: $("dpComOn").checked, percent: dpNum("dpComPct") },
     courier: { enabled: $("dpCourierOn").checked, aboveCharge: dpNum("dpCourierAbove"), flatCharge: dpNum("dpCourierFlat") }
   };
   const nums = [...tiers.map(t=>t.charge), cfg.extraPerKm, cfg.minCharge, cfg.maxDistanceKm,
@@ -1305,6 +1319,7 @@ function dpReadForm(){
     if(tiers[i].charge < tiers[i-1].charge) return { error: "দূরত্ব বাড়লে চার্জ কমতে পারে না — টেবিলের অঙ্কগুলো ছোট থেকে বড় দিন।" };
   }
   if(cfg.maxDistanceKm < 1 || cfg.maxDistanceKm > 100) return { error: "সর্বোচ্চ দূরত্ব ১ থেকে ১০০ কিমির মধ্যে দিন।" };
+  if(isNaN(cfg.commission.percent) || cfg.commission.percent < 0 || cfg.commission.percent > 50) return { error: "কমিশন ০ থেকে ৫০ শতাংশের মধ্যে দিন।" };
   return { cfg };
 }
 
@@ -1341,6 +1356,7 @@ async function dpInitMarketSel(){
 async function dpLoad(){
   const mid = dpMarketId();
   if(!mid) return;
+  try{ const g = await db.collection("platformSettings").doc("riderCommission").get(); $("dpComGlobal").style.display = (g.exists && g.data().enabled === false) ? "block" : "none"; }catch(e){}
   dpInitMarketSel();
   try{
     const snap = await db.collection("deliveryPricing").doc(mid).get();
@@ -1390,6 +1406,8 @@ function dpDiffSummary(a, b){
   f("রাতের টাকা", a.night.amount, b.night.amount);
   f("রাতের সময়", a.night.start + "-" + a.night.end, b.night.start + "-" + b.night.end);
   f("আনুমানিক", a.allowApprox ? "চালু" : "বন্ধ", b.allowApprox ? "চালু" : "বন্ধ");
+  f("কমিশন", a.commission.enabled ? "চালু" : "বন্ধ", b.commission.enabled ? "চালু" : "বন্ধ");
+  f("কমিশন %", a.commission.percent, b.commission.percent);
   f("রাইডার বেস", a.rider.baseCharge, b.rider.baseCharge); f("রাইডার প্রতি কিমি", a.rider.perKmRate, b.rider.perKmRate);
   return out.length ? out.join(" · ") : "কোনো অঙ্ক বদলায়নি";
 }

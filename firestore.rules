@@ -540,6 +540,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // 🛵 রাইডার কমিশনের মূল সেটিং — শুধু সুপার এডমিন বদলায়; এজেন্ট প্যানেল পড়ে দেখায়
+    match /platformSettings/riderCommission {
+      allow read: if isSignedIn();
+      allow create, update: if isSuperAdmin()
+        && request.resource.data.enabled is bool
+        && request.resource.data.percent is number
+        && request.resource.data.percent >= 0 && request.resource.data.percent <= 50;
+      allow delete: if false;
+    }
+
     match /deliveryPricing/{marketId} {
       allow read: if true;
       allow create, update: if (isSuperAdmin() || isMarketAgent(marketId))

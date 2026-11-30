@@ -279,6 +279,16 @@
     <div id="restoList">লোড হচ্ছে...</div>
   </div>
 
+  <div class="card" data-pane="riders" id="rcCard">
+    <h2>✂️ রাইডার কমিশন (সব বাজার)</h2>
+    <p style="font-size:12px; color:#8a7f6c; margin:0 0 8px; line-height:1.6;">দোকান-কল ডেলিভারিতে রাইডারের পাওনা থেকে প্ল্যাটফর্ম যে অংশ রাখে। <b>মূল সুইচ বন্ধ</b> করলে কোনো বাজারেই কমিশন কাটবে না। চালু থাকলে এখানকার % হলো ডিফল্ট — কোনো বাজারের এজেন্ট নিজের বাজারে আলাদা % বা বন্ধ রাখতে পারেন। শুধু নতুন অর্ডারে লাগে।</p>
+    <label style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><input type="checkbox" id="rcOn" style="width:auto;"> কমিশন চালু (মূল সুইচ)</label>
+    <label style="display:block; font-size:12px; color:#8a7f6c; margin-bottom:4px;">ডিফল্ট কমিশন (%) — ০ থেকে ৫০</label>
+    <input type="number" id="rcPct" min="0" max="50" step="1" inputmode="decimal" value="30">
+    <button class="btn" id="rcSave">💾 সেভ করুন</button>
+    <p id="rcMsg" style="display:none; font-size:12.5px; margin:8px 0 0;"></p>
+  </div>
+
   <div class="card" data-pane="riders">
     <h2>🛵 সব রাইডার (<span id="riderCount">0</span>)</h2>
     <div class="strip" id="strip-riders"></div>
@@ -453,6 +463,7 @@ auth.onAuthStateChanged(async (user)=>{
   loadShops();
   loadAnnouncement();
   loadMarkets();
+  loadRiderCommission();
   loadAgents();
   loadAllRiders();
   startRestaurantsListener();
@@ -718,6 +729,24 @@ document.getElementById("addUpazilaBtn").addEventListener("click", ()=>{
 /* ==================== 🏙️ বাজার ম্যানেজমেন্ট ==================== */
 let __marketsCache = [];
 
+async function loadRiderCommission(){
+  try{
+    const s = await db.collection("platformSettings").doc("riderCommission").get();
+    const d = s.exists ? s.data() : { enabled: true, percent: 30 };
+    document.getElementById("rcOn").checked = d.enabled !== false;
+    document.getElementById("rcPct").value = typeof d.percent === "number" ? d.percent : 30;
+  }catch(e){ console.warn("রাইডার কমিশন পড়া যায়নি", e); }
+}
+document.getElementById("rcSave").addEventListener("click", async ()=>{
+  const msg = document.getElementById("rcMsg"), on = document.getElementById("rcOn").checked;
+  const pct = Number(document.getElementById("rcPct").value);
+  const show = (t, ok)=>{ msg.style.display = "block"; msg.style.color = ok ? "var(--paid)" : "#fca5a5"; msg.textContent = t; };
+  if(!(pct >= 0 && pct <= 50)){ show("কমিশন ০ থেকে ৫০ শতাংশের মধ্যে দিন।", false); return; }
+  try{
+    await db.collection("platformSettings").doc("riderCommission").set({ enabled: on, percent: pct, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    show(on ? "✅ সেভ হয়েছে — কমিশন চালু, ডিফল্ট " + pct + "%" : "✅ সেভ হয়েছে — কমিশন সব বাজারে বন্ধ", true);
+  }catch(e){ show("সেভ করা যায়নি: " + e.message, false); }
+});
 async function loadMarkets(){
   const snap = await db.collection("markets").orderBy("name").get();
   __marketsCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
