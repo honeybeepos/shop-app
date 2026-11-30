@@ -7909,8 +7909,18 @@ function phShowSetPin(){
 }
 function phShowEnterPin(){
   phShowGate("PIN দিন", "ব্যক্তিগত যত্ন খুলতে আপনার ৪ সংখ্যার PIN লিখুন।",
+    ((window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeBiometric) ? `<button type="button" id="phBioBtn" style="${PH_BTN} margin-bottom:14px;">👆 আঙুলের ছাপ দিয়ে খুলুন</button><br>` : "") +
     phPinInput("phPinIn") + `<br><button type="button" id="phPinGo" style="${PH_BTN}">🔓 খুলুন</button><br><button type="button" id="phPinForgot" style="${PH_LINK}">PIN ভুলে গেছেন?</button>`);
-  const i = document.getElementById("phPinIn"); i.focus();
+  const i = document.getElementById("phPinIn");
+  const bioBtn = document.getElementById("phBioBtn");
+  const bioTry = async ()=>{
+    const user = phRealUser(); if(!user) return;
+    try{
+      await window.Capacitor.Plugins.NativeBiometric.verifyIdentity({ reason:"ব্যক্তিগত যত্ন খুলতে যাচাই করুন", title:"ব্যক্তিগত যত্ন", subtitle:"আঙুলের ছাপ দিন", useFallback:false, maxAttempts:3 });
+      __phFails = 0; __phUnlockedUid = user.uid; phApplyGate();
+    }catch(e){ phGateMsg("আঙুলের ছাপ মেলেনি — আবার চাপুন বা PIN দিন"); }
+  };
+  if(bioBtn){ bioBtn.onclick = bioTry; setTimeout(bioTry, 350); } else i.focus();
   const go = async ()=>{
     const user = phRealUser(); if(!user) return phApplyGate();
     const wait = Math.ceil((__phWaitUntil - Date.now()) / 1000);
