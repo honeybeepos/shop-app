@@ -3673,6 +3673,31 @@ exports.onPrescriptionNotify = onDocumentWritten("prescriptions/{rxId}", async (
   }
 });
 
+exports.onGroceryListNotify = onDocumentWritten("groceryLists/{glId}", async (event) => {
+  try {
+    const after = event.data.after.exists ? event.data.after.data() : null;
+    if (!after) return;
+    const b = event.data.before.exists ? event.data.before.data() : {};
+    const glId = event.params.glId;
+    if (!event.data.before.exists && after.status === "new" && after.shopId) {
+      await pushToShop(after.shopId, {
+        type: "shop-new-grocery", tag: `gl-${glId}`, link: `${APP_DOMAIN}/shop-ledger-app.html`,
+        title: "📝 নতুন মুদি লিস্ট এসেছে",
+        body: `${after.customerName || "একজন গ্রাহক"} লিস্ট পাঠিয়েছেন — দাম বসিয়ে পাঠান।`
+      });
+    }
+    if (after.status !== b.status && after.customerUid && (after.status === "quoted" || after.status === "rejected")) {
+      const quoted = after.status === "quoted";
+      await sendOrderPushToCustomer(after.customerUid,
+        quoted ? "📝 লিস্টের দাম এসেছে" : "📝 দোকান লিস্টটা দিতে পারছে না",
+        quoted ? `${after.shopName || "দোকান"} মোট ৳${Number(after.total) || 0} পাঠিয়েছে — দেখে নিন।` : "দোকানদারের নোট দেখুন।",
+        { type: "grocery", orderId: `gl-${glId}`, link: `${BAZAR_APP_URL}` });
+    }
+  } catch (e) {
+    console.error("onGroceryListNotify ব্যর্থ:", e);
+  }
+});
+
 exports.onOrderPushHub = onDocumentWritten("orderRequests/{orderId}", async (event) => {
   try {
     const after = event.data.after.exists ? event.data.after.data() : null;
