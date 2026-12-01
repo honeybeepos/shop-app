@@ -2524,7 +2524,8 @@
   <div id="screenProducts">
     <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">
       <button class="backBtn" id="backToShops" style="margin-bottom:0; flex-shrink:0;">← পেছনে ফিরে যান</button>
-      <div id="currentShopName" style="font-size:14px; font-weight:800; color:var(--amber); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">—</div>
+      <div id="currentShopName" style="font-size:14px; font-weight:800; color:var(--amber); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; min-width:0;">—</div>
+      <button type="button" id="hbShopCatsBtn" style="display:none; flex-shrink:0; border:1px solid var(--border); background:rgba(255,183,3,0.12); color:var(--amber); border-radius:10px; padding:7px 11px; font-family:inherit; font-weight:800; font-size:12px; cursor:pointer;">🗂️ ক্যাটাগরি</button>
     </div>
     <!-- HB-AREA-V2f: ক্যাটাগরি নেই এমন দোকানে ঢুকলে উপরে দোকানের কার্ড থাকবে, নিচে পণ্য -->
     <div id="shopHeaderCardProducts" style="margin-bottom:14px;"></div>
@@ -14243,6 +14244,7 @@ $("backToShops").addEventListener("click", ()=>{
   else if(!hbBackToMfShopSheet()) showScreen("screenShops");
 });
 $("backToShopsFromCat") && $("backToShopsFromCat").addEventListener("click", ()=>{ if(!hbBackToMfShopSheet()) showScreen("screenShops"); });
+$("hbShopCatsBtn") && $("hbShopCatsBtn").addEventListener("click", ()=> showScreen("screenCategories"));
 $("backToCategories") && $("backToCategories").addEventListener("click", ()=> showScreen("screenCategories"));
 $("backToSubcategories") && $("backToSubcategories").addEventListener("click", ()=> showScreen("screenSubcategories"));
 
@@ -14331,6 +14333,7 @@ async function loadCategories(shopId, shopName){
     if(qs.empty){
       // এই দোকানের কোনো ক্যাটাগরি সেট করা নেই — সরাসরি সব প্রোডাক্ট দেখানো হচ্ছে
       $("currentShopName").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
+      if($("hbShopCatsBtn")) $("hbShopCatsBtn").style.display = "none";
       currentCatId = null; currentSubId = null;
       // HB-AREA-V2f: দোকানের কার্ড উপরে রেখে নিচে পণ্য (আগে কার্ড হারিয়ে যেত)
       if($("shopHeaderCardProducts") && $("shopHeaderCard")) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
@@ -14348,6 +14351,13 @@ async function loadCategories(shopId, shopName){
         <div class="lbl">${escapeHtml(c.name || "ক্যাটাগরি")}</div>
       </div>`).join("");
     window.__catsCache = cats;
+    // 🛍️ দোকানে ঢুকেই সব পণ্য একসাথে দেখায়; ক্যাটাগরি দেখতে উপরের 🗂️ বাটন
+    currentCatId = null; currentSubId = null; currentSubSubId = null; currentSubName = null;
+    $("currentShopName").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
+    if($("shopHeaderCardProducts") && $("shopHeaderCard")) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
+    if($("hbShopCatsBtn")) $("hbShopCatsBtn").style.display = "";
+    showScreen("screenProducts");
+    loadProducts(shopId);
   }catch(e){
     console.error(e);
     $("categoriesGrid").innerHTML = '<div class="emptyMsg">ক্যাটাগরি লোড করা যায়নি।</div>';
