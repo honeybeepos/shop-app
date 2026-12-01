@@ -4133,6 +4133,16 @@ window.addEventListener("pointerdown", ()=>{ try{ history.pushState({ hbScreen: 
 window.addEventListener("popstate", ()=>{
   __hbNavigatingViaPopstate = true;
 
+  // 🧵 সেলাইয়ের অর্ডার/ডিজাইন পপআপ খোলা থাকলে Back চাপলে ✕ চাপার মতোই বন্ধ হয় —
+  // পপআপ বন্ধ হয়ে সোজা নিচের ফিডে ফেরে (সবার উপরে খোলে বলে সবার আগে চেক)
+  const __tlrSheet = document.getElementById("tlrOrderSheet");
+  if(__tlrSheet && __tlrSheet.style.display !== "none" && __tlrSheet.style.display !== ""){
+    __tlrSheet.style.display = "none";
+    try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
+    __hbNavigatingViaPopstate = false;
+    return;
+  }
+
   // চ্যাট থ্রেড খোলা থাকলে আগে সেটাই বন্ধ করা হয় (মেসেঞ্জার লিস্টে ফিরে আসা)
   const chatThread = document.getElementById("hmChatThread");
   if(chatThread && chatThread.style.display === "flex"){
