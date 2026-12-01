@@ -252,6 +252,7 @@
     position:relative; width:100%; aspect-ratio:1300/550; background:rgba(255,255,255,0.04);
     display:flex; align-items:center; justify-content:center; font-size:52px; overflow:hidden;
   }
+  #shopHeaderCard .shopPostImgWrap, #shopHeaderCardProducts .shopPostImgWrap{ cursor:pointer; }
   .shopPostImgWrap img{ width:100%; height:100%; object-fit:contain; background:#0b0f14; }
   .shopPostImgWrap .pCardBadges{ position:absolute; top:8px; left:8px; }
   .shopPostBody{ padding:11px 12px 6px; }
@@ -14245,6 +14246,19 @@ $("backToShops").addEventListener("click", ()=>{
 });
 $("backToShopsFromCat") && $("backToShopsFromCat").addEventListener("click", ()=>{ if(!hbBackToMfShopSheet()) showScreen("screenShops"); });
 $("hbShopCatsBtn") && $("hbShopCatsBtn").addEventListener("click", ()=> showScreen("screenCategories"));
+// 🖼️ দোকানের কার্ডের বড় ছবিতে চাপলে এই দোকানের সব পণ্য একসাথে খোলে
+document.addEventListener("click", (e)=>{
+  const wrap = e.target.closest && e.target.closest("#shopHeaderCard .shopPostImgWrap, #shopHeaderCardProducts .shopPostImgWrap");
+  if(!wrap || !currentShopId) return;
+  if(e.target.closest("a, button")) return;
+  e.stopPropagation();
+  currentCatId = null; currentSubId = null; currentSubSubId = null; currentSubName = null;
+  if($("currentShopName") && $("currentShopNameCat")) $("currentShopName").textContent = $("currentShopNameCat").textContent;
+  if($("shopHeaderCardProducts") && $("shopHeaderCard")) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
+  if($("hbShopCatsBtn")) $("hbShopCatsBtn").style.display = (window.__catsCache && window.__catsCache.length) ? "" : "none";
+  showScreen("screenProducts");
+  loadProducts(currentShopId);
+}, true);
 $("backToCategories") && $("backToCategories").addEventListener("click", ()=> showScreen("screenCategories"));
 $("backToSubcategories") && $("backToSubcategories").addEventListener("click", ()=> showScreen("screenSubcategories"));
 
@@ -14334,6 +14348,7 @@ async function loadCategories(shopId, shopName){
       // এই দোকানের কোনো ক্যাটাগরি সেট করা নেই — সরাসরি সব প্রোডাক্ট দেখানো হচ্ছে
       $("currentShopName").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
       if($("hbShopCatsBtn")) $("hbShopCatsBtn").style.display = "none";
+      window.__catsCache = [];
       currentCatId = null; currentSubId = null;
       // HB-AREA-V2f: দোকানের কার্ড উপরে রেখে নিচে পণ্য (আগে কার্ড হারিয়ে যেত)
       if($("shopHeaderCardProducts") && $("shopHeaderCard")) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
