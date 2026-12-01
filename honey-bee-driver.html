@@ -316,6 +316,8 @@ async function drvLogout(){
   try{ tpStop(true); }catch(e){}
   try{ drvBkRingStop(); }catch(e){}
   if(!confirm("লগআউট করবেন?")) return;
+  // 🔁 লগআউটের সময় অনলাইন থাকলে মনে রাখি — আবার ঢুকলে নিজে থেকে অনলাইন হবে (এই ফোনে)
+  try{ if(DRV.uid && DRV.data){ if(DRV.data.driverStatus === "online") localStorage.setItem("hbResumeOnline_"+DRV.uid,"1"); else localStorage.removeItem("hbResumeOnline_"+DRV.uid); } }catch(e){}
   try{ await drvMarkPostsOnline(false); }catch(e){} // পোস্টে "অফ ডিউটি" দেখানোর জন্য
   try{ if(DRV.uid && DRV.data && DRV.data.driverStatus !== "offline") await db.collection("transportDrivers").doc(DRV.uid).update({ driverStatus:"offline" }); }catch(e){}
   try{ await auth.signOut(); }catch(e){}
@@ -386,6 +388,22 @@ $id("toggleBusy").onclick = async ()=>{
   }catch(e){ drvPaintBusy(!next); alert("বদলানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।"); }
   sw.disabled = false;
 };
+
+/* 🔁 লগআউটের আগে অনলাইন থাকলে আবার লগইনে অনলাইনই ফেরে (সাবস্ক্রিপশন না থাকলে অফলাইনই থাকে — আগের মতো) */
+async function drvResumeOnline(){
+  const k = "hbResumeOnline_" + DRV.uid;
+  try{ if(localStorage.getItem(k) !== "1") return; localStorage.removeItem(k); }catch(e){ return; }
+  if(DRV.data.driverStatus && DRV.data.driverStatus !== "offline") return; // আগে থেকেই অনলাইন/ব্যস্ত
+  if(window.HBBilling && HBBilling.state){
+    let st = null;
+    for(let i=0;i<10;i++){ try{ st = HBBilling.state(); }catch(e){} if(st) break; await new Promise(r=>setTimeout(r,300)); }
+    if(st && st.on && st.type === "driver" && !st.subActive) return; // সাবস্ক্রিপশন নেই — অনলাইন করা যাবে না
+  }
+  try{
+    await db.collection("transportDrivers").doc(DRV.uid).update({ driverStatus:"online", statusUpdatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    DRV.data.driverStatus = "online";
+  }catch(e){}
+}
 
 function drvFill(){
   const d = DRV.data, v = d.vehicle || {};
@@ -1943,6 +1961,7 @@ auth.onAuthStateChanged(async (user)=>{
     }
     if(snap.data().createdByAgent === true){ location.replace("shop-ledger-app.html"); return; } // এজেন্টের খোলা অ্যাকাউন্ট → পুরনো অ্যাপ
     DRV.uid = user.uid; DRV.data = snap.data();
+    await drvResumeOnline();
     drvFill();
     drvPostDefaults();
     drvLoadMyPosts();
