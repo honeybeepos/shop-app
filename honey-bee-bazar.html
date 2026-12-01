@@ -2645,7 +2645,7 @@
       </button>
       <div id="tripBookBody" style="display:none; margin-top:14px;">
       <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">আপনার মোবাইল নম্বর</label>
-      <input type="tel" inputmode="tel" autocomplete="tel" id="tripPassengerPhone" placeholder="05XXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
+      <input type="text" id="tripPassengerPhone" placeholder="05XXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
       <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">যানবাহনের ধরন</label>
       <select id="tripVehicleType" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
         <option value="">— যানবাহনের ধরন বেছে নিন (বাধ্যতামূলক) —</option>
@@ -3895,9 +3895,6 @@ auth.onAuthStateChanged(async (user)=>{
     currentCustomer = { uid: user.uid, name: user.displayName, favoriteShops: [] };
   }
   renderAuthArea();
-  // 🔔 নামাজের নোটিফিকেশন চালু আছে কি না — লগইন resolve হওয়ার পরেই সার্ভার থেকে পড়া হয়
-  // (আগে শুধু নামাজের সময়ের API সফল হলে একবার পড়া হতো, তখনও লগইন না হলে "চালু করুন" দেখাতো)
-  try{ if(typeof hbPrSubLoad === "function") hbPrSubLoad(); }catch(e){}
   hmSetupFcm(user.uid); // 🔔 Honey Messenger — অ্যাপ বন্ধ/ব্যাকগ্রাউন্ডে থাকলেও নতুন মেসেজের পুশ নোটিফিকেশন পেতে
   tmSetupFcm(user.uid); // 🔔 Phase 7 — Transport ট্রিপ কনফার্ম/অফারের পুশ নোটিফিকেশন পেতে
   // 🔔 পঞ্জিকা রিমাইন্ডার — কেউ লগইন করার আগেই টগল চালু করে রাখলে সেই পছন্দ
@@ -9662,77 +9659,6 @@ async function hbFavUnlock(){
     };
   });
 }
-/* ❤️ অন্য বাজারের সংরক্ষিত পণ্য: কোন দোকানের পণ্য সেটা customers/{uid}.favoriteProductShops-এ রাখা হয়;
-   পুরোনো সেভ করা পণ্যের জন্য তা না থাকলে সক্রিয় দোকানগুলোতে খুঁজে নেওয়া হয় (পেলে মনে রাখা হয়) */
-let __favExtra = [];
-function hbFavRememberShop(productId, wasFav, shopIdHint){
-  try{
-    if(!currentCustomer) return;
-    const map = Object.assign({}, currentCustomer.favoriteProductShops || {});
-    if(wasFav){ delete map[productId]; }
-    else{
-      const q = (typeof marketFeedProducts !== "undefined" && Array.isArray(marketFeedProducts)) ? marketFeedProducts.find(x=> x.id === productId) : null;
-      const sid = shopIdHint || (q && q.__shopId);
-      if(!sid) return;
-      map[productId] = sid;
-    }
-    currentCustomer.favoriteProductShops = map;
-    const cref = db.collection("customers").doc(currentCustomer.uid);
-    cref.update({ favoriteProductShops: map }).catch(()=> cref.set({ favoriteProductShops: map }, { merge:true }).catch(()=>{}));
-  }catch(e){}
-}
-async function hbFavFetchMissing(missingIds){
-  const map = Object.assign({}, currentCustomer.favoriteProductShops || {});
-  const shopCache = {};
-  const getShop = async (sid)=>{
-    if(shopCache[sid]) return shopCache[sid];
-    const known = (allShops || []).find(x=> x.id === sid);
-    if(known) return (shopCache[sid] = known);
-    const d = await db.collection("shops").doc(sid).get();
-    return (shopCache[sid] = d.exists ? { id:d.id, ...d.data() } : null);
-  };
-  const build = (doc, shop)=>{
-    const cur = shop.currencySymbol
-      || (shop.currencyCode && typeof window.hbGetCurrencySymbol === 'function' ? window.hbGetCurrencySymbol(shop.currencyCode) : null)
-      || '৳';
-    return { ...doc.data(), id: doc.id, __shopId: shop.id, __shopName: shop.name || shop.shopName || "দোকান",
-      __shopCategory: shop.category || "", __shopArea: shop.upazila || shop.district || "", __shopIsOpen: shop.isShopOpen !== false, __cur: cur };
-  };
-  let changed = false;
-  const todo = [];
-  for(const pid of missingIds){
-    if(__favExtra.some(x=> x.id === pid)) continue;
-    const sid = map[pid];
-    if(sid){
-      try{
-        const shop = await getShop(sid);
-        const d = shop && await db.collection("shops").doc(sid).collection("publicStock").doc(pid).get();
-        if(d && d.exists){ __favExtra.push(build(d, shop)); continue; }
-      }catch(e){}
-    }
-    todo.push(pid);
-  }
-  if(todo.length){
-    // দোকান জানা নেই — সব সক্রিয় দোকানে খোঁজা
-    let shops = [];
-    try{ const qs = await db.collection("shops").where("status","==","active").get(); shops = qs.docs.map(d=> ({ id:d.id, ...d.data() })); }catch(e){}
-    for(let i=0; i<shops.length && todo.some(pid=> !__favExtra.some(x=> x.id === pid)); i+=15){
-      await Promise.all(shops.slice(i, i+15).map(async shop=>{
-        for(const pid of todo){
-          if(__favExtra.some(x=> x.id === pid)) continue;
-          try{
-            const d = await db.collection("shops").doc(shop.id).collection("publicStock").doc(pid).get();
-            if(d.exists && !__favExtra.some(x=> x.id === pid)){ __favExtra.push(build(d, shop)); map[pid] = shop.id; changed = true; }
-          }catch(e){}
-        }
-      }));
-    }
-  }
-  if(changed){
-    currentCustomer.favoriteProductShops = map;
-    try{ await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProductShops: map }, { merge:true }); }catch(e){}
-  }
-}
 async function hbFavRender(){
   const scr = $("screenFavorites"); if(!scr) return;
   scr.querySelectorAll("[data-favtab]").forEach(b=> b.classList.toggle("active", b.dataset.favtab === __favTab));
@@ -9770,14 +9696,6 @@ async function hbFavRender(){
     }
     const wantPriv = __favTab === "priv";
     const list = marketFeedProducts.filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
-    // বর্তমান বাজারে না থাকা সংরক্ষিত পণ্য (অন্য বাজার/দোকান) সরাসরি ডাটাবেস থেকে আনা হয়
-    const missingP = ids.filter(id=> !list.some(x=> x.id === id) && !marketFeedProducts.some(x=> x.id === id));
-    if(missingP.length){
-      body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
-      try{ await hbFavFetchMissing(missingP); }catch(e){ console.warn("fav fetch failed", e); }
-      if(__favTab !== "products" && __favTab !== "priv") return;
-    }
-    __favExtra.forEach(x=>{ if(ids.includes(x.id) && !!x.private === wantPriv && !list.some(y=> y.id === x.id && y.__shopId === x.__shopId)) list.push(x); });
     if(!list.length && wantPriv){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">সংরক্ষিত প্রোডাক্ট এই বাজারে পাওয়া যায়নি।<br>প্রথমে হোম থেকে আপনার বাজারটা বেছে নিন।</div>'; return; }
     body.innerHTML = '<div class="pGrid">' + list.map((x,i)=> mfCardHTML(x,i)).join("") + '</div>';
@@ -12379,10 +12297,6 @@ async function goToFavoriteMarket(){
   // 📍 আগেরবার যে জেলা/থানা/বাজার বেছেছিলেন সেটাই আবার বসে যায়
   if(savedArea && (savedArea.d || savedArea.u || savedArea.m) && typeof mfAreaSet === "function"){
     mfAreaSet(savedArea.d, savedArea.u, savedArea.m);
-  } else if(typeof mfShowAllAreas === "function"){
-    // নতুন ইউজার / এলাকা বাছা নেই — জেলা-থানা-বাজার "সব" ধরে সব এলাকার পণ্য দেখানো হয়;
-    // জেলা/থানা/বাজার বাছলে তখন সেই এলাকার পণ্যে ছেঁকে যায়
-    mfShowAllAreas();
   }
 }
 
@@ -12681,7 +12595,6 @@ window.mfToggleFavoriteProduct = async function(ev, productId){
   const isFav = favs.includes(productId);
   const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
   currentCustomer.favoriteProducts = updated;
-  hbFavRememberShop(productId, isFav); // সংরক্ষিত পণ্য অন্য বাজারে থাকলেও পরে খুঁজে পাওয়ার জন্য দোকানের আইডি রাখা
   // ❤️ তাৎক্ষণিক ভিজ্যুয়াল ফিডব্যাক — গ্রিড রিরেন্ডার হওয়ার আগেই বাউন্স+পালস এনিমেশন দেখানো হয়,
   // নাহলে renderMarketFeed() সাথে সাথে DOM রিপ্লেস করে দেওয়ায় এনিমেশনটা চোখেই পড়তো না
   const heartEl = ev.currentTarget;
@@ -12828,8 +12741,6 @@ function mfSyncPill(){
     const mSel = $("mfAreaMkt");
     const mName = (mfArea.m && mSel && mSel.selectedOptions[0] && mSel.value) ? mSel.selectedOptions[0].textContent : "";
     name = mName || mfArea.u || mfArea.d;
-  }else if(__mfBdMode){
-    name = "সব এলাকা";
   }else{
     const m = (typeof allMarkets !== "undefined" && allMarkets) ? allMarkets.find(x=> x.id === currentMarketId) : null;
     name = m ? (m.name || currentMarketId) : (currentMarketId || "");
@@ -12877,22 +12788,6 @@ async function mfAreaApply(){
   mfUpdateFilterNote();
   renderMarketFeed();
 }
-// 🌍 এলাকা বাছা না থাকলে সব এলাকার সব পণ্য (ফিল্টার ছাড়া)
-async function mfShowAllAreas(){
-  if(mfAreaOn()) return;
-  const grid = $("marketFeedGrid");
-  try{
-    if(!__mfBdProducts){
-      if(grid && !(marketFeedProducts && marketFeedProducts.length)) grid.innerHTML = '<div class="loadingMsg">সব এলাকার পণ্য আনা হচ্ছে...</div>';
-      await mfLoadAllBdProducts();
-    }
-  }catch(e){ console.warn("সব এলাকার পণ্য আনা যায়নি — এই বাজারের পণ্যই থাকছে", e); return; }
-  if(mfAreaOn()) return; // এর মধ্যে এলাকা বেছে ফেলেছেন
-  __mfBdMode = true;
-  mfSyncPill();
-  mfUpdateFilterNote();
-  renderMarketFeed();
-}
 function mfAreaSet(d,u,m){
   mfArea = { d:d||"", u:u||"", m:m||"" };
   try{
@@ -12915,7 +12810,7 @@ if($("mfAreaDist")){
   $("mfAreaDist").addEventListener("change", e=> mfAreaSet(e.target.value,"",""));
   $("mfAreaUpz").addEventListener("change", e=> mfAreaSet(mfArea.d, e.target.value, ""));
   $("mfAreaMkt").addEventListener("change", e=> mfAreaSet(mfArea.d, mfArea.u, e.target.value));
-  $("mfAreaClear").addEventListener("click", ()=>{ mfAreaSet("","",""); mfShowAllAreas(); }); // ✕ চাপলে আবার সব এলাকা
+  $("mfAreaClear").addEventListener("click", ()=>{ mfAreaSet("","",""); });
   mfAreaFill();
 }
 
@@ -13545,7 +13440,7 @@ function hbBindImageZoomTap(wrapEl, url){
 })();
 
 window.hbOpenMarketProductDetail = function(shopId, productId){
-  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId) || __favExtra.find(x=> x.id === productId && x.__shopId === shopId);
+  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId);
   if(!p) return;
   if(!p.private && typeof hbStartProductViewTimer === 'function') hbStartProductViewTimer(shopId, productId, p.name); // 🔒 গোপনীয় পণ্য দেখা লগ হয় না
   __hbDetailSelectedVariant = { color: null, size: null }; // নতুন প্রোডাক্ট খোলার সময় আগের সিলেকশন রিসেট
@@ -14708,7 +14603,6 @@ window.toggleFavoriteProduct = async function(ev, productId){
   const isFav = favs.includes(productId);
   const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
   currentCustomer.favoriteProducts = updated;
-  hbFavRememberShop(productId, isFav, currentShopId);
   loadProducts(currentShopId);
   try{
     await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProducts: updated }, { merge: true });
@@ -18710,30 +18604,6 @@ if(document.visibilityState === "visible") __startHeartbeat();
   }
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", build); else build();
   (mq.addEventListener ? mq.addEventListener("change", build) : mq.addListener(build));
-})();
-</script>
-
-<style id="hbSheetScrollLockCss">
-/* 📄 প্রোডাক্ট বিস্তারিত খোলা থাকলে পেছনের পাতা আর নড়বে না — স্ক্রল শুধু শিটের ভেতরে চলবে */
-html.hbSheetOpen, html.hbSheetOpen body{ overflow:hidden !important; }
-#hbProductDetailModal, #hbPublicProductOverlay{ overscroll-behavior:contain; }
-#hbProductDetailModal > div, #hbPublicProductOverlay > div{ overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-y; }
-</style>
-<script id="hbSheetScrollLockJs">
-(function(){
-  var ids=["hbProductDetailModal","hbPublicProductOverlay"];
-  var els=ids.map(function(i){ return document.getElementById(i); }).filter(Boolean);
-  if(!els.length) return;
-  function sync(){
-    var open=els.some(function(e){ return e.style.display && e.style.display!=="none"; });
-    document.documentElement.classList.toggle("hbSheetOpen", open);
-  }
-  els.forEach(function(e){
-    new MutationObserver(sync).observe(e,{attributes:true,attributeFilter:["style"]});
-    // কালো পেছনের অংশে আঙুল টানলে পাতা যেন না নড়ে
-    e.addEventListener("touchmove",function(ev){ if(ev.target===e) ev.preventDefault(); },{passive:false});
-  });
-  sync();
 })();
 </script>
 </body>
