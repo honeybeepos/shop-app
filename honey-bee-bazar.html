@@ -14339,6 +14339,8 @@ async function loadCategories(shopId, shopName){
   showScreen("screenCategories");
   try{
     const qs = await db.collection("shops").doc(shopId).collection("publicCategories").get();
+    // ⏳ ডেটা আসতে আসতে গ্রাহক যদি Back দিয়ে সরে যান, দেরিতে এসে পাতাটা আবার খুলে দেবে না
+    if(currentShopId !== shopId || !$("screenCategories").classList.contains("active")) return;
     if(qs.empty){
       // এই দোকানের কোনো ক্যাটাগরি সেট করা নেই — সরাসরি সব প্রোডাক্ট দেখানো হচ্ছে
       $("currentShopName").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
@@ -14351,6 +14353,7 @@ async function loadCategories(shopId, shopName){
     }
     const cats = qs.docs.map(d=> ({ id: d.id, ...d.data() }));
     const fallbackProducts = await hbFetchShopProductsForCatFallback(shopId);
+    if(currentShopId !== shopId || !$("screenCategories").classList.contains("active")) return;
     hbApplyCatImageFallback(cats, (p, c)=> p.catId === c.id, fallbackProducts);
     $("categoriesGrid").innerHTML = cats.map(c=> `
       <div class="serviceCard" onclick="selectCategory('${c.id}','${escapeHtml(c.name||'').replace(/'/g,"")}')">
@@ -14378,6 +14381,7 @@ window.selectCategory = async function(catId, catName){
     return;
   }
   const fallbackProducts = await hbFetchShopProductsForCatFallback(currentShopId);
+  if(!$("screenCategories").classList.contains("active")) return; // Back দিয়ে সরে গেলে দেরিতে পাতা খুলবে না
   hbApplyCatImageFallback(subs, (p, s)=> p.subId === s.id, fallbackProducts);
   $("subcategoriesGrid").innerHTML = subs.map(s=> `
     <div class="catListRow" onclick="selectSubcategory('${s.id}','${escapeHtml(s.name||'').replace(/'/g,"")}')">
@@ -14405,6 +14409,7 @@ window.selectSubcategory = async function(subId, subName){
     return;
   }
   const fallbackProducts = await hbFetchShopProductsForCatFallback(currentShopId);
+  if(!$("screenSubcategories").classList.contains("active")) return; // Back দিয়ে সরে গেলে দেরিতে পাতা খুলবে না
   hbApplyCatImageFallback(subSubs, (p, ss)=> p.subSubId === ss.id, fallbackProducts);
   $("currentSubcategoryName").textContent = $("currentShopNameCat").textContent + " · " + subName;
   $("subSubcategoriesGrid").innerHTML = subSubs.map(ss=> `
