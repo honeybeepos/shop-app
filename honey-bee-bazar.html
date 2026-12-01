@@ -9722,6 +9722,24 @@ async function hbFavRender(){
       try{ await loadMarketFeedProducts(); }catch(e){}
     }
     const wantPriv = __favTab === "priv";
+    // HB-AREA-V2g: গোপনীয় (private) পণ্য সাধারণ তালিকায় আসে না; সংরক্ষিত গোপন পণ্য সরাসরি দোকানগুলো থেকে এনে দেখানো হয়
+    // (আগে ফার্মেসি পাতা খুললে তবেই এগুলো মেমরিতে আসত, তাই কখনো কখনো "নেই" দেখাত)
+    if(wantPriv && !marketFeedProducts.some(x=> ids.includes(x.id) && x.private)){
+      body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
+      try{
+        const pool = ((typeof __mfBdShops !== "undefined" && __mfBdShops && __mfBdShops.length) ? __mfBdShops : (allShops || []));
+        const per = await Promise.all(pool.map(async shop=>{
+          try{
+            const qs = await db.collection("shops").doc(shop.id).collection("publicStock").where("private","==",true).get();
+            const cur = shop.currencySymbol || (shop.currencyCode && typeof window.hbGetCurrencySymbol === "function" ? window.hbGetCurrencySymbol(shop.currencyCode) : null) || "৳";
+            return qs.docs.filter(d=> ids.includes(d.id)).map(d=> ({ ...d.data(), id:d.id, __shopId:shop.id, __shopName:shop.name || shop.shopName || "দোকান",
+              __shopArea: shop.upazila || shop.district || "", __shopIsOpen: shop.isShopOpen !== false, __cur:cur }));
+          }catch(e){ return []; }
+        }));
+        per.flat().forEach(p=>{ if(!marketFeedProducts.some(x=> x.id === p.id && x.__shopId === p.__shopId)) marketFeedProducts.push(p); });
+      }catch(e){ console.warn("favorite private load failed", e); }
+      if(__favTab !== "priv") return;
+    }
     const list = marketFeedProducts.filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
     if(!list.length && wantPriv){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">সংরক্ষিত প্রোডাক্ট এই বাজারে পাওয়া যায়নি।<br>প্রথমে হোম থেকে আপনার বাজারটা বেছে নিন।</div>'; return; }
