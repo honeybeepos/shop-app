@@ -12854,9 +12854,14 @@ function mfAreaReset(){
   mfSyncPill();
 }
 if($("mfAreaDist")){
-  $("mfAreaDist").addEventListener("change", e=> mfAreaSet(e.target.value,"",""));
-  $("mfAreaUpz").addEventListener("change", e=> mfAreaSet(mfArea.d, e.target.value, ""));
-  $("mfAreaMkt").addEventListener("change", e=> mfAreaSet(mfArea.d, mfArea.u, e.target.value));
+  const __areaGo = (d,u,m,label)=>{
+    try{ mfAreaSet(d,u,m); }catch(err){ console.error("এলাকা বদল ব্যর্থ", err); }
+    try{ const el = document.getElementById("mfMarketName"); if(el && label) el.textContent = label; }catch(e){}
+    if(label && typeof hbToastLite === "function") hbToastLite("📍 " + label + " — পণ্য আনা হচ্ছে");
+  };
+  $("mfAreaDist").addEventListener("change", e=> __areaGo(e.target.value,"","", e.target.value));
+  $("mfAreaUpz").addEventListener("change", e=> __areaGo(mfArea.d, e.target.value, "", e.target.value || mfArea.d));
+  $("mfAreaMkt").addEventListener("change", e=>{ const t = e.target.selectedOptions[0] && e.target.value ? e.target.selectedOptions[0].textContent : (mfArea.u || mfArea.d); __areaGo(mfArea.d, mfArea.u, e.target.value, t); });
   $("mfAreaClear").addEventListener("click", ()=>{ mfAreaSet("","",""); });
   mfAreaFill();
 }
@@ -13555,6 +13560,7 @@ $("mfChangeAreaBtn") && $("mfChangeAreaBtn").addEventListener("click", (e)=>{
   e.stopPropagation();
   const box = document.querySelector("#screenMarketFeed .mfTopBar2 .mfAreaBox");
   if(box) box.classList.toggle("open");
+  try{ const d = $("mfAreaDist"); if(d && d.options.length <= 1) mfAreaFill(); }catch(err){ console.warn(err); }
 });
 (function(){
   const box = document.querySelector("#screenMarketFeed .mfTopBar2 .mfAreaBox");
