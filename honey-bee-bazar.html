@@ -8315,7 +8315,7 @@ function hbGlOpenSend(ev, shopId, nameEnc){
       ov.querySelector("#glText").value = "";
       hbToastLite("✅ লিস্ট পাঠানো হয়েছে");
       btn.disabled = false; btn.textContent = "📤 লিস্ট পাঠান";
-    }catch(e){ console.error(e); btn.disabled = false; btn.textContent = "📤 লিস্ট পাঠান"; m.textContent = "পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন"; }
+    }catch(e){ console.error(e); btn.disabled = false; btn.textContent = "📤 লিস্ট পাঠান"; m.textContent = (e && e.code === "permission-denied") ? "পাঠানো যায়নি — অনুমতি নেই (permission-denied)। লগইন আছে কিনা দেখুন; না থাকলে Firestore rules deploy হয়নি।" : "পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন" + (e && e.code ? " [" + e.code + "]" : ""); }
   };
 }
 function glRenderMine(shopId){
@@ -13666,11 +13666,14 @@ $("mfOfferCloseBtn") && $("mfOfferCloseBtn").addEventListener("click", ()=> $("m
 /* ---------- Top bar বাটন: 🏪 দোকান — এই বাজারের/বাছা এলাকার সব দোকান; চাপলে দোকানে ঢোকে ---------- */
 function mfCollectShops(){
   const by = new Map();
-  (marketFeedProducts || []).forEach(p=>{
+  // এলাকা/সব-এলাকা মোডে ফিড আসে __mfBdProducts থেকে — দোকানের তালিকাও সেখান থেকেই নিতে হবে
+  let __src = (__mfBdMode && __mfBdProducts) ? __mfBdProducts : (marketFeedProducts || []);
+  if(__mfBdMode && typeof mfAreaOn === "function" && mfAreaOn()) __src = __src.filter(mfAreaMatch);
+  __src.forEach(p=>{
     if(!p.__shopId || by.has(p.__shopId)) return;
     by.set(p.__shopId, { id:p.__shopId, name:p.__shopName || "দোকান", cat:p.__shopCategory || "", area:p.__shopArea || "", open:p.__shopIsOpen !== false, marketId:p.__marketId || currentMarketId, n:0 });
   });
-  (marketFeedProducts || []).forEach(p=>{ const e = by.get(p.__shopId); if(e) e.n++; });
+  __src.forEach(p=>{ const e = by.get(p.__shopId); if(e) e.n++; });
   // নিজের বাজারে দেখার সময় যে দোকানের এখনো পণ্য নেই সেগুলোও তালিকায় থাকবে
   if(!__mfBdMode){
     hbMarketShops().forEach(sh=>{
