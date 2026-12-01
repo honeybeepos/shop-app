@@ -18736,5 +18736,41 @@ html.hbSheetOpen, html.hbSheetOpen body{ overflow:hidden !important; }
   sync();
 })();
 </script>
+<script id="hbSheetBackJs">
+/* 🔙 প্রোডাক্ট বিস্তারিত (hbProductDetailModal / hbPublicProductOverlay) খোলা থাকলে ফোনের Back আগে সেটাই বন্ধ করবে।
+   খোলার সময় একটা হিস্ট্রি-এন্ট্রি বসে; Back চাপলে এন্ট্রি খরচ হয় আর জানালা বন্ধ হয়। ✕ বা অন্য উপায়ে বন্ধ হলে
+   এন্ট্রিটা চুপচাপ ফেরত নেওয়া হয়, যেন হিস্ট্রি জমে না যায়। মূল popstate হ্যান্ডলারের আগে চলে (capture)। */
+(function(){
+  var ids=["hbProductDetailModal","hbPublicProductOverlay"];
+  var els=ids.map(function(i){ return document.getElementById(i); }).filter(Boolean);
+  if(!els.length) return;
+  var pushed=false, skip=0;
+  function isOpen(e){ return !!(e.style.display && e.style.display!=="none"); }
+  function anyOpen(){ return els.some(isOpen); }
+  function closeAll(){
+    try{ if(typeof hbEndProductViewTimer==="function") hbEndProductViewTimer(); }catch(e){}
+    els.forEach(function(e){ e.style.display="none"; });
+  }
+  function sync(){
+    var open=anyOpen();
+    if(open && !pushed){
+      try{ history.pushState({ hbScreen:"productSheet" }, "", location.href); pushed=true; }catch(e){}
+    }else if(!open && pushed){
+      pushed=false;
+      // ✕/Add to Cart দিয়ে বন্ধ হলে নিজের এন্ট্রিটা ফেরত নিই (অন্য কিছু ওপরে বসে গেলে ছুঁই না)
+      if(history.state && history.state.hbScreen==="productSheet"){ skip++; try{ history.back(); }catch(e){ skip--; } }
+    }
+  }
+  els.forEach(function(e){ new MutationObserver(sync).observe(e,{attributes:true,attributeFilter:["style"]}); });
+  window.addEventListener("popstate", function(ev){
+    if(skip>0){ skip--; ev.stopImmediatePropagation(); return; }
+    if(anyOpen()){
+      pushed=false;            // Back নিজেই এন্ট্রি খরচ করেছে
+      closeAll();
+      ev.stopImmediatePropagation();
+    }
+  }, true);
+})();
+</script>
 </body>
 </html>
