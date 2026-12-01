@@ -2526,6 +2526,8 @@
       <button class="backBtn" id="backToShops" style="margin-bottom:0; flex-shrink:0;">← পেছনে ফিরে যান</button>
       <div id="currentShopName" style="font-size:14px; font-weight:800; color:var(--amber); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">—</div>
     </div>
+    <!-- HB-AREA-V2f: ক্যাটাগরি নেই এমন দোকানে ঢুকলে উপরে দোকানের কার্ড থাকবে, নিচে পণ্য -->
+    <div id="shopHeaderCardProducts" style="margin-bottom:14px;"></div>
     <div id="productsList" class="pGrid"><div class="loadingMsg">স্টক লোড হচ্ছে...</div></div>
 
     <!-- 🛍️ দোকানের নিজের পণ্য শেষ হলেই পাতাটা থেমে যেত — গ্রাহক পেছনে
@@ -14208,6 +14210,7 @@ function hbApplyCatImageFallback(items, matchFn, products){
 }
 
 async function loadCategories(shopId, shopName){
+  if($("shopHeaderCardProducts")) $("shopHeaderCardProducts").innerHTML = ""; // HB-AREA-V2f
   $("categoriesGrid").innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
   showScreen("screenCategories");
   try{
@@ -14216,6 +14219,8 @@ async function loadCategories(shopId, shopName){
       // এই দোকানের কোনো ক্যাটাগরি সেট করা নেই — সরাসরি সব প্রোডাক্ট দেখানো হচ্ছে
       $("currentShopName").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
       currentCatId = null; currentSubId = null;
+      // HB-AREA-V2f: দোকানের কার্ড উপরে রেখে নিচে পণ্য (আগে কার্ড হারিয়ে যেত)
+      if($("shopHeaderCardProducts") && $("shopHeaderCard")) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
       showScreen("screenProducts");
       loadProducts(shopId);
       return;
