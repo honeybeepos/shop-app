@@ -13566,9 +13566,66 @@ function hbBindImageZoomTap(wrapEl, url){
   });
 })();
 
+/* ==================== 🛍️ পণ্যের ডিটেইল পেজের নিচে — "এই ক্যাটাগরির আরও পণ্য" ====================
+   কাস্টমার যে জিনিসে (যেমন জুতা) চাপ দিয়েছেন, বোঝা যায় তিনি সেটাই খুঁজছেন — তাই ডিটেইলের
+   নিচে একই ক্যাটাগরির (সম্ভব হলে একই সাব-ক্যাটাগরির) বাকি পণ্য ফিডের কার্ডেই দেখানো হয়।
+   ক্যাটাগরির আইডি প্রতিটা দোকানের নিজস্ব, তাই দোকান ছাড়িয়ে মেলানো হয় ক্যাটাগরির নাম দিয়ে
+   (মেনুর দর-তুলনার mfCatMatch যেভাবে করে ঠিক সেভাবেই)। ফিডের পণ্যে নাম না থাকলে প্রতিটা
+   দোকানের publicCategories একবার করে এনে মনে রাখা হয় (cache) — বারবার পড়া হয় না।
+   ব্যাক/✕ চাপলে মোডাল বন্ধ হয়ে সোজা সব পণ্যের ফিডে ফেরা যায় — আগের মতোই। */
+const __hbShopCatCache = new Map(); // shopId -> { catId: ক্যাটাগরি ডক }
+async function hbAnnotateCatNames(list){
+  const need = list.filter(p=> p.__catName === undefined);
+  const shopIds = [...new Set(need.map(p=> p.__shopId).filter(Boolean))].filter(id=> !__hbShopCatCache.has(id));
+  await Promise.all(shopIds.map(async sid=>{
+    try{
+      const qs = await db.collection("shops").doc(sid).collection("publicCategories").get();
+      const m = {}; qs.docs.forEach(d=>{ m[d.id] = { id:d.id, ...d.data() }; });
+      __hbShopCatCache.set(sid, m);
+    }catch(e){ __hbShopCatCache.set(sid, {}); }
+  }));
+  need.forEach(p=>{
+    const m = __hbShopCatCache.get(p.__shopId) || {};
+    const cat = p.catId ? m[p.catId] : null;
+    const sub = (cat && p.subId) ? (cat.subs||[]).find(s=> s.id === p.subId) : null;
+    const ss  = (sub && p.subSubId) ? (sub.subs||[]).find(x=> x.id === p.subSubId) : null;
+    p.__catName = cat ? (cat.name||"").trim() : "";
+    p.__subName = sub ? (sub.name||"").trim() : "";
+    p.__subSubName = ss ? (ss.name||"").trim() : "";
+  });
+}
+let __hbRelatedTok = 0;
+async function hbRenderRelatedInDetail(p){
+  const box = $("mfDetailRelated"); if(!box) return;
+  const tok = ++__hbRelatedTok;
+  try{
+    if(!p.catId && !p.__catName) return;
+    const src = ((typeof __mfBdMode !== 'undefined') && __mfBdMode && __mfBdProducts) ? __mfBdProducts : (marketFeedProducts || []);
+    await hbAnnotateCatNames(src.concat([p]));
+    if(tok !== __hbRelatedTok || !$("mfDetailRelated")) return; // এর মধ্যে অন্য পণ্য খোলা হয়েছে
+    if(!p.__catName) return;
+    const others = src.filter(x=> !(x.id === p.id && x.__shopId === p.__shopId) && x.__catName === p.__catName);
+    let list = others;
+    if(p.__subName){
+      const sameSub = others.filter(x=> x.__subName === p.__subName);
+      if(sameSub.length >= 2) list = sameSub; // একই সাব-ক্যাটাগরির (যেমন স্যান্ডেল) যথেষ্ট থাকলে সেগুলোই
+    }
+    if(!list.length) return;
+    const stockOk = x=> { const q = Number(x.stockQty); return isNaN(q) || q > 0; };
+    list = list.slice().sort((a,b)=> (stockOk(b)?1:0) - (stockOk(a)?1:0) || (b.__shopIsOpen!==false?1:0) - (a.__shopIsOpen!==false?1:0)).slice(0, 12);
+    box.innerHTML = `
+      <div style="height:1px; background:var(--border); margin:18px 0 14px;"></div>
+      <div style="font-size:14.5px; font-weight:800; margin-bottom:10px;">🛍️ এই ক্যাটাগরির আরও পণ্য <span style="font-size:11.5px; font-weight:700; color:var(--muted);">· ${escapeHtml(p.__subName || p.__catName)}</span></div>
+      <div class="pGrid">${list.map((x,i)=> mfCardHTML(x,i)).join("")}</div>`;
+  }catch(e){ console.warn("একই ক্যাটাগরির পণ্য দেখানো যায়নি:", e); }
+}
+
 window.hbOpenMarketProductDetail = function(shopId, productId){
-  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId);
+  const p = marketFeedProducts.find(x=> x.id === productId && x.__shopId === shopId)
+    || ((typeof __mfBdProducts !== 'undefined' && __mfBdProducts) ? __mfBdProducts.find(x=> x.id === productId && x.__shopId === shopId) : null);
   if(!p) return;
+  // 🔁 "এই ক্যাটাগরির আরও পণ্য" থেকে আরেকটা পণ্য খুললে আগেরটার দেখার সময় এখানেই শেষ হয়
+  if(typeof hbEndProductViewTimer === 'function') hbEndProductViewTimer();
   if(!p.private && typeof hbStartProductViewTimer === 'function') hbStartProductViewTimer(shopId, productId, p.name); // 🔒 গোপনীয় পণ্য দেখা লগ হয় না
   __hbDetailSelectedVariant = { color: null, size: null }; // নতুন প্রোডাক্ট খোলার সময় আগের সিলেকশন রিসেট
   const isVariant = p.productType === "variant" && p.variants && p.variants.length;
@@ -13615,13 +13672,16 @@ window.hbOpenMarketProductDetail = function(shopId, productId){
         <button ${outOfStock ? "disabled" : ""} onclick="addToCart('${p.id}','${safeName}',${om.finalPrice},{shopId:'${p.__shopId}',shopName:'${safeShopName}'},'${vColor}','${vSize}'); if(typeof hbEndProductViewTimer==='function') hbEndProductViewTimer(); $('hbProductDetailModal').style.display='none'; hbOpenCart();" style="flex:1; padding:13px; border:none; border-radius:12px; background:linear-gradient(135deg, var(--amber), var(--gold)); color:#1a1206; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; opacity:${outOfStock?"0.5":"1"};">${buyLabel}</button>
       </div>
       ${hbLikeCommentHTML('detail')}
+      <div id="mfDetailRelated"></div>
     `;
     if(isVariant) hbWireVariantPicker(render);
     hbInitLikeComment('detail', p.__shopId, p.id, p.name, p.__shopName);
+    hbRenderRelatedInDetail(p);
     if(p.imageUrl) hbBindImageZoomTap(document.getElementById('mfDetailImgWrap'), p.imageUrl);
   };
   render();
   $("hbProductDetailModal").style.display = "flex";
+  try{ const sc = $("hbProductDetailBody").parentElement; if(sc) sc.scrollTop = 0; }catch(e){}
 };
 
 function mfCloseAllSheets(){
