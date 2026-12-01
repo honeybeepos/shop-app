@@ -4224,8 +4224,10 @@ window.addEventListener("popstate", ()=>{
     // 🔙 হোমে Back চাপলে অ্যাপ বন্ধ হয় না (আবার খুললে শুরু থেকে লোড হতো) — পাহারা আবার বসানো
     const __now = Date.now();
     if(__now - (window.__hbLastHomeBack||0) < 2200){
-      // ⏹ ২ সেকেন্ডের মধ্যে দ্বিতীয়বার Back — অ্যাপ বন্ধ
+      // ⏹ ২ সেকেন্ডের মধ্যে দ্বিতীয়বার Back — অ্যাপ বন্ধ নয়, ব্যাকগ্রাউন্ডে লুকিয়ে যায়
+      // (আবার খুললে যেখানে ছিল সেখানেই থাকে, নতুন করে লোড হয় না)
       const __A = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if(__A && __A.minimizeApp){ try{ __A.minimizeApp(); }catch(e){ console.warn(e); } return; }
       if(__A && __A.exitApp){ __A.exitApp(); return; }
       try{ history.go(-2); }catch(e){}
       return;
