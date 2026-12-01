@@ -8454,6 +8454,7 @@ function phAreaSet(d, u){
   if(u) phUiPanel("phAreaPanel", false);
 }
 function phInit(){
+  window.__phAllItems = null; // HB-AREA-V2h: পাতা খুললে সতেজ তালিকা
   if(!__phReady){
     __phReady = true;
     document.getElementById("phDist").addEventListener("change", e=> phAreaSet(e.target.value, ""));
@@ -8476,37 +8477,24 @@ async function phLoad(){
   const grid = document.getElementById("phGrid"), note = document.getElementById("phAreaNote");
   if(!grid) return;
   const seq = ++__phSeq;
-  let shops = [];
-  if(phArea.u){
-    grid.innerHTML = "<div class='loadingMsg'>এলাকার ফার্মেসি খোঁজা হচ্ছে...</div>";
-    try{
-      const qs = await db.collection("shops").where("upazila","==",phArea.u).limit(150).get();
-      if(seq !== __phSeq) return;
-      shops = qs.docs.map(d=> ({ id:d.id, ...d.data() }))
-        .filter(sh=> sh.status === "active" && sh.marketId && (!phArea.d || sh.district === phArea.d) && (!sh.countryCode || sh.countryCode === "BD"));
-    }catch(e){ console.error(e); grid.innerHTML = "<div class='mfEmpty'>📶 দোকানের তালিকা আনা যায়নি — ইন্টারনেট দেখে আবার খুলুন।</div>"; return; }
-  }else if(phArea.d){
-    __phItems = []; if(note) note.textContent = "";
-    document.getElementById("phShopChips").innerHTML = "";
-    grid.innerHTML = "<div class='mfEmpty'>এবার থানা বেছে নিন — সেই থানার সব ফার্মেসির ওষুধ দেখাবে।</div>";
+  // HB-AREA-V2h: এলাকা এখন আটকায় না — সব জেলার সব ফার্মেসির ওষুধ/ব্যক্তিগত পণ্য আসে; বাছা জেলা/থানা শুধু উপরে বসে।
+  // (আগে: জেলা বাছলে "থানা বাছুন" লিখে খালি থাকত, থানা বাছলে শুধু সেই থানার দোকান আসত)
+  if(window.__phAllItems){
+    __phItems = phRankItems(window.__phAllItems);
+    phAfterLoad(note);
     return;
-  }else{
-    shops = (typeof allShops !== "undefined" && allShops && allShops.length) ? allShops : [];
-    // এলাকা বাছা নেই আর বাজারের তালিকাও এখনো লোড হয়নি — তখন সব সক্রিয় দোকান থেকে খোঁজা
-    if(!shops.length){
-      grid.innerHTML = "<div class='loadingMsg'>ফার্মেসি খোঁজা হচ্ছে...</div>";
-      try{
-        const qs = await db.collection("shops").where("status","==","active").limit(150).get();
-        if(seq !== __phSeq) return;
-        shops = qs.docs.map(d=> ({ id:d.id, ...d.data() })).filter(sh=> !sh.countryCode || sh.countryCode === "BD");
-      }catch(e){ console.warn("pharmacy: all-shops load failed", e); }
-    }
   }
+  let shops = [];
+  grid.innerHTML = "<div class='loadingMsg'>ফার্মেসি খোঁজা হচ্ছে...</div>";
+  try{
+    const qs = await db.collection("shops").where("status","==","active").limit(150).get();
+    if(seq !== __phSeq) return;
+    shops = qs.docs.map(d=> ({ id:d.id, ...d.data() })).filter(sh=> !sh.countryCode || sh.countryCode === "BD");
+  }catch(e){ console.error(e); grid.innerHTML = "<div class='mfEmpty'>📶 দোকানের তালিকা আনা যায়নি — ইন্টারনেট দেখে আবার খুলুন।</div>"; return; }
   if(!shops.length){
     __phItems = []; if(note) note.textContent = "";
     document.getElementById("phShopChips").innerHTML = "";
-    grid.innerHTML = phArea.u ? "<div class='mfEmpty'>এই থানায় এখনো কোনো সক্রিয় দোকান নেই।<br>পাশের থানা বেছে দেখুন।</div>"
-                              : "<div class='mfEmpty'>উপরে আপনার জেলা আর থানা বেছে নিন।</div>";
+    grid.innerHTML = "<div class='mfEmpty'>এখনো কোনো সক্রিয় দোকান নেই।</div>";
     return;
   }
   grid.innerHTML = "<div class='loadingMsg'>ওষুধ লোড হচ্ছে...</div>";
@@ -8519,12 +8507,23 @@ async function phLoad(){
       [...medQs.docs, ...privQs.docs].forEach(d=>{ if(!seenIds.has(d.id)){ seenIds.add(d.id); docs.push(d); } });
       const cur = shop.currencySymbol || (shop.currencyCode && typeof window.hbGetCurrencySymbol === "function" ? window.hbGetCurrencySymbol(shop.currencyCode) : null) || "৳";
       return docs.map(d=> ({ ...d.data(), id:d.id, __shopId:shop.id, __shopName:shop.name || shop.shopName || "ফার্মেসি",
-        __shopArea: shop.upazila || shop.district || "", __shopIsOpen: shop.isShopOpen !== false, __cur:cur }))
+        __shopArea: shop.upazila || shop.district || "", __shopDistrict: shop.district || "", __shopUpazila: shop.upazila || "", __shopIsOpen: shop.isShopOpen !== false, __cur:cur }))
         .filter(p=> (Number(p.stockQty) || 0) > 0);
     }catch(e){ console.warn("pharmacy stock load failed", shop.id, e); return []; }
   }));
   if(seq !== __phSeq) return;
-  __phItems = per.flat().sort((a,b)=> (b.__shopIsOpen?1:0) - (a.__shopIsOpen?1:0) || String(a.name||"").localeCompare(String(b.name||"")));
+  window.__phAllItems = per.flat();
+  __phItems = phRankItems(window.__phAllItems);
+  if(Array.isArray(marketFeedProducts)){
+    __phItems.forEach(p=>{ if(!marketFeedProducts.some(x=> x.id === p.id && x.__shopId === p.__shopId)) marketFeedProducts.push(p); });
+  }
+  phAfterLoad(note);
+}
+function phRankItems(list){
+  const rk = p=> (phArea.u && p.__shopUpazila === phArea.u && (!phArea.d || p.__shopDistrict === phArea.d)) ? 0 : (phArea.d && p.__shopDistrict === phArea.d) ? 1 : 2;
+  return list.map((p,i)=> [rk(p), i, p]).sort((x,y)=> x[0]-y[0] || (y[2].__shopIsOpen?1:0) - (x[2].__shopIsOpen?1:0) || String(x[2].name||"").localeCompare(String(y[2].name||"")) || x[1]-y[1]).map(x=> x[2]);
+}
+function phAfterLoad(note){
   if(Array.isArray(marketFeedProducts)){
     __phItems.forEach(p=>{ if(!marketFeedProducts.some(x=> x.id === p.id && x.__shopId === p.__shopId)) marketFeedProducts.push(p); });
   }
