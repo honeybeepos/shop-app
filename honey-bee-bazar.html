@@ -4053,6 +4053,7 @@ window.addEventListener("pagehide", hbStatFlush);
 setTimeout(hbStatFlush, 120000); // অনেকক্ষণ খোলা থাকলেও অন্তত একবার
 
 function showScreen(id){
+  if(id === "screenHome" || id === "screenShops" || id === "screenMarkets"){ window.__hbShopFromSheet = false; window.__hbShopSheetReturned = false; }
   hbStatHit(HB_STAT_GROUP[id]);
   ["screenTailor","screenTailorMeasure","screenRestaurant","screenRestaurantMenu","screenNotebook","screenHome","screenSmartWatch","screenSmartWatchMenu","screenPanchang","screenPrayer","screenSmartCalculator","screenCalcBasic","screenCalcScientific","screenCalcWeight","screenCalcBusiness","screenCalcMoney","screenCalcUnit","screenCalcConstruction","screenCalcUtility","screenCalcDatetime","screenCalcKids","screenMarkets","screenMarketFeed","screenShops","screenCategories","screenSubcategories","screenSubSubcategories","screenProducts","screenMarketCategories","screenFavorites","screenMarketSubcategories","screenMarketProducts","screenTransport","screenTransportMedia","screenSmartFlightInfo","screenJibonTori","screenBloodBank","screenHoneyMessenger","screenAmbulance","screenMedicalEquipment","screenMedEqOrders","screenEkadashiSpecial"].forEach(s=> $(s).classList.remove("active"));
   $(id).classList.add("active");
@@ -4194,6 +4195,19 @@ window.addEventListener("popstate", ()=>{
     if(__pdClose) __pdClose.click(); else __pdModal.style.display = "none";
     try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
     __hbNavigatingViaPopstate = false;
+    return;
+  }
+
+  // 🏪 দোকান থেকে ফিরে আসা দোকান-তালিকা শিটে থাকলে Back চাপলে সোজা হোমে যায়
+  const __mfShopSh = document.getElementById("mfShopSheet");
+  if(window.__hbShopSheetReturned && __mfShopSh && __mfShopSh.classList.contains("show")){
+    window.__hbShopSheetReturned = false;
+    __mfShopSh.classList.remove("show");
+    __hbNavigatingViaPopstate = true;
+    showScreen("screenHome");
+    document.querySelectorAll(".footerNavItem").forEach(i=> i.classList.remove("active"));
+    try{ $("footerNavHome").classList.add("active"); }catch(e){}
+    try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
     return;
   }
 
@@ -13789,12 +13803,13 @@ $("mfShopBtn") && $("mfShopBtn").addEventListener("click", ()=>{
   mfRenderShopList();
   $("mfShopSheet").classList.add("show");
 });
-$("mfShopCloseBtn") && $("mfShopCloseBtn").addEventListener("click", ()=> $("mfShopSheet").classList.remove("show"));
+$("mfShopCloseBtn") && $("mfShopCloseBtn").addEventListener("click", ()=>{ window.__hbShopSheetReturned = false; $("mfShopSheet").classList.remove("show"); });
 $("mfShopSheet") && $("mfShopSheet").addEventListener("click", (e)=>{
   if(e.target.id === "mfShopSheet"){ $("mfShopSheet").classList.remove("show"); return; }
   const it = e.target.closest("[data-mfshop]");
   if(it){
     $("mfShopSheet").classList.remove("show");
+    window.__hbShopFromSheet = true; // 🏪 তালিকা থেকে ঢুকেছেন — "ফিরে যান" চাপলে আবার এই তালিকায়
     selectNearbyMarketShop(it.getAttribute("data-mfshopmkt") || currentMarketId, it.getAttribute("data-mfshop"));
   }
 });
@@ -14221,6 +14236,16 @@ $("shopSearch").addEventListener("input", (e)=>{
   renderShops(hbMarketShops().filter(s => (s.name||s.shopName||"").toLowerCase().includes(q)));
 });
 
+// 🏪 দোকান-তালিকা শিট (ফিডের উপরের 🏪) থেকে দোকানে ঢুকে থাকলে ফিরে যাওয়ার সময়
+// হোম/দোকান-পাতায় না গিয়ে ফিডে ফিরে একই শিট আবার খোলে
+function hbBackToMfShopSheet(){
+  if(!window.__hbShopFromSheet) return false;
+  window.__hbShopFromSheet = false;
+  showScreen("screenMarketFeed");
+  try{ mfCloseAllSheets(); if($("mfShopSearch")) $("mfShopSearch").value = ""; mfRenderShopList(); $("mfShopSheet").classList.add("show"); }catch(e){ console.warn(e); }
+  window.__hbShopSheetReturned = true; // এখন Back চাপলে সোজা হোম
+  return true;
+}
 $("backToShops").addEventListener("click", ()=>{
   // প্রোডাক্ট স্ক্রিন থেকে সঠিক আগের স্ক্রিনে ফিরে যাওয়া — সাব-সাব-ক্যাটাগরি দিয়ে
   // এসে থাকলে সাব-সাব-ক্যাটাগরিতে, সাব-ক্যাটাগরি দিয়ে এসে থাকলে সাব-ক্যাটাগরিতে,
@@ -14228,9 +14253,9 @@ $("backToShops").addEventListener("click", ()=>{
   if(currentSubSubId) showScreen("screenSubSubcategories");
   else if(currentSubId) showScreen("screenSubcategories");
   else if(currentCatId) showScreen("screenCategories");
-  else showScreen("screenShops");
+  else if(!hbBackToMfShopSheet()) showScreen("screenShops");
 });
-$("backToShopsFromCat") && $("backToShopsFromCat").addEventListener("click", ()=> showScreen("screenShops"));
+$("backToShopsFromCat") && $("backToShopsFromCat").addEventListener("click", ()=>{ if(!hbBackToMfShopSheet()) showScreen("screenShops"); });
 $("backToCategories") && $("backToCategories").addEventListener("click", ()=> showScreen("screenCategories"));
 $("backToSubcategories") && $("backToSubcategories").addEventListener("click", ()=> showScreen("screenSubcategories"));
 
