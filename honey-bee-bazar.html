@@ -3993,8 +3993,10 @@ function hbMarketShops(){ return (allShops || []).filter(s=> s.shopType !== "pha
 function hbFeedShops(){
   if(typeof __mfBdMode !== "undefined" && __mfBdMode && __mfBdShops.length){
     // HB-AREA-V2: আগে এখানে এলাকা দিয়ে ফিল্টার হতো: __mfBdShops.filter(sh=> (!mfArea.d || sh.__district === mfArea.d) && (!mfArea.u || sh.__upazila === mfArea.u) && (!mfArea.m || sh.__marketId === mfArea.m))
-    const __rk = mfAreaRankFn();
-    return __mfBdShops.map((sh,i)=> [__rk(sh), i, sh]).sort((a,b)=> a[0]-b[0] || a[1]-b[1]).map(x=> x[2]);
+    // HB-AREA-V2b: দোকান-সংখ্যা ও মুদি-লিস্টের দোকান শুধু বাছা এলাকার; কিছু না বাছলে শুধু এই বাজারের (সারা দেশের না)
+    return __mfBdShops.filter(sh=> mfAreaOn()
+      ? ((!mfArea.d || sh.__district === mfArea.d) && (!mfArea.u || sh.__upazila === mfArea.u) && (!mfArea.m || sh.__marketId === mfArea.m))
+      : (!currentMarketId || sh.__marketId === currentMarketId));
   }
   return hbMarketShops();
 }
