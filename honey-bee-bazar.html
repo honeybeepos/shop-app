@@ -4200,7 +4200,16 @@ window.addEventListener("popstate", ()=>{
     if(typeof hbToastLite === "function") hbToastLite("🐝 বের হতে আবার Back চাপুন");
     return;
   }
-  // 🏠 যেকোনো ভেতরের পেজ থেকে Back = সরাসরি হোম
+  // 🔙 ধাপে ধাপে ফেরা — সক্রিয় স্ক্রিনের নিজের "← ফিরে যান" বাটনেই ক্লিক করানো হয়
+  // (ওপরের "← ফিরে যান" চাপলে যেখানে যেত, ফোনের Back-ও ঠিক সেখানেই যাবে; এক ধাপ করে)
+  const __screenBackBtn = activeScreen.querySelector(".backBtn");
+  if(__screenBackBtn){
+    __hbNavigatingViaPopstate = true;
+    try{ __screenBackBtn.click(); }catch(e){}
+    __hbNavigatingViaPopstate = false;
+    return;
+  }
+  // 🏠 কোনো ফিরে-যান বাটন না থাকলে (শেষ ভরসা) সরাসরি হোম
   __hbNavigatingViaPopstate = true;
   try{ if(typeof hmStopPresenceHeartbeat === "function" && activeScreen.id === "screenHoneyMessenger") hmStopPresenceHeartbeat(); }catch(e){}
   showScreen("screenHome");
