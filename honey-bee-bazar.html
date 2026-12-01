@@ -8448,6 +8448,14 @@ function phCatPanelRender(){
     + tlrRowHTML("data-phkindrow", "med", "💊 ওষুধ", nMed, __phKind === "med")
     + (nPriv ? tlrRowHTML("data-phkindrow", "priv", "🔒 ব্যক্তিগত যত্ন", nPriv, __phKind === "priv") : "");
 }
+// 🏥 ফার্মেসির সারিতে দোকানদারের ছবি (logoUrl); না থাকলে আগের 🏥 আইকন
+function phShopThumb(shopId){
+  let u = "";
+  try{ const sh = hbAllShopsFind(x=> x.id === shopId); u = (sh && sh.logoUrl) || ""; }catch(e){}
+  return u
+    ? '<img src="' + escapeHtml(u) + '" alt="" onerror="this.replaceWith(document.createTextNode(\'🏥 \'))" style="width:34px; height:34px; border-radius:50%; object-fit:cover; vertical-align:middle; margin-right:8px;">'
+    : "🏥 ";
+}
 function phShopPanelRender(){
   const pnl = document.getElementById("phShopPanel"); if(!pnl) return;
   const by = {};
@@ -8455,7 +8463,7 @@ function phShopPanelRender(){
   const rows = Object.values(by).sort((a,b)=> b.n - a.n);
   pnl.innerHTML = '<div style="font-weight:800; font-size:13px; margin:2px 4px 8px; color:#fff8e8;">🏥 ফার্মেসি (' + rows.length + ')</div>'
     + (rows.length ? tlrRowHTML("data-phshoprow", "", "🏥 সব ফার্মেসি", __phItems.length, !__phShop)
-        + rows.map(r=> tlrRowHTML("data-phshoprow", r.id, "🏥 " + phEsc(r.name) + (r.open ? "" : " (বন্ধ)") + (r.area ? ' <small style="opacity:.7; font-weight:600;">· ' + phEsc(r.area) + '</small>' : ''), r.n, __phShop === r.id)).join("")
+        + rows.map(r=> tlrRowHTML("data-phshoprow", r.id, phShopThumb(r.id) + phEsc(r.name) + (r.open ? "" : " (বন্ধ)") + (r.area ? ' <small style="opacity:.7; font-weight:600;">· ' + phEsc(r.area) + '</small>' : ''), r.n, __phShop === r.id)).join("")
         : '<div class="emptyMsg" style="padding:14px;">এই এলাকায় কোনো ফার্মেসি নেই।</div>');
 }
 document.addEventListener("click", (e)=>{
