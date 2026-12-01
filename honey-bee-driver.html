@@ -1184,10 +1184,41 @@ async function tpAcceptFixed(tripId,btn){
     await tpSetDriver("on_trip",tripId); tpWatchActive(tripId);
   }catch(e){ alert(e.message||"গ্রহণ করা যায়নি।"); if(btn){ btn.disabled=false; btn.textContent="✅ গ্রহণ করুন"; } }
 }
+/* 🔢 সংখ্যা নেওয়ার বক্স — ফোনে শুধু ডায়াল-প্যাড (নম্বর কীবোর্ড) আসে; পুরনো prompt()-এ পুরো কীবোর্ড আসত।
+   cancel করলে null ফেরে (prompt-এর মতোই), বাংলা সংখ্যা লিখলে ইংরেজিতে বদলে দেয়। */
+function hbNumPrompt(msg, def){
+  return new Promise(resolve=>{
+    if(!document.getElementById("hbNumPromptCss")){
+      const st=document.createElement("style"); st.id="hbNumPromptCss";
+      st.textContent=".hbNpBack{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:18px}"
+        +".hbNpBox{width:100%;max-width:380px;background:#173a29;border:1px solid #2f7a52;border-radius:16px;padding:18px;color:#f1fff6;box-shadow:0 18px 40px rgba(0,0,0,.55)}"
+        +".hbNpBox p{margin:0 0 12px;font-size:15px;font-weight:700;line-height:1.5}"
+        +".hbNpBox input{width:100%;box-sizing:border-box;font:inherit;font-size:22px;font-weight:800;letter-spacing:1px;padding:12px 14px;border-radius:12px;border:2px solid #5ee79b;background:#0f2a1c;color:#fff;outline:none}"
+        +".hbNpRow{display:flex;gap:10px;margin-top:14px}"
+        +".hbNpRow button{flex:1;font:inherit;font-weight:800;font-size:15px;padding:12px;border-radius:12px;border:1px solid #2f7a52;background:transparent;color:#cfeedd;cursor:pointer}"
+        +".hbNpRow button.ok{background:#22c55e;border-color:#22c55e;color:#06210f}";
+      document.head.appendChild(st);
+    }
+    const back=document.createElement("div"); back.className="hbNpBack";
+    back.innerHTML='<div class="hbNpBox" role="dialog" aria-modal="true"><p></p><input type="tel" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done"><div class="hbNpRow"><button type="button" class="no">বাতিল</button><button type="button" class="ok">ঠিক আছে</button></div></div>';
+    back.querySelector("p").textContent=msg;
+    const inp=back.querySelector("input"); inp.value=def||"";
+    const bn="০১২৩৪৫৬৭৮৯";
+    const clean=v=>String(v).replace(/[০-৯]/g,c=>bn.indexOf(c)).replace(/[^0-9]/g,"");
+    inp.addEventListener("input",()=>{ const c=clean(inp.value); if(inp.value!==c) inp.value=c; });
+    const done=v=>{ back.remove(); resolve(v); };
+    back.querySelector(".ok").onclick=()=>done(clean(inp.value));
+    back.querySelector(".no").onclick=()=>done(null);
+    back.addEventListener("click",e=>{ if(e.target===back) done(null); });
+    inp.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); done(clean(inp.value)); } else if(e.key==="Escape") done(null); });
+    document.body.appendChild(back);
+    setTimeout(()=>{ inp.focus(); inp.select(); },50);
+  });
+}
 async function tpOffer(tripId){
-  const fi=prompt("কত ভাড়া অফার করবেন? ("+CUR+")",""); if(fi===null) return;
+  const fi=await hbNumPrompt("কত ভাড়া অফার করবেন? ("+CUR+")",""); if(fi===null) return;
   const fare=Number(fi); if(!fare||fare<=0){ alert("সঠিক ভাড়া দিন।"); return; }
-  const eta=prompt("কত মিনিটে পৌঁছাতে পারবেন? (শুধু সংখ্যা)","5")||"5";
+  const eta=(await hbNumPrompt("কত মিনিটে পৌঁছাতে পারবেন? (শুধু সংখ্যা)","5"))||"5";
   let timerExpiresAt=firebase.firestore.Timestamp.now();
   try{
     const td=await db.collection("trips").doc(tripId).get();
@@ -1314,7 +1345,7 @@ function tpBindRadar(){
 }
 async function tpPick(id){
   const p=__tpPass.find(x=>x.id===id); if(!p) return;
-  const fi=prompt("ভাড়া কত নেবেন? ("+CUR+") — যাত্রীর Wallet-এ ব্যালেন্স থাকলে সেখান থেকে কাটা হবে, না থাকলে নগদ নিন।",""); if(fi===null) return;
+  const fi=await hbNumPrompt("ভাড়া কত নেবেন? ("+CUR+") — যাত্রীর Wallet-এ ব্যালেন্স থাকলে সেখান থেকে কাটা হবে, না থাকলে নগদ নিন।",""); if(fi===null) return;
   const fare=Number(fi)||0;
   try{
     await db.collection("passenger_waiting_queue").doc(id).update({ status:"PICKED_UP", picked_up_by:DRV.uid, picked_up_at:firebase.firestore.FieldValue.serverTimestamp(), fare:fare||null });
