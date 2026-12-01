@@ -2391,6 +2391,7 @@
       <button class="mfTopIconBtn" id="mfMenuBtn" title="মেনু">☰</button>
     </div>
 
+    <button type="button" id="mfGroceryListBtn" style="display:block; width:calc(100% - 4px); margin:0 2px 12px; padding:13px; border:0; border-radius:14px; background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; font-family:inherit; font-weight:800; font-size:14.5px; cursor:pointer; box-shadow:0 4px 14px rgba(22,163,74,.35);">📝 মুদি লিস্ট পাঠান — দোকানি দাম বসিয়ে দেবেন</button>
     <div id="mfBannerCarousel" class="mfBannerCarousel"></div>
     <div id="mfBannerDots" class="mfBannerDots"></div>
 
@@ -4197,7 +4198,16 @@ window.addEventListener("popstate", ()=>{
     if(typeof hbToastLite === "function") hbToastLite("🐝 বের হতে আবার Back চাপুন");
     return;
   }
-  // 🏠 যেকোনো ভেতরের পেজ থেকে Back = সরাসরি হোম
+  // ↩️ ভেতরের পেজে থাকলে আগে সেই পেজের নিজের "← ফিরে যান" বাটনেই এক ধাপ পিছনে (দোকান → দোকানের তালিকা ইত্যাদি)।
+  // এমন বাটন না থাকলে সরাসরি হোম।
+  const __innerBack = Array.from(activeScreen.querySelectorAll(".backBtn")).find(b=> b.offsetParent !== null && !b.disabled);
+  if(__innerBack){
+    __hbNavigatingViaPopstate = true;
+    try{ __innerBack.click(); }catch(e){ console.warn(e); }
+    __hbNavigatingViaPopstate = false;
+    try{ history.pushState({ hbScreen: "homeGuard" }, "", location.href); }catch(e){}
+    return;
+  }
   __hbNavigatingViaPopstate = true;
   try{ if(typeof hmStopPresenceHeartbeat === "function" && activeScreen.id === "screenHoneyMessenger") hmStopPresenceHeartbeat(); }catch(e){}
   showScreen("screenHome");
@@ -9709,6 +9719,26 @@ $("backToHomeFromFav") && $("backToHomeFromFav").addEventListener("click", ()=>{
 document.querySelectorAll("#screenFavorites [data-favtab]").forEach(b=> b.addEventListener("click", ()=>{ __favTab = b.dataset.favtab; hbFavRender(); }));
 // সংরক্ষণ/🤍 চাপলে তালিকা সাথে সাথে হালনাগাদ (সরানো জিনিস মিলিয়ে যাবে)
 $("favBody") && $("favBody").addEventListener("click", ()=>{ if(__favTab !== "cats") setTimeout(()=>{ if($("screenFavorites").classList.contains("active") && !document.querySelector("#hbPrivOverlay[style*='flex']")) hbFavRender(); }, 700); });
+
+/* 📝 মুদি লিস্ট — বাজারের যেকোনো দোকান বেছে লিস্ট পাঠানোর তালিকা */
+$("mfGroceryListBtn") && $("mfGroceryListBtn").addEventListener("click", ()=>{
+  const user = phRealUser(); if(!user){ alert("লিস্ট পাঠাতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।"); return; }
+  const shops = hbMarketShops().slice();
+  const isG = x=> /মুদি|grocery|super|bazar|bazaar|store/i.test((x.category || "") + " " + (x.shopType || "") + " " + (x.name || x.shopName || ""));
+  shops.sort((a,b)=> (isG(b) - isG(a)) || String(a.name || a.shopName || "").localeCompare(String(b.name || b.shopName || "")));
+  const ov = hbPrivModal(); ov.style.display = "flex";
+  const close = ()=>{ ov.style.display = "none"; ov.innerHTML = ""; };
+  ov.innerHTML = `<div style="width:100%; max-width:460px; background:#1a1206; border:1px solid var(--border); border-radius:20px; padding:16px; color:#fff8e8; max-height:88vh; overflow:auto;">
+    <div style="display:flex; align-items:center;"><b style="font-size:16px;">📝 কোন দোকানকে লিস্ট পাঠাবেন?</b><span id="glPickX" style="margin-left:auto; font-size:20px; cursor:pointer;">✕</span></div>
+    <div style="font-size:12px; color:var(--muted); margin:6px 0 10px;">দোকান বেছে নিন, তারপর লিস্ট লিখুন।</div>
+    ${shops.length ? shops.map(x=> `<button type="button" data-glshop="${x.id}" style="display:flex; align-items:center; gap:10px; width:100%; margin-bottom:8px; padding:12px; border-radius:12px; border:1px solid var(--border); background:rgba(255,255,255,0.05); color:#fff8e8; font-family:inherit; font-size:14px; font-weight:700; text-align:left; cursor:pointer;"><span style="font-size:20px;">${isG(x) ? "🛒" : "🏪"}</span><span style="flex:1;">${escapeHtml(x.name || x.shopName || "দোকান")}</span><span style="color:#4ade80;">›</span></button>`).join("") : '<div class="mfEmpty">এই বাজারে এখনো কোনো দোকান নেই। উপরে 📍 থেকে এলাকা বদলে দেখুন।</div>'}
+  </div>`;
+  ov.querySelector("#glPickX").onclick = close;
+  ov.querySelectorAll("[data-glshop]").forEach(b=> b.onclick = ()=>{
+    const x = shops.find(z=> z.id === b.dataset.glshop); close();
+    hbGlOpenSend(null, x.id, encodeURIComponent(x.name || x.shopName || "দোকান"));
+  });
+});
 $("backToMarketCategories") && $("backToMarketCategories").addEventListener("click", ()=> showScreen("screenMarketCategories"));
 $("backToMarketSubcategories") && $("backToMarketSubcategories").addEventListener("click", ()=>{
   if(__mcCurrentSubcatMap && __mcCurrentSubcatMap.size > 0) showScreen("screenMarketSubcategories");

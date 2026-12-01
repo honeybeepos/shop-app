@@ -3544,6 +3544,15 @@ window.hbLoadLib = function(name){
       <span id="ordNewBadge" style="display:none; position:absolute; top:10px; right:36px; background:#e0433c; color:#fff; font-size:11px; font-weight:800; min-width:20px; height:20px; border-radius:10px; line-height:20px; text-align:center; padding:0 5px;">0</span>
       <div class="bizChevron">›</div>
     </div>
+    <div class="bizGlassCard bizNavCard" id="bizGroceryListCard" style="position:relative;">
+      <div class="bizIconBadge" style="background:linear-gradient(135deg,#16a34a,#84cc16);">📝</div>
+      <div class="bizCardBody">
+        <div class="bizCardTitle">মুদি লিস্ট</div>
+        <div class="bizCardSub">গ্রাহকের লিস্ট · দাম বসান · পাঠান</div>
+      </div>
+      <span id="glNewBadge" style="display:none; position:absolute; top:10px; right:36px; background:#e0433c; color:#fff; font-size:11px; font-weight:800; min-width:20px; height:20px; border-radius:10px; line-height:20px; text-align:center; padding:0 5px;">0</span>
+      <div class="bizChevron">›</div>
+    </div>
     <div class="bizGlassCard bizNavCard" id="bizHoneyBeeCard">
       <div class="bizIconBadge" style="background:linear-gradient(135deg,#ffd166,#fca311);">🐝</div>
       <div class="bizCardBody">
@@ -8687,6 +8696,27 @@ document.querySelectorAll('#program-orders .ordSubtab').forEach(tab=>{
     ordListen();
   });
 });
+
+document.getElementById('bizGroceryListCard').addEventListener('click', ()=>{
+  switchProgram('program-bizmgmt', 'program-orders');
+  document.querySelectorAll('#program-orders .ordSubtab').forEach(t=> t.classList.toggle('active', t.dataset.ostatus === 'glist'));
+  __ordCurrentStatus = 'glist';
+  ordListen();
+});
+// 🔴 নতুন লিস্ট এলে কার্ডে লাল সংখ্যা
+(function glBadgeStart(){
+  let started = false;
+  const iv = setInterval(()=>{
+    if(started) return;
+    const ses = (typeof getSession === 'function') ? getSession() : null;
+    if(!ses || !ses.shopId) return;
+    started = true; clearInterval(iv);
+    db.collection('groceryLists').where('shopId','==',ses.shopId).where('status','==','new').onSnapshot(qs=>{
+      const b = document.getElementById('glNewBadge'); if(!b) return;
+      b.textContent = qs.size; b.style.display = qs.size ? 'block' : 'none';
+    }, ()=>{});
+  }, 2500);
+})();
 
 document.getElementById('bizHoneyBeeCard').addEventListener('click', ()=>{
   switchProgram('program-bizmgmt', 'program-honeybee');
