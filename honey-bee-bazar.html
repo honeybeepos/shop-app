@@ -3988,6 +3988,10 @@ let allMarkets = [];
 let allShops = [];
 /* 💊 ফার্মেসি দোকান (shops/{id}.shopType === "pharmacy") বাজারের সাধারণ দোকান-তালিকা, পণ্য-ফিড ও খোঁজায় আসে না —
    ওগুলো শুধু 💊 ফার্মেসী পাতায় দেখায়। allShops নিজে অপরিবর্তিত (ফার্মেসী পাতা আর অর্ডারের লুকআপ এটাই ব্যবহার করে)। */
+// HB-AREA-V2d: দোকান খোঁজা — আগে এই বাজারের allShops-এ, না পেলে সব-এলাকার তালিকায় (অন্য বাজারের দোকানের জন্য)
+function hbAllShopsFind(pred){
+  return (allShops || []).find(pred) || ((typeof __mfBdShops !== "undefined" && __mfBdShops) ? __mfBdShops.find(pred) : undefined);
+}
 function hbMarketShops(){ return (allShops || []).filter(s=> s.shopType !== "pharmacy"); }
 // 🏪 এখন ফিডে যে এলাকা/বাজারের পণ্য দেখাচ্ছে, সেই এলাকার দোকানগুলো (এলাকা বেছে নিলে সব-বাজারের তালিকা থেকে)
 function hbFeedShops(){
@@ -11677,7 +11681,7 @@ async function searchProducts(query, options = {}){
   await Promise.all(shopIds.map(async (shopId)=>{
     try{
       const qs = await db.collection("shops").doc(shopId).collection("publicStock").get();
-      const shop = allShops.find(s=> s.id === shopId);
+      const shop = hbAllShopsFind(s=> s.id === shopId);
       const shopName = shop ? (shop.name || shop.shopName) : "দোকান";
       hbPubDocs(qs).forEach(doc=>{
         const p = doc.data();
@@ -13981,7 +13985,7 @@ window.toggleFavoriteShop = async function(ev, shopId){
   currentCustomer.favoriteShops = updated;
   renderShops(getFilteredShops());
   // 🔖 দোকানের পাতার উপরের কার্ডেও সংরক্ষণের অবস্থা সাথে সাথে বদলাবে + ছোট বার্তা
-  try{ if(currentShopId && $("shopHeaderCard") && $("shopHeaderCard").innerHTML){ hbFillShopHeader(allShops.find(x=> x.id === currentShopId)); } }catch(e){}
+  try{ if(currentShopId && $("shopHeaderCard") && $("shopHeaderCard").innerHTML){ hbFillShopHeader(hbAllShopsFind(x=> x.id === currentShopId)); } }catch(e){}
   hbToastLite(updated.includes(shopId) ? "🔖 সংরক্ষণ হয়েছে — Favorite-এ আছে" : "সংরক্ষণ সরানো হয়েছে");
   // 📍 "কাছের বাজার"-এর তালিকাটা আলাদা কন্টেইনারে থাকে — সংরক্ষণ বাটনের
   // অবস্থা (🔖) তাৎক্ষণিকভাবে সেখানেও দেখানোর জন্য এটাও রিফ্রেশ করা হচ্ছে
@@ -14004,7 +14008,7 @@ window.hbToggleShopLike = async function(ev, shopId){
   ev.stopPropagation();
   if(!currentCustomer || !currentCustomer.uid){ alert("লাইক করতে Google দিয়ে লগইন করুন।"); return; }
   try{
-    const shop = allShops.find(s=> s.id === shopId);
+    const shop = hbAllShopsFind(s=> s.id === shopId);
     const liked = !!(shop && (shop.logoLikedBy||[]).includes(currentCustomer.uid));
     const ref = db.collection("shops").doc(shopId);
     if(liked){
@@ -14094,7 +14098,7 @@ $("shopCommentInput") && $("shopCommentInput").addEventListener("keydown", (e)=>
 // সাপোর্ট না থাকলে লিংক ক্লিপবোর্ডে কপি করে দেয়
 window.hbShareShop = function(ev, shopId){
   ev.stopPropagation();
-  const shop = allShops.find(s=> s.id === shopId);
+  const shop = hbAllShopsFind(s=> s.id === shopId);
   const shopName = (shop && (shop.name || shop.shopName)) || "দোকান";
   const shareUrl = `${location.origin}${location.pathname}?shop=${shopId}`;
   const shareText = `🐝 ${shopName} — Honey Bee Bazar-এ দেখুন: ${shareUrl}`;
@@ -14150,7 +14154,7 @@ window.selectShop = function(shopId){
   currentShopId = shopId;
   if(typeof hbLogShopVisit === 'function') hbLogShopVisit(shopId);
   // HB-AREA-V2c: অন্য বাজার/জেলার দোকানও এখন ফিডে আসে — allShops-এ না পেলে সব-এলাকার তালিকা থেকে খোঁজা (নাহলে নামের জায়গায় আইডি আর খালি কার্ড দেখাত)
-  const shop = allShops.find(s=> s.id === shopId) || ((typeof __mfBdShops !== "undefined" && __mfBdShops) ? __mfBdShops.find(s=> s.id === shopId) : null);
+  const shop = hbAllShopsFind(s=> s.id === shopId) || ((typeof __mfBdShops !== "undefined" && __mfBdShops) ? __mfBdShops.find(s=> s.id === shopId) : null);
   const shopName = shop ? (shop.name || shop.shopName || shopId) : shopId;
   currentShopIsOpen = shop ? shop.isShopOpen !== false : true;
   $("currentShopNameCat").textContent = currentShopIsOpen ? shopName : (shopName + " 🔴 (বন্ধ)");
@@ -14971,12 +14975,12 @@ $("hbCartCheckoutBtn").addEventListener("click", async ()=>{
   // 🔴 কার্টে একাধিক দোকানের প্রোডাক্ট থাকতে পারে — যেই দোকান(গুলো) এখন বন্ধ
   // (শপকিপারের হেডার সুইচ), সেগুলোর প্রোডাক্ট অর্ডার হতে দেওয়া হবে না
   const closedShopIds = new Set(items.map(it=> it.shopId).filter(sid=>{
-    const s = allShops.find(x=> x.id === sid);
+    const s = hbAllShopsFind(x=> x.id === sid);
     return s && (s.isShopOpen === false || s.onlineOrdersOff === true); // 🔌 সুপার এডমিন অনলাইন অর্ডার বন্ধ রাখলেও
   }));
   if(closedShopIds.size > 0){
     const closedNames = [...closedShopIds].map(sid=>{
-      const s = allShops.find(x=> x.id === sid);
+      const s = hbAllShopsFind(x=> x.id === sid);
       return s ? (s.name || s.shopName || "দোকান") : "দোকান";
     }).join(", ");
     alert(`⚠️ ${closedNames} — এই দোকান(গুলো) এখন বন্ধ আছে, তাই এর প্রোডাক্ট অর্ডার করা যাচ্ছে না। কার্ট থেকে সেই প্রোডাক্ট(গুলো) সরিয়ে বাকিগুলো অর্ডার করুন।`);
@@ -18554,7 +18558,7 @@ async function sendAnalyticsHeartbeat(){
   if(document.visibilityState !== "visible") return;
   try{
     const totalDurationSec = Math.floor((Date.now() - __sessionStartedAt) / 1000);
-    const currentShop = currentShopId ? allShops.find(s=> s.id === currentShopId) : null;
+    const currentShop = currentShopId ? hbAllShopsFind(s=> s.id === currentShopId) : null;
     const data = {
       customerName: String((currentCustomer && currentCustomer.name) || "অতিথি").slice(0, 80),
       customerUid: currentCustomer ? currentCustomer.uid : null,
