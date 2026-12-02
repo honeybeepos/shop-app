@@ -30,9 +30,24 @@ const storage = (typeof firebase.storage === "function") ? firebase.storage() : 
    এটা চালু থাকলে Firestore ডেটা ও পেন্ডিং রাইট মোবাইলের IndexedDB-তে
    জমা থাকে, এবং ইন্টারনেট ফিরলে নিজে থেকেই সার্ভারের সাথে সিঙ্ক হয়ে যায় —
    কোনো ম্যানুয়াল কাজ লাগে না। */
-db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
-  console.warn("অফলাইন মোড চালু করা যায়নি:", err.code);
-});
+/* 📱 Android অ্যাপের (WebView) ফিক্স — ওয়েবে ঠিক চললেও অ্যাপে ট্রান্সপোর্টের পোস্ট/এলাকা চিরকাল "লোড হচ্ছে" থাকত।
+   ১) Bazar পাতা honey-bee-transport.html-কে iframe-এর ভিতরে খোলে; দুই পাতাই একই IndexedDB-তে
+      synchronizeTabs দিয়ে Firestore চালালে WebView-এ ভিতরের পাতার প্রশ্ন আটকে যেত। তাই iframe-এর ভিতরের
+      পাতায় অফলাইন-ক্যাশ বন্ধ (মেমরি-ক্যাশে চলে); বাইরের পাতা আর POS/ল্যাজার আগের মতোই অফলাইন-ক্যাশ পায়।
+   ২) Android WebView-এ সংযোগ আটকালে Firestore নিজে থেকে long-polling-এ নামবে। */
+try{
+  const __ua = navigator.userAgent || "";
+  if(/Android/.test(__ua) && (/; wv\)/.test(__ua) || window.Capacitor)){
+    db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+  }
+}catch(e){ console.warn("long-polling সেটিং:", e && e.message); }
+let __hbInFrame = false;
+try{ __hbInFrame = window.parent !== window; }catch(e){ __hbInFrame = true; }
+if(!__hbInFrame){
+  db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
+    console.warn("অফলাইন মোড চালু করা যায়নি:", err.code);
+  });
+}
 
 /* সাব-ইউজার তৈরি করার সময় বর্তমান লগইন সেশন যেন নষ্ট না হয়,
    সেজন্য একটা আলাদা (secondary) firebase app ব্যবহার করা হয় */

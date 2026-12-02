@@ -677,7 +677,15 @@ document.addEventListener('click',function(e){
 });
 async function hbAreaRender(){
   const E=hbEsc, dists=hbAreaDistricts(), ups=__hbArea.d?hbAreaUpazilas(__hbArea.d):[];
-  const mk=__hbArea.u?await hbAreaLoadMarkets():[];
+  /* বাজারের তালিকা সার্ভার থেকে আসতে দেরি হলে প্যানেল ফাঁকা থাকত — এখন আগে জেলা/থানা দেখায়,
+     বাজার ২.৫ সেকেন্ডে না এলে পরে এসে নিজে যোগ হয়ে যায় (একবার এনে মনে রাখা হয়, তাই লুপ হয় না) */
+  const __mkKey=__hbArea.d+'|'+__hbArea.u; window.__hbMkCache=window.__hbMkCache||{};
+  let mk=window.__hbMkCache[__mkKey]||[];
+  if(__hbArea.u && !window.__hbMkCache[__mkKey]){
+    const p=hbAreaLoadMarkets().then(m=>{ window.__hbMkCache[__mkKey]=m; return m; });
+    const r=await Promise.race([p,new Promise(res=>setTimeout(()=>res(null),2500))]);
+    if(r) mk=r; else p.then(()=>{ try{ hbAreaRender(); }catch(e){} });
+  }
   const opt=(v,l,sel)=>`<option value="${E(v)}"${sel?' selected':''}>${E(l)}</option>`;
   const where=[__hbArea.d,__hbArea.u,__hbArea.mName].filter(Boolean).join(' › ');
   const hdrTxt=document.getElementById('hbAreaHdrTxt'); if(hdrTxt) hdrTxt.textContent=where||'এলাকা দিয়ে খুঁজুন';
