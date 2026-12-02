@@ -7855,12 +7855,15 @@ function glListen(session){
   __ordUnsub = db.collection('groceryLists').where('shopId','==',session.shopId).onSnapshot((qs)=>{
     const rank = { new:0, quoted:1, rejected:2, accepted:3, cancelled:4 };
     const rows = qs.docs.map(d=> ({ id:d.id, ...d.data() }))
+      .filter(l=> l.hiddenForSeller !== true) // 🧹 দোকানদার যেগুলো সরিয়েছেন সেগুলো আর দেখানো হয় না (গ্রাহকের তালিকায় থাকে)
       .sort((a,b)=> (rank[a.status]-rank[b.status]) || ((b.createdAt?b.createdAt.toMillis():0) - (a.createdAt?a.createdAt.toMillis():0)))
       .slice(0, 60);
     if(el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // টাইপ করার সময় রিফ্রেশ নয়
     if(!rows.length){ el.innerHTML = '<div class="ordEmpty">কোনো লিস্ট আসেনি</div>'; return; }
     const stTxt = { new:'🟡 নতুন', quoted:'💰 দাম পাঠানো হয়েছে', rejected:'❌ ফিরিয়ে দিয়েছেন', accepted:'✅ গ্রাহক নিয়েছেন', cancelled:'🚫 গ্রাহক বাতিল করেছেন' };
-    el.innerHTML = rows.map(l=>{
+    const glDone = rows.filter(l=> ['rejected','accepted','cancelled'].includes(l.status));
+    const glBulk = glDone.length >= 2 ? `<button type="button" class="glHideAll" style="margin:0 0 10px; padding:8px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.25); background:transparent; color:#e8dcc0; font-family:inherit; font-size:12.5px; font-weight:700; cursor:pointer;">🧹 শেষ হওয়া ${glDone.length}টা সরান</button>` : '';
+    el.innerHTML = glBulk + rows.map(l=>{
       const head = `<div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;"><b>👤 ${escapeHtml(l.customerName||'গ্রাহক')}</b><span style="margin-left:auto; font-size:12px; color:#fbbf24;">${stTxt[l.status]||l.status}</span></div>`;
       if(l.status === 'new'){
         const lines = glParseLines(l.text);
@@ -7879,10 +7882,26 @@ function glListen(session){
           </div></div>`;
       }
       const items = Array.isArray(l.items) ? l.items : [];
-      return `<div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:12px; margin-bottom:10px;">${head}
+      return `<div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:14px; padding:12px; margin-bottom:10px; color:#fff8e8;">${head}
         ${items.length ? items.map(it=> `<div style="display:flex; font-size:13px; padding:3px 0;"><span style="flex:1;">${escapeHtml(it.name)}</span><b>${it.unavailable?'নেই':'৳'+Number(it.price||0)}</b></div>`).join('') + `<div style="display:flex; font-weight:800; margin-top:6px;"><span>মোট</span><span style="margin-left:auto;">৳${Number(l.total)||0}</span></div>` : `<div style="white-space:pre-wrap; font-size:13px; opacity:.8;">${escapeHtml(l.text||'')}</div>`}
+        ${['rejected','accepted','cancelled'].includes(l.status) ? `<button type="button" class="glHide" data-gl="${l.id}" style="margin-top:8px; padding:6px 12px; border-radius:9px; border:1px solid rgba(255,255,255,0.2); background:transparent; color:#c9bfa8; font-family:inherit; font-size:12px; cursor:pointer;">🧹 তালিকা থেকে সরান</button>` : ''}
       </div>`;
     }).join('');
+    /* 🧹 শেষ হওয়া লিস্ট সরানো — মোছে না, শুধু দোকানের তালিকায় লুকায় (গ্রাহকের দিকে কিছু বদলায় না) */
+    el.querySelectorAll('.glHide').forEach(b=> b.onclick = async ()=>{
+      b.disabled = true;
+      await db.collection('groceryLists').doc(b.dataset.gl).update({ hiddenForSeller: true, hiddenAt: firebase.firestore.FieldValue.serverTimestamp() })
+        .catch(e=>{ b.disabled = false; toast('সরানো যায়নি: ' + e.message); });
+    });
+    el.querySelectorAll('.glHideAll').forEach(b=> b.onclick = async ()=>{
+      if(!confirm(glDone.length + 'টা শেষ হওয়া লিস্ট তালিকা থেকে সরাবেন?\n\nচলতি লিস্ট ঠিকই থাকবে।')) return;
+      b.disabled = true;
+      try{
+        const batch = db.batch();
+        glDone.forEach(l=> batch.update(db.collection('groceryLists').doc(l.id), { hiddenForSeller: true, hiddenAt: firebase.firestore.FieldValue.serverTimestamp() }));
+        await batch.commit();
+      }catch(e){ b.disabled = false; toast('সরানো যায়নি: ' + e.message); }
+    });
     el.querySelectorAll('.glCard').forEach(card=>{
       const id = card.dataset.gl;
       const calc = ()=>{
