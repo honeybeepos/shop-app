@@ -3858,6 +3858,10 @@ function renderAuthArea(){
       const el = document.getElementById("walletBalanceTxt");
       if(el) el.textContent = "৳ " + (doc.exists ? (doc.data().balance || 0) : 0);
     });
+  }else if(!window.__hbAuthReady){
+    // ⏳ অ্যাপ নতুন করে খুললে আগের লগইন ফিরে আসতে একটু সময় লাগে — তার আগে "Google লগইন" দেখালে
+    // চাপ পড়ে আবার লগইন করানো হতো। যাচাই শেষ না হওয়া পর্যন্ত শুধু অপেক্ষার লেখা
+    area.innerHTML = `<div class="googleLoginBtn" style="opacity:.65; pointer-events:none;">⏳ লগইন দেখা হচ্ছে…</div>`;
   }else{
     area.innerHTML = `<div class="googleLoginBtn" id="googleLoginBtn">🔵 Google দিয়ে লগইন</div>`;
     document.getElementById("googleLoginBtn").addEventListener("click", async ()=>{
@@ -3874,13 +3878,14 @@ function renderAuthArea(){
   }
 }
 
+setTimeout(()=>{ if(!window.__hbAuthReady){ window.__hbAuthReady = true; try{ renderAuthArea(); }catch(e){} } }, 6000); // নিরাপত্তা: ৬ সেকেন্ডেও সাড়া না এলে লগইন বোতাম দেখানো হবে
 auth.onAuthStateChanged(async (user)=>{
-  if(!user){ currentCustomer = null; renderAuthArea(); return; }
+  if(!user){ window.__hbAuthReady = true; currentCustomer = null; renderAuthArea(); return; }
   // 🔗 পাবলিক প্রোডাক্ট লিংক থেকে গেস্ট অর্ডার করার সময় ব্যাকগ্রাউন্ডে Anonymous
   // Auth ব্যবহার হয় (শুধু Firestore-এর isSignedIn() rule পাস করানোর জন্য) —
   // এটাকে সত্যিকারের কাস্টমার লগইন হিসেবে ধরা হবে না (প্রোফাইল তৈরি/UI লগইন-স্টেট
   // কোনোটাই বদলাবে না), তাই এখানেই থামিয়ে দেওয়া হচ্ছে
-  if(user.isAnonymous){ if(currentCustomer && currentCustomer.uid !== user.uid){ currentCustomer = null; renderAuthArea(); } return; } // অন্য অ্যাপে লগআউট হলে পুরনো লগইনের তথ্য মুছে ফেলা
+  if(user.isAnonymous){ window.__hbAuthReady = true; if(currentCustomer && currentCustomer.uid !== user.uid){ currentCustomer = null; } renderAuthArea(); return; } // অন্য অ্যাপে লগআউট হলে পুরনো লগইনের তথ্য মুছে ফেলা
   try{
     const ref = db.collection("customers").doc(user.uid);
     const doc = await ref.get();
@@ -3899,6 +3904,7 @@ auth.onAuthStateChanged(async (user)=>{
     console.error("customer profile sync failed:", e);
     currentCustomer = { uid: user.uid, name: user.displayName, favoriteShops: [] };
   }
+  window.__hbAuthReady = true;
   renderAuthArea();
   // 🔔 অ্যাপ আবার খুললে লগইন ফিরে আসতে একটু সময় লাগে; নামাজ/আবহাওয়ার নোটিফিকেশনের অবস্থা
   // তখন আগেই পড়া হয়ে গেলে "চালু করুন" দেখাত (আসলে সার্ভারে চালুই থাকে)। লগইন ঠিক হওয়ার পর আবার পড়া হয়
