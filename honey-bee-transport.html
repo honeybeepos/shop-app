@@ -523,8 +523,8 @@ function hbPostToRide(id,d){
 }
 try{
   db.collection('transportMediaPosts').where('status','==','active').orderBy('createdAt','desc').limit(30)
-    .onSnapshot(qs=>{__rTrip=qs.docs.map(x=>hbPostToRide(x.id,x.data())).filter(hbNotExpired);hbSetRides();},
-      err=>{console.warn('posts',err);window.__ridesLoaded=true;render();toast('পোস্ট আনা যায়নি — ইন্টারনেট দেখুন');});
+    .onSnapshot(qs=>{try{__rTrip=qs.docs.map(x=>hbPostToRide(x.id,x.data())).filter(hbNotExpired);hbSetRides();}catch(e){console.warn('posts-render',e);hbPostsFail('render: '+(e&&e.message||e));}},
+      err=>{console.warn('posts',err);window.__ridesLoaded=true;render();toast('পোস্ট আনা যায়নি — ইন্টারনেট দেখুন');hbPostsFail(err&&err.code||'error');});
 }catch(e){console.warn(e)}
 /* 📌 স্থায়ী পোস্ট — যে ড্রাইভারের গাড়ির তথ্য দেওয়া আছে, তার একটা পোস্ট সব সময় থাকে (ড্রাইভার অ্যাপ নিজে বানায়)।
    নতুন পোস্টের ভিড়ে ৩০টার সীমায় হারিয়ে না যায়, তাই আলাদা প্রশ্ন। অফলাইন হলে কার্ডের মাথায় "অফ ডিউটি" লেখা আসে আর তালিকায় নিচে নামে। */
@@ -538,6 +538,25 @@ try{
     .onSnapshot(qs=>{__rStand=qs.docs.map(x=>hbPostToRide(x.id,x.data()));hbSetRides();},err=>console.warn('standing',err));
 }catch(e){console.warn(e)}
 
+
+/* ⏱️ ওয়াচডগ — আগে সার্ভার সাড়া না দিলে (বা কোডে ভুল হলে) "⏳ পোস্ট আনা হচ্ছে..." চিরকাল আটকে থাকত,
+   কারণও দেখা যেত না। এখন ৮ সেকেন্ডে সাড়া না এলে সরাসরি সার্ভার থেকে একবার আনার চেষ্টা হয়;
+   ব্যর্থ হলে কারণের কোডসহ "আবার চেষ্টা" বাটন দেখায়। */
+function hbPostsFail(code){
+  window.__ridesLoaded=true;
+  if(rides && rides.length) return; // কিছু পোস্ট ইতিমধ্যে আছে — তালিকা নষ্ট করব না
+  const box='<div class="empty">⚠️ পোস্ট আনা যায়নি'+(code?(' <small style=\"opacity:.7\">('+hbEsc(String(code).slice(0,60))+')</small>'):'')+'<br><button class="primary" style="margin-top:10px" onclick="hbRetryPosts()">🔄 আবার চেষ্টা করুন</button></div>';
+  ['homeRides','searchRides','postsRides'].forEach(id=>{ const el=document.getElementById(id); if(el) el.innerHTML=box; });
+}
+async function hbRetryPosts(){
+  ['homeRides','searchRides','postsRides'].forEach(id=>{ const el=document.getElementById(id); if(el) el.innerHTML='<div class="empty">⏳ পোস্ট আনা হচ্ছে...</div>'; });
+  try{
+    const qs=await db.collection('transportMediaPosts').where('status','==','active').orderBy('createdAt','desc').limit(30).get({source:'server'});
+    __rTrip=qs.docs.map(x=>hbPostToRide(x.id,x.data())).filter(hbNotExpired);
+    hbSetRides();
+  }catch(e){ console.warn('retry',e); hbPostsFail(e&&e.code||e&&e.message||'error'); }
+}
+setTimeout(function(){ if(!window.__ridesLoaded) hbRetryPosts(); }, 8000);
 
 /* 🗓️ পুরনো পোস্ট লুকানো: যাত্রার তারিখ পেরিয়ে গেলে (গতকাল বা আগে), আর তারিখ ছাড়া পোস্ট ৭ দিন পরে */
 function hbToday(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }

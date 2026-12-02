@@ -18973,6 +18973,7 @@ if(document.visibilityState === "visible") __startHeartbeat();
   function close(){
     if(unsub){ unsub(); unsub=null; }
     cur = null;
+    try{ var mm=document.getElementById('ocMic'); if(mm && mm.textContent.indexOf('⏹')===0) mm.click(); }catch(e){}
     var m = document.getElementById('ocModal'); if(m) m.remove();
   }
   async function open(shopId, cu, name){
@@ -18991,6 +18992,7 @@ if(document.visibilityState === "visible") __startHeartbeat();
       +   '<button id="ocClose" style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;">✕</button></div>'
       + '<div id="ocMsgs" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px;"></div>'
       + '<div style="display:flex;gap:8px;padding:10px;border-top:1px solid rgba(255,209,102,0.25);">'
+      +   '<button id="ocMic" title="ভয়েস রেকর্ড" style="width:46px;border:none;border-radius:12px;background:rgba(255,255,255,0.1);color:#fff8e8;font-size:20px;cursor:pointer;">🎤</button>'
       +   '<input id="ocInp" placeholder="মেসেজ লিখুন..." style="flex:1;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,209,102,0.3);background:rgba(255,255,255,0.06);color:#fff8e8;font-size:14px;font-family:inherit;">'
       +   '<button id="ocSend" style="padding:0 16px;border:none;border-radius:12px;background:linear-gradient(135deg,#ffd166,#f59e0b);color:#1a1206;font-weight:800;cursor:pointer;">পাঠান</button></div></div>';
     document.body.appendChild(m);
@@ -19003,7 +19005,8 @@ if(document.visibilityState === "visible") __startHeartbeat();
       box.innerHTML = qs.docs.map(function(d){
         var x = d.data(), mine = x.from === role();
         return '<div style="align-self:'+(mine?'flex-end':'flex-start')+';max-width:80%;padding:8px 12px;border-radius:14px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;'
-          + (mine ? 'background:#f59e0b;color:#1a1206;' : 'background:rgba(255,255,255,0.1);') + '">' + esc(x.text) + '</div>';
+          + (mine ? 'background:#f59e0b;color:#1a1206;' : 'background:rgba(255,255,255,0.1);') + '">'
+          + (x.audio ? '<audio controls preload="none" src="'+esc(x.audio)+'" style="height:36px;max-width:100%;"></audio><div style="font-size:10px;opacity:.65;">🎤 ভয়েস · '+(x.dur||0)+' সেকেন্ড</div>' : esc(x.text)) + '</div>';
       }).join('');
       box.scrollTop = box.scrollHeight;
     }, function(err){ box.innerHTML = '<div style="margin:auto;text-align:center;opacity:.6;font-size:12.5px;">চ্যাট খোলা যায়নি'+(err&&err.code==='permission-denied'?' — নতুন নিয়ম publish করতে হবে।':'।')+'</div>'; });
@@ -19018,6 +19021,39 @@ if(document.visibilityState === "visible") __startHeartbeat();
     }
     document.getElementById('ocSend').onclick = send;
     inp.addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); send(); } });
+    /* 🎤 ভয়েস মেসেজ — ঘুরে ৬০ সেকেন্ডের বেশি নয়, কম-বিটরেটে রেকর্ড (প্রায় ১২০ KB), মেসেজের ভেতরেই থাকে */
+    var mic = document.getElementById('ocMic'), rec = null, chunks = [], t0 = 0, tick = null;
+    function pickType(){ var c=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus']; for(var i=0;i<c.length;i++){ if(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c[i])) return c[i]; } return ''; }
+    function stopRec(){ if(rec && rec.state!=='inactive') rec.stop(); }
+    async function sendVoice(blob, dur){
+      if(blob.size > 280000){ alert('ভয়েসটা বেশি বড় হয়ে গেছে — ছোট করে আবার রেকর্ড করুন।'); return; }
+      var dataUrl = await new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(){res(r.result);}; r.onerror=rej; r.readAsDataURL(blob); });
+      try{
+        var chatRef = db.collection('orderChats').doc(cur.id);
+        await chatRef.set({ shopId: cur.shopId, customerUid: cur.cu, lastAt: firebase.firestore.FieldValue.serverTimestamp(), lastFrom: role() }, { merge:true });
+        await chatRef.collection('messages').add({ text:'', audio: dataUrl, dur: dur, from: role(), senderUid: uid, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+      }catch(e){ alert('ভয়েস পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।'); }
+    }
+    mic.onclick = async function(){
+      if(rec && rec.state==='recording'){ stopRec(); return; }
+      if(!navigator.mediaDevices || !window.MediaRecorder){ alert('এই ফোনে ভয়েস রেকর্ড চলছে না।'); return; }
+      try{
+        var stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+        var type = pickType(); chunks = [];
+        rec = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond:16000 }, type ? { mimeType:type } : {}));
+        rec.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
+        rec.onstop = function(){
+          clearInterval(tick); stream.getTracks().forEach(function(t){ t.stop(); });
+          var dur = Math.round((Date.now()-t0)/1000);
+          mic.textContent = '🎤'; mic.style.background = 'rgba(255,255,255,0.1)'; inp.disabled = false;
+          if(!document.getElementById('ocMic') || dur < 1) return;
+          sendVoice(new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' }), dur);
+        };
+        rec.start(); t0 = Date.now(); inp.disabled = true;
+        mic.style.background = '#dc2626'; mic.textContent = '⏹ 0';
+        tick = setInterval(function(){ var s=Math.round((Date.now()-t0)/1000); mic.textContent = '⏹ ' + s; if(s >= 60) stopRec(); }, 500);
+      }catch(e){ alert('মাইক্রোফোনের অনুমতি দিন — তারপর আবার চাপুন।'); }
+    };
     var del = document.getElementById('ocDel');
     if(del) del.onclick = async function(){
       if(!confirm('এই চ্যাটের সব মেসেজ দুই পক্ষের জন্যই চিরতরে মুছে যাবে। নিশ্চিত?')) return;

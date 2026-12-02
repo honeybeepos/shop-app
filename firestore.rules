@@ -1503,5 +1503,32 @@ service cloud.firestore {
       allow read: if isSignedIn() && request.auth.uid == uid;
       allow write: if false;
     }
+
+    // 💬 অর্ডার-চ্যাট — দোকান অর্ডার গ্রহণ করলে কাস্টমার ↔ দোকানের মাঝে।
+    // chatId = {shopId}_{customerUid} (দুটোই Firebase uid, তাই '_' থাকে না) — তাই পক্ষ দুটো
+    // সরাসরি chatId থেকেই চেনা যায়; চ্যাট ডক তৈরির আগেও নিয়ম কাজ করে।
+    // কাস্টমার নিজে, অথবা সেই দোকানের মালিক/স্টাফ (ব্লক হলে myShopId() null) — আর কেউ না।
+    // ডেলিভারির ৭ দিন পর অ্যাপ/Cloud Function মুছে দেয়; কাস্টমার নিজেও মুছতে পারেন।
+    match /orderChats/{chatId} {
+      function ocOk() {
+        return isSignedIn() && chatId.split('_').size() == 2 &&
+          (request.auth.uid == chatId.split('_')[1] ||
+           (myShopId() != null && myShopId() == chatId.split('_')[0]));
+      }
+      allow read, delete: if ocOk();
+      allow create, update: if ocOk() &&
+        request.resource.data.get('shopId', null) == chatId.split('_')[0] &&
+        request.resource.data.get('customerUid', null) == chatId.split('_')[1];
+
+      match /messages/{messageId} {
+        allow read, delete: if ocOk();
+        allow create: if ocOk() &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.text is string && request.resource.data.text.size() <= 1000 &&
+          request.resource.data.get('audio', '') is string &&
+          request.resource.data.get('audio', '').size() <= 400000;
+        allow update: if false;
+      }
+    }
   }
 }
