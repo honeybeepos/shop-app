@@ -4998,7 +4998,7 @@ function tlrMyOrdersStart(){
     const ms = (x)=> (x && x.toMillis ? x.toMillis() : Date.now());
     const all = qs.docs.map(x=> ({ id:x.id, ...x.data() })).sort((a,b)=> ms(b.createdAt) - ms(a.createdAt));
     const weekAgo = Date.now() - 7*24*3600*1000;
-    const list = all.filter(o=> !["delivered","declined","cancelled"].includes(o.status) || ms(o.createdAt) > weekAgo).slice(0, 10);
+    const list = all.filter(o=> o.hiddenForCustomer !== true).filter(o=> !["delivered","declined","cancelled"].includes(o.status) || ms(o.createdAt) > weekAgo).slice(0, 10);
     tlrMyOrdersRender(list);
   }, ()=>{ box.innerHTML = ""; });
 }
@@ -5007,8 +5007,10 @@ function tlrMyOrdersRender(list){
   // দোকানের অর্ডারের তালিকাও একবার মিলিয়ে নেওয়া ("কোনো অর্ডার নেই" লেখা ঠিক রাখতে)
   setTimeout(()=>{ try{ if(__hbOrdersUnsub) hbOrdersRender(); }catch(e){} }, 0);
   if(!list.length){ box.innerHTML = ""; return; }
+  const __tlrDone = list.filter(o=> ["delivered","declined","cancelled"].includes(o.status));
   box.innerHTML = `<div class="card" style="padding:12px; border:1px solid rgba(244,114,182,0.4);">
     <div style="font-weight:800; font-size:14px; margin-bottom:4px;">🧵 আমার সেলাই অর্ডার</div>
+    ${__tlrDone.length >= 2 ? `<button type="button" data-tlr-hideall="1" style="margin:2px 0 6px; padding:6px 12px; border-radius:9px; border:1px solid var(--border); background:transparent; color:var(--muted); font-family:inherit; font-size:12px; font-weight:700; cursor:pointer;">🧹 শেষ হওয়া ${__tlrDone.length}টা সরান</button>` : ""}
     ${list.map(o=>{
       const bringM = o.deliveryMode === "self" || o.deliveryMode === "drop"; // নিজে কাপড় দিয়ে এসেছেন/আসবেন
       const takeM = o.deliveryMode === "self" || o.deliveryMode === "pick";  // নিজে পোশাক নিয়ে আসবেন
@@ -5040,9 +5042,26 @@ function tlrMyOrdersRender(list){
           ? `<button type="button" data-tlr-ret="rider:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #38bdf8; background:rgba(56,189,248,0.1); color:#7dd3fc; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🛵 আমি ব্যস্ত — রাইডার দিয়ে পাঠিয়ে দিন</button>`
           : `<button type="button" data-tlr-ret="self:${escapeHtml(o.id)}" style="margin-top:8px; width:100%; border:1.5px solid #4ade80; background:rgba(74,222,128,0.1); color:#86efac; border-radius:10px; padding:9px 12px; font-family:inherit; font-size:12.5px; font-weight:800; cursor:pointer;">🚶 রাইডার লাগবে না — আমি নিজে নিয়ে আসব</button>`) : ""}
         ${o.status === "placed" ? `<button type="button" data-tlr-cancel="${escapeHtml(o.id)}" style="margin-top:7px; border:1px solid rgba(248,113,113,0.5); background:transparent; color:#fca5a5; border-radius:9px; padding:6px 12px; font-family:inherit; font-size:12px; font-weight:800; cursor:pointer;">✕ বাতিল করুন</button>` : ""}
+        ${["delivered","declined","cancelled"].includes(o.status) ? `<button type="button" data-tlr-hide="${escapeHtml(o.id)}" style="margin-top:7px; border:1px solid var(--border); background:transparent; color:var(--muted); border-radius:9px; padding:5px 11px; font-family:inherit; font-size:11.5px; cursor:pointer;">🧹 তালিকা থেকে সরান</button>` : ""}
       </div>`;
     }).join("")}
   </div>`;
+  /* 🧹 শেষ হওয়া সেলাই অর্ডার তালিকা থেকে সরানো — আসলে মোছে না, শুধু গ্রাহকের তালিকায় লুকায়
+     (দর্জির হিসাব ঠিক থাকে) — বাজারের সাধারণ অর্ডারের hiddenForCustomer-এর মতোই। */
+  box.querySelectorAll("[data-tlr-hide]").forEach(b=> b.onclick = async ()=>{
+    b.disabled = true;
+    try{ await db.collection("tailorOrders").doc(b.dataset.tlrHide).update({ hiddenForCustomer: true, hiddenAt: firebase.firestore.FieldValue.serverTimestamp() }); }
+    catch(e){ b.disabled = false; alert("সরানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।"); }
+  });
+  box.querySelectorAll("[data-tlr-hideall]").forEach(b=> b.onclick = async ()=>{
+    if(!confirm(__tlrDone.length + "টা শেষ হওয়া সেলাই অর্ডার তালিকা থেকে সরাবেন?\n\nচলতি অর্ডার ঠিকই থাকবে।")) return;
+    b.disabled = true;
+    try{
+      const batch = db.batch();
+      __tlrDone.forEach(o=> batch.update(db.collection("tailorOrders").doc(o.id), { hiddenForCustomer: true, hiddenAt: firebase.firestore.FieldValue.serverTimestamp() }));
+      await batch.commit();
+    }catch(e){ b.disabled = false; alert("সরানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।"); }
+  });
   box.querySelectorAll("[data-tlr-come]").forEach(b=> b.onclick = async ()=>{
     const oid = b.dataset.tlrCome;
     const ov = document.createElement("div");

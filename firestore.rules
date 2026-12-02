@@ -331,6 +331,10 @@ service cloud.firestore {
           && request.resource.data.status == 'ready'
           && request.resource.data.returnChange.to in ['rider', 'self']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['returnChange'])) ||
+        // 🧹 গ্রাহক — শেষ হওয়া (পৌঁছেছে/বাতিল/প্রত্যাখ্যাত) অর্ডার নিজের তালিকা থেকে সরানো (শুধু লুকায়, মোছে না)
+        (resource.data.customerUid == request.auth.uid
+          && resource.data.status in ['delivered', 'declined', 'cancelled']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hiddenForCustomer', 'hiddenAt'])) ||
         // 🧵 দর্জি
         (resource.data.tailorId == request.auth.uid && (
           (resource.data.status == 'placed'
