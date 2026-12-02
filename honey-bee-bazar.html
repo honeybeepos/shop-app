@@ -9968,13 +9968,45 @@ async function hmInitMessengerTab(){
       hmListenFriendsList();
       hmStartPresenceHeartbeat();
     }else{
-      $("hmProfileReady").style.display = "none";
-      $("hmProfileSetup").style.display = "block";
+      // 🪄 প্রোফাইল-ফর্ম আর দেখানো হয় না — Google-এর নাম থেকে নিজে থেকেই প্রোফাইল ও ইউজারনেম বানানো হয়
+      $("hmProfileSetup").style.display = "none";
+      if(window.__hmAutoCreating) return;
+      window.__hmAutoCreating = true;
+      try{ await hmAutoCreateProfile(doc.exists ? doc.data() : {}); }
+      finally{ window.__hmAutoCreating = false; }
+      const d2 = await db.collection("messengerUsers").doc(currentCustomer.uid).get();
+      if(d2.exists && d2.data().profileCompleted){ return hmInitMessengerTab(); }
+      throw new Error("auto profile not saved");
     }
   }catch(e){
     console.warn("messenger profile load failed:", e);
+    $("hmProfileSetup").style.display = "none";
     $("hmProfileReady").style.display = "none";
-    $("hmProfileSetup").style.display = "block"; // এরর হলেও ফর্মটাই দেখানো থাকবে, খালি না থেকে
+    try{ hbToastLite("প্রোফাইল তৈরি করা যায়নি — নেট দেখে আবার চেষ্টা করুন।"); }catch(_){}
+  }
+}
+// 🪄 ইউজারনেম = ইমেইল/নামের ইংরেজি অংশ + দরকার হলে সংখ্যা (ইউনিক হওয়া পর্যন্ত চেষ্টা)
+async function hmAutoCreateProfile(old){
+  const u = currentCustomer;
+  const base0 = hmCleanUsername(old.username || String(u.email || "").split("@")[0] || "") || "user";
+  const base = (base0.length >= 3 ? base0 : base0 + "user").slice(0, 20);
+  for(let i = 0; i < 8; i++){
+    const username = i === 0 ? base : base + String(Math.floor(100 + Math.random()*9000));
+    try{
+      await db.runTransaction(async (t)=>{
+        const nref = db.collection("messengerUsernames").doc(username);
+        const nd = await t.get(nref);
+        if(nd.exists && nd.data().uid !== u.uid) throw new Error("taken");
+        t.set(nref, { uid: u.uid });
+        t.set(db.collection("messengerUsers").doc(u.uid), {
+          uid: u.uid, email: u.email || null, username,
+          fullName: old.fullName || u.name || username,
+          profileCompleted: true,
+          createdAt: old.createdAt || firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+      });
+      return;
+    }catch(e){ if(!(e && e.message === "taken")) throw e; }
   }
 }
 
