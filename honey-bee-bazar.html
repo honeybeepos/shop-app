@@ -15780,6 +15780,7 @@ function hbShopContactInner(shopId, order){
       ${i.phone ? `<a href="tel:${escapeHtml(i.phone)}" onclick="event.stopPropagation();" style="${btn} border-color:#4ade80; color:#4ade80;">📞 ${escapeHtml(i.phone)}</a>` : '<span style="font-size:11px; color:var(--muted);">📞 দোকান এখনো ফোন নম্বর দেয়নি</span>'}
       ${i.loc ? `<a href="https://www.google.com/maps/search/?api=1&query=${i.loc.lat},${i.loc.lng}" target="_blank" rel="noopener" onclick="event.stopPropagation();" style="${btn}">🗺️ ম্যাপে দোকান</a>` : ''}
       ${i.phone ? `<a href="${hbPhoneToWaLink(String(i.phone).replace(/\D/g, "").replace(/^880/, "0"), hbOrderWaText(order))}" target="_blank" rel="noopener" onclick="event.stopPropagation();" style="${btn} border-color:#25D366; color:#25D366;" title="WhatsApp-এ রসিদ পাঠান"><svg width="15" height="15" viewBox="0 0 24 24" fill="#25D366" aria-hidden="true"><path d="M17.5 14.4c-.3-.1-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.1-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.1.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.1-.3-.2-.6-.3zM12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2z"/></svg> WhatsApp</a>` : ''}
+    ${(typeof ocBtn==='function') ? ocBtn(order, i.name) : ''}
     </div>${waitHtml}`;
 }
 function hbShopContactHtml(shopId, order){
@@ -15823,6 +15824,7 @@ function hbOrderWaText(order){
 
 function hbOrdersRender(){
   const listEl = $("hbCartOrdersList");
+  try{ if(typeof ocPurge==='function') ocPurge(__hbOrdersData); }catch(e){} // 💬 শেষ হওয়া অর্ডার-চ্যাট পরিষ্কার
   // 🧹 গ্রাহক যেগুলো নিজের তালিকা থেকে সরিয়েছেন সেগুলো আর দেখানো হয় না
   //    (দোকান/রেস্টুরেন্টের হিসাবে ঠিকই থেকে যায়)
   let orders = __hbOrdersData.filter(function(o){ return o.hiddenForCustomer !== true; });
@@ -18904,5 +18906,132 @@ if(document.visibilityState === "visible") __startHeartbeat();
   (mq.addEventListener ? mq.addEventListener("change", build) : mq.addListener(build));
 })();
 </script>
+<script>window.OC_ROLE='customer';</script>
+<script>
+/* 💬 অর্ডার-চ্যাট (Order Chat) ==================================================
+   দোকান অর্ডার গ্রহণ করলে (preparing/shipped) ওই কাস্টমার ↔ দোকানের মাঝে একটা চ্যাট খোলে।
+   • কোনো ইউজারনেম/ফ্রেন্ড-রিকোয়েস্ট লাগে না, কাস্টমারের কোনো স্থায়ী যোগাযোগও দোকানের কাছে থাকে না।
+   • Delivered হওয়ার ৭ দিন পর চ্যাট মুছে যায়; কাস্টমার চাইলে যেকোনো সময় নিজে মুছতে পারে।
+   • আবার অর্ডার করলে (preparing হলে) চ্যাট আবার খোলে। 🔒 গোপনীয় অর্ডারে চ্যাট নেই।
+   • orderChats/{shopId}_{customerUid} (+ /messages সাবকালেকশন) */
+(function(){
+  var DAY7 = 7*24*3600*1000;
+  var unsub = null, cur = null, purged = {};
+  function esc(s){ var d=document.createElement('div'); d.textContent = (s==null?'':String(s)); return d.innerHTML; }
+  function role(){ return window.OC_ROLE || 'customer'; }
+  function myUid(){
+    if(role()==='shop'){ var s=(typeof getSession==='function')?getSession():null; return (s&&s.uid)||(auth.currentUser&&auth.currentUser.uid)||null; }
+    return (typeof currentCustomer!=='undefined' && currentCustomer && currentCustomer.uid) || null;
+  }
+  function ms(t){ return t && t.toMillis ? t.toMillis() : (t && t.toDate ? t.toDate().getTime() : 0); }
+  function allowed(o){
+    if(!o || o.isPrivate) return false;
+    var st = o.status || 'pending';
+    if(st==='preparing' || st==='shipped') return true;
+    if(st==='delivered'){ var d = ms(o.deliveredAt); return d ? (Date.now() < d + DAY7) : true; }
+    return false;
+  }
+  function chatId(shopId, cu){ return shopId + '_' + cu; }
+
+  // বাটন HTML — অর্ডার কার্ডে বসানোর জন্য
+  window.ocBtn = function(o, nameOverride){
+    try{
+      if(!allowed(o) || !o.shopId || !o.customerUid) return '';
+      var other = role()==='shop' ? (o.customerName||'কাস্টমার') : (nameOverride||'দোকান');
+      return '<button type="button" class="ocOpenBtn" data-shop="'+esc(o.shopId)+'" data-cu="'+esc(o.customerUid)+'" data-name="'+esc(other)+'" '
+        + 'style="display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:9px;border:1px solid #60a5fa;background:rgba(96,165,250,0.12);color:#93c5fd;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;margin-top:6px;">💬 চ্যাট</button>';
+    }catch(e){ return ''; }
+  };
+
+  // মেয়াদ-উত্তীর্ণ / শেষ হওয়া চ্যাট পুরো মুছে ফেলা
+  async function purge(id){
+    var ref = db.collection('orderChats').doc(id);
+    for(var i=0;i<20;i++){
+      var qs = await ref.collection('messages').limit(400).get();
+      if(qs.empty) break;
+      var b = db.batch(); qs.docs.forEach(function(d){ b.delete(d.ref); }); await b.commit();
+      if(qs.size < 400) break;
+    }
+    await ref.delete();
+  }
+  // কাস্টমারের অ্যাপ: কোনো দোকানের সব অর্ডার শেষ + ৭ দিন পার হলে সেই চ্যাট মুছে দেয়
+  window.ocPurge = function(orders){
+    try{
+      var uid = myUid(); if(!uid || role()!=='customer') return;
+      var byShop = {};
+      (orders||[]).forEach(function(o){ if(o.shopId){ (byShop[o.shopId] = byShop[o.shopId]||[]).push(o); } });
+      Object.keys(byShop).slice(0,15).forEach(function(shopId){
+        var live = byShop[shopId].some(allowed);
+        if(live) { delete purged[shopId]; return; }
+        if(purged[shopId]) return; purged[shopId] = 1;
+        var id = chatId(shopId, uid);
+        db.collection('orderChats').doc(id).get().then(function(d){ if(d.exists) return purge(id); }).catch(function(){});
+      });
+    }catch(e){}
+  };
+
+  function close(){
+    if(unsub){ unsub(); unsub=null; }
+    cur = null;
+    var m = document.getElementById('ocModal'); if(m) m.remove();
+  }
+  async function open(shopId, cu, name){
+    var uid = myUid(); if(!uid){ alert('চ্যাট করতে আগে লগইন করুন।'); return; }
+    close();
+    cur = { id: chatId(shopId, cu), shopId: shopId, cu: cu, name: name };
+    var isCus = role()==='customer';
+    var m = document.createElement('div'); m.id='ocModal';
+    m.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.6);display:flex;align-items:flex-end;justify-content:center;';
+    m.innerHTML =
+      '<div style="width:100%;max-width:520px;height:80vh;background:#1c1409;color:#fff8e8;border-radius:18px 18px 0 0;display:flex;flex-direction:column;font-family:inherit;">'
+      + '<div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid rgba(255,209,102,0.25);">'
+      +   '<div style="flex:1;min-width:0;"><div style="font-weight:800;font-size:14px;">💬 '+esc(name)+'</div>'
+      +   '<div style="font-size:10.5px;opacity:.6;">অর্ডার-চ্যাট · ডেলিভারির ৭ দিন পর নিজে থেকে মুছে যাবে</div></div>'
+      +   (isCus ? '<button id="ocDel" style="background:rgba(220,38,38,0.15);color:#f87171;border:none;border-radius:8px;padding:7px 10px;font-size:11.5px;font-weight:800;cursor:pointer;">🗑️ মুছুন</button>' : '')
+      +   '<button id="ocClose" style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;">✕</button></div>'
+      + '<div id="ocMsgs" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px;"></div>'
+      + '<div style="display:flex;gap:8px;padding:10px;border-top:1px solid rgba(255,209,102,0.25);">'
+      +   '<input id="ocInp" placeholder="মেসেজ লিখুন..." style="flex:1;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,209,102,0.3);background:rgba(255,255,255,0.06);color:#fff8e8;font-size:14px;font-family:inherit;">'
+      +   '<button id="ocSend" style="padding:0 16px;border:none;border-radius:12px;background:linear-gradient(135deg,#ffd166,#f59e0b);color:#1a1206;font-weight:800;cursor:pointer;">পাঠান</button></div></div>';
+    document.body.appendChild(m);
+    document.getElementById('ocClose').onclick = close;
+    m.addEventListener('click', function(e){ if(e.target===m) close(); });
+    var box = document.getElementById('ocMsgs'), inp = document.getElementById('ocInp');
+    unsub = db.collection('orderChats').doc(cur.id).collection('messages').orderBy('createdAt','asc').limit(300).onSnapshot(function(qs){
+      if(!document.getElementById('ocMsgs')) return;
+      if(qs.empty){ box.innerHTML = '<div style="margin:auto;text-align:center;opacity:.55;font-size:12.5px;">এখনো কোনো মেসেজ নেই — প্রথম মেসেজটা আপনি পাঠান।</div>'; return; }
+      box.innerHTML = qs.docs.map(function(d){
+        var x = d.data(), mine = x.from === role();
+        return '<div style="align-self:'+(mine?'flex-end':'flex-start')+';max-width:80%;padding:8px 12px;border-radius:14px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;'
+          + (mine ? 'background:#f59e0b;color:#1a1206;' : 'background:rgba(255,255,255,0.1);') + '">' + esc(x.text) + '</div>';
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }, function(err){ box.innerHTML = '<div style="margin:auto;text-align:center;opacity:.6;font-size:12.5px;">চ্যাট খোলা যায়নি'+(err&&err.code==='permission-denied'?' — নতুন নিয়ম publish করতে হবে।':'।')+'</div>'; });
+    async function send(){
+      var t = (inp.value||'').trim(); if(!t) return;
+      inp.value=''; inp.focus();
+      try{
+        var chatRef = db.collection('orderChats').doc(cur.id);
+        await chatRef.set({ shopId: cur.shopId, customerUid: cur.cu, lastAt: firebase.firestore.FieldValue.serverTimestamp(), lastFrom: role() }, { merge:true });
+        await chatRef.collection('messages').add({ text: t.slice(0,1000), from: role(), senderUid: uid, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+      }catch(e){ alert('পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।'); inp.value = t; }
+    }
+    document.getElementById('ocSend').onclick = send;
+    inp.addEventListener('keydown', function(e){ if(e.key==='Enter'){ e.preventDefault(); send(); } });
+    var del = document.getElementById('ocDel');
+    if(del) del.onclick = async function(){
+      if(!confirm('এই চ্যাটের সব মেসেজ দুই পক্ষের জন্যই চিরতরে মুছে যাবে। নিশ্চিত?')) return;
+      var id = cur.id; close();
+      try{ await purge(id); }catch(e){ alert('মোছা যায়নি — আবার চেষ্টা করুন।'); }
+    };
+  }
+  document.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('.ocOpenBtn'); if(!b) return;
+    e.stopPropagation(); e.preventDefault();
+    open(b.dataset.shop, b.dataset.cu, b.dataset.name);
+  }, true);
+})();
+</script>
+
 </body>
 </html>
