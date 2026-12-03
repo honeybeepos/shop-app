@@ -664,15 +664,16 @@
   .surHeart{ position:absolute; font-size:19px; animation:surBeat 1.6s ease-in-out infinite; filter:drop-shadow(0 0 6px rgba(255,255,255,0.7)); }
   @keyframes surBeat{ 0%,100%{ transform:scale(1); } 15%{ transform:scale(1.3); } 30%{ transform:scale(1); } 45%{ transform:scale(1.2); } }
 
-  /* 💫 হোমের সব কার্ডের চারপাশে "আমার সুরক্ষা"-র সবুজ-নীল আভা, পাক দিয়ে ঘোরে */
-  @property --hbSpin{ syntax:'<angle>'; inherits:false; initial-value:0deg; }
-  .homeSvcGrid > .serviceCard{ box-shadow:0 0 0 1px rgba(52,211,153,0.18), 0 0 18px rgba(16,185,129,0.28); }
-  .homeSvcGrid > .serviceCard::after{ content:''; position:absolute; inset:0; border-radius:15px; padding:3px; pointer-events:none;
-    background:conic-gradient(from var(--hbSpin), transparent 0deg 150deg, rgba(59,130,246,0.55) 220deg, #3b82f6 275deg, #6ee7b7 330deg, #eafff6 345deg, transparent 360deg);
-    -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor;
-            mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    animation:hbSpinRing 3.5s linear infinite; }
-  @keyframes hbSpinRing{ to{ --hbSpin:360deg; } }
+  /* 💫 "আমার সুরক্ষা" কার্ড থেকে আভা বেরিয়ে হোমের সব কার্ডকে পেঁচিয়ে ধরে */
+  .homeSvcGrid{ position:relative; }
+  .hbVine{ position:absolute; left:0; top:0; overflow:visible; pointer-events:none; z-index:4; }
+  .hbVine path{ fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .hbVine .glow{ stroke:#10b981; stroke-width:9; stroke-opacity:0.28; }
+  .hbVine .line{ stroke:#5eead4; stroke-width:2.5; }
+  .hbVine .glow, .hbVine .line{ stroke-dasharray:1000 1000; animation:hbVineGrow 7s linear infinite; }
+  .hbVine .head{ stroke:#eafff6; stroke-width:4.5; stroke-dasharray:18 2000; animation:hbVineHead 7s linear infinite; filter:drop-shadow(0 0 6px #3b82f6); }
+  @keyframes hbVineGrow{ 0%{ stroke-dashoffset:1000; opacity:1; } 65%{ stroke-dashoffset:0; opacity:1; } 90%{ stroke-dashoffset:0; opacity:1; } 99%,100%{ stroke-dashoffset:0; opacity:0; } }
+  @keyframes hbVineHead{ 0%{ stroke-dashoffset:18; opacity:1; } 65%{ stroke-dashoffset:-982; opacity:1; } 68%,100%{ stroke-dashoffset:-1000; opacity:0; } }
   .surokkhaHomeCard .lbl{ color:#a7f3d0; font-weight:800; font-size:15.5px; }
   .surSub{ font-size:10.5px; color:rgba(255,255,255,0.7); margin-top:3px; }
 
@@ -19697,5 +19698,50 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 })();
 </script>
 
+<script>
+/* 💫 আভার লতা — "আমার সুরক্ষা" থেকে শুরু, নিচ থেকে উপরের দিকে প্রতিটা কার্ড ঘিরে যায় */
+(function(){
+  var grid = document.querySelector(".homeSvcGrid"), start = document.getElementById("jibonToriCard");
+  if(!grid || !start) return;
+  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), last = "";
+  svg.setAttribute("class", "hbVine"); svg.setAttribute("aria-hidden", "true");
+  var paths = ["glow","line","head"].map(function(c){
+    var p = document.createElementNS(NS, "path"); p.setAttribute("class", c); p.setAttribute("pathLength", "1000"); svg.appendChild(p); return p;
+  });
+  grid.appendChild(svg);
+  function box(el){ return { x:el.offsetLeft+1.5, y:el.offsetTop+1.5, w:el.offsetWidth-3, h:el.offsetHeight-3 }; }
+  // কার্ডের নিচের মাঝখান থেকে পুরো এক পাক; up হলে আরও আধা পাক গিয়ে উপরের মাঝখানে শেষ
+  function wrap(b, up){
+    var r = 15, x = b.x, y = b.y, X = x+b.w, Y = y+b.h, m = x+b.w/2;
+    var left = " L"+(x+r)+" "+Y+" Q"+x+" "+Y+" "+x+" "+(Y-r)+" L"+x+" "+(y+r)+" Q"+x+" "+y+" "+(x+r)+" "+y+" L"+m+" "+y;
+    var right = " L"+(X-r)+" "+y+" Q"+X+" "+y+" "+X+" "+(y+r)+" L"+X+" "+(Y-r)+" Q"+X+" "+Y+" "+(X-r)+" "+Y+" L"+m+" "+Y;
+    return left + right + (up ? left : "");
+  }
+  function draw(){
+    if(!grid.offsetWidth) return;
+    var cards = Array.prototype.filter.call(grid.querySelectorAll(":scope > .serviceCard"), function(c){ return c !== start && c.offsetWidth; });
+    var rows = {};
+    cards.forEach(function(c){ (rows[c.offsetTop] = rows[c.offsetTop] || []).push(c); });
+    var order = [start];
+    Object.keys(rows).map(Number).sort(function(a,b){ return b-a; }).forEach(function(t, i){
+      order = order.concat(rows[t].sort(function(a,b){ return i % 2 ? a.offsetLeft-b.offsetLeft : b.offsetLeft-a.offsetLeft; }));
+    });
+    var d = "";
+    order.forEach(function(c, i){
+      var b = box(c), next = order[i+1], up = !!next && next.offsetTop < c.offsetTop;
+      d += (i ? " L" : "M") + (b.x+b.w/2) + " " + (b.y+b.h) + wrap(b, up);
+    });
+    if(d === last) return;
+    last = d;
+    svg.setAttribute("width", grid.offsetWidth); svg.setAttribute("height", grid.offsetHeight);
+    paths.forEach(function(p){ p.setAttribute("d", d); });
+  }
+  if(window.ResizeObserver){
+    var ro = new ResizeObserver(draw); ro.observe(grid);
+    grid.querySelectorAll(":scope > .serviceCard").forEach(function(c){ ro.observe(c); });
+  }
+  window.addEventListener("load", draw); window.addEventListener("resize", draw); draw();
+})();
+</script>
 </body>
 </html>
