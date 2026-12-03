@@ -10124,6 +10124,23 @@ document.addEventListener("click", async (ev)=>{
   }
 });
 
+// ❌ Unfriend — বন্ধুতালিকা থেকে সরানো (বাতিলের মতোই রেকর্ড মুছে/rejected করা হয়; তালিকা লাইভ, নিজে থেকেই আপডেট হয়)
+document.addEventListener("click", async (ev)=>{
+  const btn = ev.target.closest && ev.target.closest(".hmUnfriendBtn");
+  if(!btn || !currentCustomer) return;
+  ev.stopPropagation();
+  if(btn.dataset.busy === "1") return;
+  if(!confirm((btn.dataset.name || "এই বন্ধুকে") + " — Unfriend করবেন?")) return;
+  btn.dataset.busy = "1"; btn.style.opacity = "0.5";
+  try{
+    await hmCancelFriendRequest(btn.dataset.uid);
+  }catch(e){
+    console.error("unfriend failed:", e);
+    btn.dataset.busy = "0"; btn.style.opacity = "1";
+    alert("Unfriend করা যায়নি: " + e.message);
+  }
+});
+
 let hmRequestsUnsub = null;
 function hmListenFriendRequests(){
   if(hmRequestsUnsub) return;
@@ -10284,10 +10301,14 @@ async function hmRenderFriendsList(){
           <div style="font-weight:700; font-size:12.5px;">${escapeHtml(f.name||f.username)}</div>
           <div style="font-size:10.5px; color:var(--muted);">${hmIsOnline(p ? p.lastSeen : null, p ? p.appearOfflineTo : null) ? "🟢 অনলাইন" : "⚪ অফলাইন"}</div>
         </div>
+        <button class="hmUnfriendBtn" data-uid="${f.uid}" data-name="${escapeHtml(f.name||f.username||"")}" style="flex-shrink:0; padding:7px 11px; border:1px solid var(--border); border-radius:9px; background:transparent; color:var(--muted); font-weight:700; font-size:11px; cursor:pointer; font-family:inherit;">❌ Unfriend</button>
       </div>`;
   }).join("");
   listEl.querySelectorAll(".hmFriendItem").forEach(item=>{
-    item.addEventListener("click", ()=> hmOpenChat(item.dataset.uid, item.dataset.username, item.dataset.name));
+    item.addEventListener("click", (ev)=>{
+      if(ev.target.closest && ev.target.closest(".hmUnfriendBtn")) return; // Unfriend বাটনে চাপলে চ্যাট খুলবে না
+      hmOpenChat(item.dataset.uid, item.dataset.username, item.dataset.name);
+    });
   });
 }
 
