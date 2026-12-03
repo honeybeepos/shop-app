@@ -10829,7 +10829,7 @@ function hmShowReactionPicker(messageId, bubbleEl, isMine){
 
   const picker = document.createElement("div");
   picker.className = "hmReactionPicker";
-  picker.style.cssText = "position:absolute; top:-42px; left:50%; transform:translateX(-50%); background:#1a1206; border:1px solid var(--border); border-radius:20px; padding:6px 8px; display:flex; gap:6px; z-index:10; box-shadow:0 4px 14px rgba(0,0,0,0.4); white-space:nowrap;";
+  picker.style.cssText = "position:fixed; top:0; left:0; visibility:hidden; max-width:calc(100vw - 16px); box-sizing:border-box; background:#1a1206; border:1px solid var(--border); border-radius:20px; padding:6px 8px; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; z-index:9999; box-shadow:0 4px 14px rgba(0,0,0,0.4); white-space:nowrap;";
   let html = HM_REACTION_EMOJIS.map(e=> `<span class="hmReactionOpt" style="font-size:18px; cursor:pointer;">${e}</span>`).join("");
   if(isMine){
     html += `<span style="width:1px; background:var(--border); margin:0 2px;"></span>
@@ -10837,7 +10837,23 @@ function hmShowReactionPicker(messageId, bubbleEl, isMine){
       <span class="hmDeleteMsgOpt" style="font-size:16px; cursor:pointer;">🗑️</span>`;
   }
   picker.innerHTML = html;
-  bubbleEl.appendChild(picker);
+  // 📌 পিকার স্ক্রিনের বাইরে যেত (ডানদিকের মেসেজে কেটে যেত) — এখন বাবলের উপরে বসে, কিন্তু স্ক্রিনের ভেতরেই আটকে থাকে
+  document.body.appendChild(picker);
+  (function placePicker(){
+    const br = bubbleEl.getBoundingClientRect();
+    const pw = picker.offsetWidth, ph = picker.offsetHeight;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    let left = br.left + br.width/2 - pw/2;
+    left = Math.max(8, Math.min(left, vw - pw - 8));
+    let top = br.top - ph - 6;            // বাবলের উপরে
+    if(top < 8) top = br.bottom + 6;      // উপরে জায়গা না থাকলে নিচে
+    top = Math.max(8, Math.min(top, vh - ph - 8));
+    picker.style.left = left + "px";
+    picker.style.top = top + "px";
+    picker.style.visibility = "visible";
+  })();
+  // স্ক্রল করলে ভাসমান পিকার বন্ধ হয়ে যায় (বাবলের সাথে সরে না, তাই)
+  document.addEventListener("scroll", function closeOnScroll(){ picker.remove(); document.removeEventListener("scroll", closeOnScroll, true); }, true);
   if(navigator.vibrate) navigator.vibrate(25);
 
   picker.querySelectorAll(".hmReactionOpt").forEach((span, idx)=>{
