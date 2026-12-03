@@ -12870,6 +12870,13 @@ window.mfAddToCartAnimated = function(btn, productId, productName, price, shopId
   mfBounceCartIcon();
 };
 
+/* 🏬 পণ্যটা কোন বাজারের — বাজারের নাম (markets তালিকা থেকে) */
+function hbMkName(p){
+  try{ if(p.__marketName) return String(p.__marketName);
+    const m = (typeof allMarkets !== 'undefined' ? allMarkets : []).find(x=> x.id === p.__marketId);
+    return m ? String(m.name || m.marketName || "") : "";
+  }catch(e){ return ""; }
+}
 function mfCardHTML(p, idx){
   const om = hbGetOfferMeta(p);
   const qty = Number(p.stockQty);
@@ -12910,8 +12917,8 @@ function mfCardHTML(p, idx){
       <div class="pCardBody">
         <div class="pCardName hbXTitle" onclick="hbToggleCard(this, event)">${escapeHtml(p.name || "প্রোডাক্ট")}${hbChev(p.description)}</div>
         ${hbDescBlock(p.description)}
-        <span class="mfShopTag">🏪 ${escapeHtml(p.__shopName||"দোকান")}</span>
-        ${p.__shopArea ? `<div class="mfCardArea">📍 ${escapeHtml(p.__shopArea)}</div>` : ""}
+        <span class="mfShopTag" style="font-size:11.5px; font-weight:800; color:var(--amber);">🏪 ${escapeHtml(p.__shopName||"দোকান")}</span>
+        ${(()=>{ const __mk = hbMkName(p); const __bits = [__mk ? "🏬 "+escapeHtml(__mk) : "", p.__shopArea ? "📍 "+escapeHtml(p.__shopArea) : ""].filter(Boolean); return __bits.length ? `<div class="mfCardArea" style="font-size:10.5px; white-space:normal; flex-wrap:wrap; gap:2px 8px;">${__bits.map(b=>`<span>${b}</span>`).join("")}</div>` : ""; })()}
         <div class="pCardPriceRow">
           <span class="pCardPrice">${cur}${om.finalPrice}${p.unit === 'kg' ? '<span style="font-size:11px; font-weight:700; opacity:.75;">/কেজি</span>' : ''}</span>
           ${om.hasDiscount ? `<span class="pCardOldPrice">${cur}${p.price}</span>` : ""}
@@ -13060,6 +13067,30 @@ function renderMarketFeed(){
     gridEl.innerHTML = (__mfBdMode && mfAreaOn())
       ? '<div class="mfEmpty">😕 এই এলাকায় এখনো কোনো পণ্য নেই।<br>অন্য এলাকা বাছুন, অথবা "✕ আমার বাজারে ফিরুন" চাপুন।</div>'
       : '<div class="mfEmpty">😕 কোনো প্রোডাক্ট পাওয়া যায়নি।</div>';
+    return;
+  }
+  if(__mfBdMode && mfAreaOn()){
+    /* 🧭 ক্রেতার সুবিধায়: কোন বাজার → কোন দোকান → কোন পণ্য, হেডার দিয়ে আলাদা করে দেখানো হয়
+       (আগে সব পণ্য মিশে থাকত, কোনটা কোন বাজারের/দোকানের বোঝা কঠিন ছিল) */
+    const mk = new Map(); // বাজার → (দোকান → পণ্য) — প্রথম যেভাবে এসেছে সেই ক্রমে
+    list.forEach(p=>{
+      const mid = p.__marketId || "";
+      if(!mk.has(mid)) mk.set(mid, { name: hbMkName(p) || "অন্য বাজার", area: p.__shopArea || "", shops: new Map() });
+      const g = mk.get(mid);
+      if(!g.shops.has(p.__shopId)) g.shops.set(p.__shopId, { name: p.__shopName || "দোকান", items: [] });
+      g.shops.get(p.__shopId).items.push(p);
+    });
+    let idx = 0, html = "";
+    const hdrBase = "grid-column:1 / -1;";
+    mk.forEach(g=>{
+      const shopCount = g.shops.size;
+      html += `<div style="${hdrBase} margin:14px 0 2px; padding:10px 14px; border-radius:14px; background:linear-gradient(135deg,rgba(255,209,102,0.22),rgba(245,158,11,0.10)); border:1px solid rgba(255,209,102,0.45); font-weight:800; font-size:15px; color:#ffd166;">🏬 ${escapeHtml(g.name)}<span style="display:block; font-size:11px; font-weight:600; opacity:.8; color:#fff8e8; margin-top:2px;">${g.area ? "📍 "+escapeHtml(g.area)+" · " : ""}${shopCount}টি দোকান</span></div>`;
+      g.shops.forEach(sh=>{
+        html += `<div style="${hdrBase} margin:6px 2px 0; padding:4px 4px 6px; border-bottom:1px solid rgba(255,209,102,0.25); font-weight:800; font-size:13.5px;">🏪 ${escapeHtml(sh.name)} <span style="font-weight:600; font-size:11px; opacity:.7;">· ${sh.items.length}টি পণ্য</span></div>`;
+        sh.items.forEach(p=>{ html += mfCardHTML(p, idx++); });
+      });
+    });
+    gridEl.innerHTML = html;
     return;
   }
   gridEl.innerHTML = list.map((p,i)=> mfCardHTML(p,i)).join("");
