@@ -3919,6 +3919,7 @@ auth.onAuthStateChanged(async (user)=>{
   }
   window.__hbAuthReady = true;
   renderAuthArea();
+  if(currentCustomer && (currentCustomer.blockedShops || []).length) hbRefreshAfterBlock();
   // 🔔 অ্যাপ আবার খুললে লগইন ফিরে আসতে একটু সময় লাগে; নামাজ/আবহাওয়ার নোটিফিকেশনের অবস্থা
   // তখন আগেই পড়া হয়ে গেলে "চালু করুন" দেখাত (আসলে সার্ভারে চালুই থাকে)। লগইন ঠিক হওয়ার পর আবার পড়া হয়
   try{ if(typeof hbPrSubLoad === "function") hbPrSubLoad(); }catch(e){}
@@ -4017,8 +4018,12 @@ let allShops = [];
    ওগুলো শুধু 💊 ফার্মেসী পাতায় দেখায়। allShops নিজে অপরিবর্তিত (ফার্মেসী পাতা আর অর্ডারের লুকআপ এটাই ব্যবহার করে)। */
 // HB-AREA-V2d: দোকান খোঁজা — আগে এই বাজারের allShops-এ, না পেলে সব-এলাকার তালিকায় (অন্য বাজারের দোকানের জন্য)
 function hbAllShopsFind(pred){
-  return (allShops || []).find(pred) || ((typeof __mfBdShops !== "undefined" && __mfBdShops) ? __mfBdShops.find(pred) : undefined);
+  return (allShops || []).find(pred) || ((typeof __mfBdShops !== "undefined" && __mfBdShops) ? __mfBdShops.find(pred) : undefined) || __hbFavShops.find(pred);
 }
+/* 🚫 দোকান ব্লক — ক্রেতা যে দোকান ব্লক করেন, তার পণ্য ফিড/খোঁজা/অফার/ক্যাটাগরিতে আসে না (customers/{uid}.blockedShops) */
+function hbIsBlocked(shopId){ return !!(currentCustomer && (currentCustomer.blockedShops || []).includes(shopId)); }
+function hbVisible(list){ return (list || []).filter(p=> !hbIsBlocked(p.__shopId)); }
+let __hbFavShops = []; // Favorite-এ সরাসরি আনা দোকান (অন্য বাজারের)
 function hbMarketShops(){ return (allShops || []).filter(s=> s.shopType !== "pharmacy"); }
 // 🏪 এখন ফিডে যে এলাকা/বাজারের পণ্য দেখাচ্ছে, সেই এলাকার দোকানগুলো (এলাকা বেছে নিলে সব-বাজারের তালিকা থেকে)
 function hbFeedShops(){
@@ -4078,6 +4083,7 @@ window.addEventListener("pagehide", hbStatFlush);
 setTimeout(hbStatFlush, 120000); // অনেকক্ষণ খোলা থাকলেও অন্তত একবার
 
 function showScreen(id){
+  if(["screenHome","screenShops","screenMarkets","screenMarketFeed","screenFavorites"].includes(id)) window.__hbShopFromFav = false;
   if(id === "screenHome" || id === "screenShops" || id === "screenMarkets"){ window.__hbShopFromSheet = false; window.__hbShopSheetReturned = false; }
   hbStatHit(HB_STAT_GROUP[id]);
   ["screenTailor","screenTailorMeasure","screenRestaurant","screenRestaurantMenu","screenNotebook","screenHome","screenSmartWatch","screenSmartWatchMenu","screenPanchang","screenPrayer","screenSmartCalculator","screenCalcBasic","screenCalcScientific","screenCalcWeight","screenCalcBusiness","screenCalcMoney","screenCalcUnit","screenCalcConstruction","screenCalcUtility","screenCalcDatetime","screenCalcKids","screenMarkets","screenMarketFeed","screenShops","screenCategories","screenSubcategories","screenSubSubcategories","screenProducts","screenMarketCategories","screenFavorites","screenMarketSubcategories","screenMarketProducts","screenTransport","screenTransportMedia","screenSmartFlightInfo","screenJibonTori","screenBloodBank","screenHoneyMessenger","screenAmbulance","screenMedicalEquipment","screenMedEqOrders","screenEkadashiSpecial"].forEach(s=> $(s).classList.remove("active"));
@@ -8769,7 +8775,7 @@ function hbEkaRenderGrid(){
   const gridEl = document.getElementById("hbEkaGrid");
   if(!gridEl) return;
   const filter = __hbEkaFilter || "all";
-  const list = filter === "all" ? __hbEkaProducts : __hbEkaProducts.filter((p)=> hbEkaInGroup(p, filter));
+  const list = hbVisible(filter === "all" ? __hbEkaProducts : __hbEkaProducts.filter((p)=> hbEkaInGroup(p, filter)));
   hbEkaPaintFilterUI();
   if(list.length === 0){
     gridEl.innerHTML = "<div class='mfEmpty'>এই ক্যাটাগরিতে এখনো কোনো পণ্য নেই।<br>☰ মেনু থেকে অন্য ঘর দেখুন।</div>";
@@ -9795,18 +9801,32 @@ async function hbFavRender(){
   if(!currentCustomer){ body.innerHTML = '<div class="mfEmpty">পছন্দের তালিকা দেখতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।</div>'; return; }
   if(__favTab === "shops"){
     const ids = currentCustomer.favoriteShops || [];
-    const list = (allShops || []).filter(x=> ids.includes(x.id));
+    const blocked = currentCustomer.blockedShops || [];
+    const wanted = [...new Set(ids.concat(blocked))];
+    const found = wanted.map(id=> hbAllShopsFind(x=> x.id === id)).filter(Boolean);
     // বর্তমান বাজারের তালিকায় না থাকা সংরক্ষিত দোকান সরাসরি ডাটাবেস থেকে আনা হয়
-    const missing = ids.filter(id=> !list.some(x=> x.id === id));
+    const missing = wanted.filter(id=> !found.some(x=> x.id === id));
     if(missing.length){
       body.innerHTML = '<div class="loadingMsg">লোড হচ্ছে...</div>';
       await Promise.all(missing.map(async id=>{
-        try{ const d = await db.collection("shops").doc(id).get(); if(d.exists) list.push({ id:d.id, ...d.data() }); }catch(e){}
+        try{ const d = await db.collection("shops").doc(id).get(); if(d.exists){ const x = { id:d.id, ...d.data() }; found.push(x); __hbFavShops.push(x); } }catch(e){}
       }));
       if(__favTab !== "shops") return;
     }
-    if(!list.length){ body.innerHTML = '<div class="mfEmpty">এখনো কোনো দোকান সংরক্ষণ করেননি।<br>দোকানের কার্ডে 🔖 চাপলে এখানে জমা হবে।</div>'; return; }
-    body.innerHTML = list.map(x=> hbShopCardHTML(x, "selectShop('" + x.id + "')")).join("");
+    const list = found.filter(x=> ids.includes(x.id));
+    let html = list.length
+      ? '<div class="pGrid">' + list.map((x,i)=> hbShopTileHTML(x, "hbFavOpenShop('" + x.id + "')", i)).join("") + '</div>'
+      : '<div class="mfEmpty">এখনো কোনো দোকান সংরক্ষণ করেননি।<br>দোকানের কার্ডে 🔖 চাপলে এখানে জমা হবে।</div>';
+    if(blocked.length){
+      html += '<div style="font-size:13.5px; font-weight:800; margin:20px 2px 8px;">🚫 ব্লক করা দোকান</div>' + blocked.map(id=>{
+        const x = found.find(z=> z.id === id);
+        return `<div style="display:flex; align-items:center; gap:10px; padding:12px; margin-bottom:8px; border:1px solid var(--border); border-radius:12px;">
+          <span style="flex:1; min-width:0; font-weight:700; font-size:13.5px;">🏪 ${escapeHtml(x ? (x.name || x.shopName || "দোকান") : "দোকান")}</span>
+          <button type="button" onclick="hbToggleShopBlock(event,'${id}')" style="flex-shrink:0; padding:9px 14px; border-radius:10px; border:1px solid #4ade80; background:transparent; color:#4ade80; font-family:inherit; font-weight:800; font-size:12.5px; cursor:pointer;">✅ আনব্লক</button>
+        </div>`;
+      }).join("");
+    }
+    body.innerHTML = html;
   } else {
     const ids = currentCustomer.favoriteProducts || [];
     if(!ids.length && __favTab === "priv"){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
@@ -9834,7 +9854,7 @@ async function hbFavRender(){
       }catch(e){ console.warn("favorite private load failed", e); }
       if(__favTab !== "priv") return;
     }
-    const list = marketFeedProducts.filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
+    const list = hbVisible(marketFeedProducts).filter(x=> ids.includes(x.id) && !!x.private === wantPriv);
     if(!list.length && wantPriv){ body.innerHTML = '<div class="mfEmpty">ব্যক্তিগত সংরক্ষিত পণ্য নেই।</div>'; return; }
     if(!list.length){ body.innerHTML = '<div class="mfEmpty">সংরক্ষিত প্রোডাক্ট এই বাজারে পাওয়া যায়নি।<br>প্রথমে হোম থেকে আপনার বাজারটা বেছে নিন।</div>'; return; }
     body.innerHTML = '<div class="pGrid">' + list.map((x,i)=> mfCardHTML(x,i)).join("") + '</div>';
@@ -12725,8 +12745,8 @@ async function loadMarketFeedProducts(){
 function mfRenderBanners(){
   const wrap = $("mfBannerCarousel"), dotsWrap = $("mfBannerDots");
   if(!wrap || !dotsWrap) return;
-  const offerCount = marketFeedProducts.filter(p=> hbGetOfferMeta(p).hasOffer).length;
-  const highlightCount = marketFeedProducts.filter(p=> hbGetOfferMeta(p).highlight).length;
+  const offerCount = hbVisible(marketFeedProducts).filter(p=> hbGetOfferMeta(p).hasOffer).length;
+  const highlightCount = hbVisible(marketFeedProducts).filter(p=> hbGetOfferMeta(p).highlight).length;
   const shopCount = hbFeedShops().length;
   const banners = [];
   if(offerCount > 0) banners.push({ bg:'linear-gradient(135deg,#e63946,#ff8a5c)', big:`🔥 আজ ${offerCount}টি প্রোডাক্টে অফার চলছে`, small:'এখনই দেখুন, স্টক ফুরানোর আগে', action:'offer' });
@@ -12756,7 +12776,7 @@ function mfRenderBanners(){
 function mfRenderFeatured(){
   const sec = $("mfFeaturedSection"), row = $("mfFeaturedRow");
   if(!sec || !row) return;
-  const list = mfSortList(marketFeedProducts.filter(p=> hbGetOfferMeta(p).highlight));
+  const list = mfSortList(hbVisible(marketFeedProducts).filter(p=> hbGetOfferMeta(p).highlight));
   if(list.length === 0){ sec.style.display = "none"; return; }
   sec.style.display = "block";
   row.innerHTML = list.slice(0, 12).map((p,i)=> mfCardHTML(p,i)).join("");
@@ -12951,11 +12971,11 @@ async function mfLoadAllBdProductsInner(){
 function mfGetFilteredSortedList(){
   // 🇧🇩 মোড চালু থাকলে দেশের সব পণ্য, নাহলে আগের মতোই এই বাজারের
   const source = (__mfBdMode && __mfBdProducts) ? __mfBdProducts : marketFeedProducts;
-  let list = source.slice();
+  let list = hbVisible(source);
   // HB-AREA-V2: আগের লাইন (ফেরাতে চাইলে চালু করুন): if(__mfBdMode && mfAreaOn()) list = list.filter(mfAreaMatch);
   // 🗂️ ক্যাটাগরি বাছা থাকলে — সেই জিনিসের দর তুলনা: কম দাম আগে
   if(mfCatPath.cat && __mcAllProducts){
-    list = __mcAllProducts.filter(mfCatMatch);
+    list = hbVisible(__mcAllProducts).filter(mfCatMatch);
     if(mfShopTypeFilter) list = list.filter(p=> p.__shopCategory === mfShopTypeFilter);
     if(mfQuickFilter === "offer") list = list.filter(p=> hbGetOfferMeta(p).hasOffer);
     else if(mfQuickFilter === "highlight") list = list.filter(p=> hbGetOfferMeta(p).highlight);
@@ -13071,6 +13091,7 @@ function hbMkName(p){
   }catch(e){ return ""; }
 }
 function mfCardHTML(p, idx){
+  if(hbIsBlocked(p.__shopId)) return "";
   const om = hbGetOfferMeta(p);
   const qty = Number(p.stockQty);
   let outOfStock = false, stockLabel = "";
@@ -13243,7 +13264,7 @@ async function hbRenderMoreFromMarket(shopId){
       if(typeof loadMarketFeedProducts === "function") await loadMarketFeedProducts();
     }
     if(__hbMoreFromMarketFor !== shopId) return; // এর মধ্যে অন্য দোকানে চলে গেছেন
-    const others = (marketFeedProducts || []).filter(p=> p.__shopId !== shopId);
+    const others = hbVisible(marketFeedProducts).filter(p=> p.__shopId !== shopId);
     if(others.length === 0) return;
     grid.innerHTML = others.map((p,i)=> mfCardHTML(p,i)).join("");
     wrap.style.display = "block";
@@ -13912,7 +13933,7 @@ async function hbRenderRelatedInDetail(p){
     await hbAnnotateCatNames(src.concat([p]));
     if(tok !== __hbRelatedTok || !$("mfDetailRelated")) return; // এর মধ্যে অন্য পণ্য খোলা হয়েছে
     if(!p.__catName) return;
-    const others = src.filter(x=> !(x.id === p.id && x.__shopId === p.__shopId) && x.__catName === p.__catName);
+    const others = hbVisible(src).filter(x=> !(x.id === p.id && x.__shopId === p.__shopId) && x.__catName === p.__catName);
     let list = others;
     if(p.__subName){
       const sameSub = others.filter(x=> x.__subName === p.__subName);
@@ -14033,14 +14054,14 @@ $("mfSearchInput") && $("mfSearchInput").addEventListener("input", (e)=>{
   const q = e.target.value.trim().toLowerCase();
   const grid = $("mfSearchGrid");
   if(!q){ grid.innerHTML = '<div class="mfEmpty">প্রোডাক্ট বা দোকানের নাম লিখুন...</div>'; return; }
-  const results = mfSortList(marketFeedProducts.filter(p=> (p.name||"").toLowerCase().includes(q) || (p.__shopName||"").toLowerCase().includes(q)));
+  const results = mfSortList(hbVisible(marketFeedProducts).filter(p=> (p.name||"").toLowerCase().includes(q) || (p.__shopName||"").toLowerCase().includes(q)));
   grid.innerHTML = results.length ? results.map((p,i)=> mfCardHTML(p,i)).join("") : '<div class="mfEmpty">😕 কিছু পাওয়া যায়নি।</div>';
 });
 
 /* ---------- Top bar বাটন: 🎁 অফার ---------- */
 $("mfOfferBtn") && $("mfOfferBtn").addEventListener("click", ()=>{
   const grid = $("mfOfferGrid");
-  const results = mfSortList(marketFeedProducts.filter(p=> hbGetOfferMeta(p).hasOffer));
+  const results = mfSortList(hbVisible(marketFeedProducts).filter(p=> hbGetOfferMeta(p).hasOffer));
   grid.innerHTML = results.length ? results.map((p,i)=> mfCardHTML(p,i)).join("") : '<div class="mfEmpty">🙁 এই মুহূর্তে কোনো অফার নেই।</div>';
   $("mfOfferSheet").classList.add("show");
 });
@@ -14321,6 +14342,7 @@ function hbShopCardHTML(s, onClickExpr){
         <button type="button" class="shopSocialBtn icoOnly${isFav ? ' saved' : ''}" onclick="toggleFavoriteShop(event,'${s.id}')">🔖</button>
         <button type="button" class="shopSocialBtn glBtn" onclick="hbGlOpenSend(event,'${s.id}','${encodeURIComponent(s.name || s.shopName || 'দোকান')}')">📝 মুদি লিস্ট</button>
       </div>${contactRow}
+      <button type="button" onclick="hbToggleShopBlock(event,'${s.id}')" style="display:block; width:calc(100% - 24px); margin:4px 12px 12px; padding:10px; border-radius:12px; border:1px solid ${hbIsBlocked(s.id) ? '#4ade80' : 'rgba(220,38,38,0.45)'}; background:transparent; color:${hbIsBlocked(s.id) ? '#4ade80' : '#f87171'}; font-family:inherit; font-weight:800; font-size:12.5px; cursor:pointer;">${hbIsBlocked(s.id) ? '✅ আনব্লক করুন' : '🚫 এই দোকান ব্লক করুন'}</button>
     </div>`;
 }
 
@@ -14375,6 +14397,59 @@ window.selectNearbyMarketShop = function(marketId, shopId){
   $("mfMarketName").textContent = marketName;
   try{ localStorage.setItem("hb-last-market-id", marketId); }catch(e){}
   selectShop(shopId);
+};
+
+function hbRefreshAfterBlock(){
+  try{ __hbMoreFromMarketFor = null; if($("shopMoreGrid")){ $("shopMoreGrid").innerHTML = ""; $("shopMoreFromMarket").style.display = "none"; } }catch(e){}
+  try{ if(marketFeedProducts.length){ mfRenderBanners(); mfRenderFeatured(); renderMarketFeed(); } }catch(e){ console.warn(e); }
+  try{
+    if(currentShopId && $("shopHeaderCard") && $("shopHeaderCard").innerHTML){
+      hbFillShopHeader(hbAllShopsFind(x=> x.id === currentShopId));
+      if($("shopHeaderCardProducts") && $("shopHeaderCardProducts").innerHTML) $("shopHeaderCardProducts").innerHTML = $("shopHeaderCard").innerHTML;
+      if($("screenProducts").classList.contains("active")) hbRenderMoreFromMarket(currentShopId);
+    }
+  }catch(e){ console.warn(e); }
+  try{ if($("screenFavorites").classList.contains("active") && __favTab !== "cats") hbFavRender(); }catch(e){}
+}
+/* 🤝 দোকানের সাথে লেনদেন চলমান থাকলে ব্লক করা যায় না — শেষ বা বাতিল হলে যায় */
+async function hbShopOpenDeals(shopId){
+  const mine = name=> db.collection(name).where("customerUid","==",currentCustomer.uid).get()
+    .then(qs=> qs.docs.map(d=> d.data()).filter(x=> x.shopId === shopId));
+  const [orders, lists, rx] = await Promise.all([mine("orderRequests"), mine("groceryLists"), mine("prescriptions")]);
+  const waiting = x=> ["new","quoted"].includes(x.status || "new");
+  return {
+    orders: orders.filter(x=> !["delivered","cancelled","rejected"].includes(x.status || "pending")).length,
+    lists: lists.filter(waiting).length,
+    rx: rx.filter(waiting).length
+  };
+}
+window.hbToggleShopBlock = async function(ev, shopId){
+  ev.stopPropagation();
+  if(!currentCustomer){ alert("দোকান ব্লক করতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।"); return; }
+  const was = (currentCustomer.blockedShops || []).includes(shopId);
+  if(!was){
+    let d;
+    try{ d = await hbShopOpenDeals(shopId); }
+    catch(e){ console.warn("deal check failed:", e); alert("লেনদেন যাচাই করা যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।"); return; }
+    const parts = [];
+    if(d.orders) parts.push("• চলমান অর্ডার: " + vcBn(d.orders) + "টি");
+    if(d.lists) parts.push("• চলমান মুদি লিস্ট: " + vcBn(d.lists) + "টি");
+    if(d.rx) parts.push("• চলমান প্রেসক্রিপশন: " + vcBn(d.rx) + "টি");
+    if(parts.length){ alert("⛔ এই দোকানের সাথে আপনার লেনদেন চলছে, তাই এখন ব্লক করা যাবে না।\n\n" + parts.join("\n") + "\n\nলেনদেন শেষ বা বাতিল হলে ব্লক করতে পারবেন।"); return; }
+  }
+  const old = currentCustomer.blockedShops || [];
+  if(!was && !confirm("এই দোকান ব্লক করবেন? এর পণ্য আর আপনার সামনে আসবে না। Favorite থেকে যেকোনো সময় আনব্লক করা যাবে।")) return;
+  const updated = was ? old.filter(id=> id !== shopId) : [...old, shopId];
+  currentCustomer.blockedShops = updated;
+  hbRefreshAfterBlock();
+  hbToastLite(was ? "✅ আনব্লক হয়েছে — পণ্য আবার আসবে" : "🚫 দোকান ব্লক হয়েছে");
+  try{
+    await db.collection("customers").doc(currentCustomer.uid).set({ blockedShops: updated }, { merge: true });
+  }catch(e){
+    console.warn("shop block save failed:", e);
+    currentCustomer.blockedShops = old; hbRefreshAfterBlock();
+    alert("সেভ হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।");
+  }
 };
 
 window.toggleFavoriteShop = async function(ev, shopId){
@@ -14521,7 +14596,17 @@ $("shopSearch").addEventListener("input", (e)=>{
 
 // 🏪 দোকান-তালিকা শিট (ফিডের উপরের 🏪) থেকে দোকানে ঢুকে থাকলে ফিরে যাওয়ার সময়
 // হোম/দোকান-পাতায় না গিয়ে ফিডে ফিরে একই শিট আবার খোলে
+window.hbFavOpenShop = function(shopId){
+  selectShop(shopId);
+  window.__hbShopFromFav = true; // ❤️ "ফিরে যান" চাপলে আবার Favorite-এ
+};
 function hbBackToMfShopSheet(){
+  if(window.__hbShopFromFav){
+    window.__hbShopFromFav = false;
+    showScreen("screenFavorites");
+    hbFavRender();
+    return true;
+  }
   if(!window.__hbShopFromSheet) return false;
   window.__hbShopFromSheet = false;
   showScreen("screenMarketFeed");
@@ -14927,7 +15012,7 @@ window.mcSelectSubcategory = function(subName){
 };
 
 function mcShowProducts(catName, subName){
-  const list = marketFeedProducts.filter(p=> p.__catName === catName && (!subName || p.__subName === subName));
+  const list = hbVisible(marketFeedProducts).filter(p=> p.__catName === catName && (!subName || p.__subName === subName));
   $("mcProductsTitle") && ($("mcProductsTitle").textContent = catName + (subName ? " · " + subName : ""));
   const gridEl = $("mcProductsGrid");
   if(gridEl){
