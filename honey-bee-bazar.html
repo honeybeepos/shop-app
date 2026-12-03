@@ -670,8 +670,13 @@
   .hbVine path{ fill:none; stroke-linecap:round; stroke-linejoin:round; }
   .hbVine .glow{ stroke:#10b981; stroke-width:9; stroke-opacity:0.28; }
   .hbVine .line{ stroke:#5eead4; stroke-width:2.5; }
-  .hbVine .glow, .hbVine .line{ stroke-dasharray:1000 1000; animation:hbVineGrow 18s linear infinite; }
-  .hbVine .head{ stroke:#eafff6; stroke-width:4.5; stroke-dasharray:18 2000; animation:hbVineHead 18s linear infinite; filter:drop-shadow(0 0 6px #3b82f6); }
+  .hbVine .glow, .hbVine .line{ stroke-dasharray:1000 1000; animation:hbVineGrow 28s linear infinite; }
+  .hbVine .head{ stroke:#eafff6; stroke-width:4.5; stroke-dasharray:18 2000; animation:hbVineHead 28s linear infinite; filter:drop-shadow(0 0 6px #3b82f6); }
+  /* 🐝 ছোট মৌমাছি আভার মাথায় উড়ে উড়ে কার্ডগুলো পেঁচায় */
+  .hbVineBee{ position:absolute; left:0; top:0; width:24px; height:24px; pointer-events:none; z-index:5; offset-rotate:0deg; offset-anchor:50% 50%; offset-distance:0%; animation:hbVineBee 28s linear infinite; }
+  .hbVineBee span{ display:block; font-size:19px; line-height:24px; text-align:center; filter:drop-shadow(0 0 5px rgba(255,209,102,0.9)); animation:hbBeeBuzz .35s ease-in-out infinite alternate; }
+  @keyframes hbVineBee{ 0%{ offset-distance:0%; opacity:1; } 76%{ offset-distance:100%; opacity:1; } 93%{ offset-distance:100%; opacity:1; } 99%,100%{ offset-distance:100%; opacity:0; } }
+  @keyframes hbBeeBuzz{ from{ transform:translateY(-2px) rotate(-8deg); } to{ transform:translateY(2px) rotate(8deg); } }
   @keyframes hbVineGrow{ 0%{ stroke-dashoffset:1000; opacity:1; } 76%{ stroke-dashoffset:0; opacity:1; } 93%{ stroke-dashoffset:0; opacity:1; } 99%,100%{ stroke-dashoffset:0; opacity:0; } }
   @keyframes hbVineHead{ 0%{ stroke-dashoffset:18; opacity:1; } 76%{ stroke-dashoffset:-982; opacity:1; } 79%,100%{ stroke-dashoffset:-1000; opacity:0; } }
   .surokkhaHomeCard .lbl{ color:#a7f3d0; font-weight:800; font-size:15.5px; }
@@ -19709,6 +19714,8 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     var p = document.createElementNS(NS, "path"); p.setAttribute("class", c); p.setAttribute("pathLength", "1000"); svg.appendChild(p); return p;
   });
   grid.appendChild(svg);
+  var bee = document.createElement("div"); bee.className = "hbVineBee"; bee.setAttribute("aria-hidden", "true"); bee.innerHTML = "<span>🐝</span>";
+  grid.appendChild(bee);
   function box(el){ return { x:el.offsetLeft+1.5, y:el.offsetTop+1.5, w:el.offsetWidth-3, h:el.offsetHeight-3 }; }
   // কার্ডের নিচের মাঝখান থেকে পুরো এক পাক; up হলে আরও আধা পাক গিয়ে উপরের মাঝখানে শেষ
   function wrap(b, up){
@@ -19735,6 +19742,7 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     last = d;
     svg.setAttribute("width", grid.offsetWidth); svg.setAttribute("height", grid.offsetHeight);
     paths.forEach(function(p){ p.setAttribute("d", d); });
+    bee.style.offsetPath = 'path("' + d + '")';
   }
   if(window.ResizeObserver){
     var ro = new ResizeObserver(draw); ro.observe(grid);
