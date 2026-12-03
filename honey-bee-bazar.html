@@ -8378,10 +8378,13 @@ function hbGlOpenSend(ev, shopId, nameEnc){
     <div style="font-size:12.5px; color:var(--muted); margin-top:6px; line-height:1.7;">দোকানদারকে যেভাবে মুখে বলেন সেভাবেই লিখুন। দোকানদার প্রতিটার দাম আর মোট টাকা পাঠাবেন, আপনি দেখে "হ্যাঁ নিলাম" চাপলে অর্ডার হবে।</div>
     <textarea id="glText" maxlength="2000" rows="7" placeholder="যেমন:\nআটা ১ কেজি\nময়দা ২ কেজি\nচাল ৫ কেজি" style="margin-top:10px; width:100%; box-sizing:border-box; padding:12px; border-radius:12px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:15px; line-height:1.6;"></textarea>
     <div id="glMsg" style="min-height:18px; margin-top:6px; font-size:12.5px; color:#f87171;"></div>
-    <button type="button" id="glSend" style="width:100%; padding:13px; border:0; border-radius:12px; background:#16a34a; color:#fff; font-family:inherit; font-weight:800; font-size:14.5px; cursor:pointer;">📤 লিস্ট পাঠান</button>
+    <div style="display:flex; gap:8px;"><button type="button" id="glSend" style="flex:2; padding:13px; border:0; border-radius:12px; background:#16a34a; color:#fff; font-family:inherit; font-weight:800; font-size:14.5px; cursor:pointer;">📤 লিস্ট পাঠান</button>
+    <button type="button" id="glSave" style="flex:1; padding:13px; border:1px solid #f59e0b; border-radius:12px; background:transparent; color:#fbbf24; font-family:inherit; font-weight:800; font-size:14px; cursor:pointer;">💾 সেভ</button></div>
+    <div id="glSavedBox"></div>
     <div id="glMineBox" style="margin-top:16px;"></div>
   </div>`;
   ov.querySelector("#glX").onclick = close;
+  try{ if(typeof hbSgBox === "function") hbSgBox(ov, shopId, shopName); }catch(e){ console.warn("সেভ করা লিস্ট", e); } // 💾 এই দোকানের সেভ করা লিস্ট
   glRenderMine(shopId);
   ov.querySelector("#glSend").onclick = async ()=>{
     const text = ov.querySelector("#glText").value.trim();
@@ -8421,8 +8424,12 @@ function glRenderMine(shopId){
     } else if(l.status === "new"){
       body += `<button type="button" data-gl-no="${l.id}" style="margin-top:8px; padding:7px 12px; border:1px solid var(--border); border-radius:10px; background:transparent; color:var(--muted); font-family:inherit; font-size:12px; cursor:pointer;">বাতিল করুন</button>`;
     }
-    return `<div style="margin-bottom:10px; padding:12px; border-radius:14px; border:1px solid var(--border); background:rgba(255,255,255,0.04);"><div style="font-size:12.5px; font-weight:800; color:${st.c}; margin-bottom:6px;">${st.t}</div>${body}</div>`;
+    return `<div style="margin-bottom:10px; padding:12px; border-radius:14px; border:1px solid var(--border); background:rgba(255,255,255,0.04);"><div style="font-size:12.5px; font-weight:800; color:${st.c}; margin-bottom:6px;">${st.t}</div>${body}<button type="button" data-gl-save="${l.id}" style="margin-top:8px; padding:7px 12px; border:1px solid rgba(245,158,11,.6); border-radius:10px; background:transparent; color:#fbbf24; font-family:inherit; font-size:12px; font-weight:800; cursor:pointer;">💾 সেভ করুন</button></div>`;
   }).join("");
+  box.querySelectorAll("[data-gl-save]").forEach(b=> b.onclick = ()=>{
+    const l = __glDocs.find(x=> x.id === b.dataset.glSave); if(!l) return;
+    if(typeof hbSgAdd === "function" && hbSgAdd(l.shopId, l.shopName, l.text)){ b.textContent = "✅ সেভ হয়েছে"; b.disabled = true; }
+  });
   box.querySelectorAll("[data-gl-no]").forEach(b=> b.onclick = async ()=>{
     if(!confirm("লিস্টটা বাতিল করবেন?")) return;
     await db.collection("groceryLists").doc(b.dataset.glNo).update({ status:"cancelled" }).catch(()=> alert("হয়নি — আবার চেষ্টা করুন"));
@@ -19023,7 +19030,7 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   }
   function paintBtn(){
     var b = document.getElementById('hdrRegBtn'); if(!b) return;
-    var n = list().length;
+    var n = list().length + sgList().length;
     b.innerHTML = '🔁 নিয়মিত তালিকা' + (n ? ' (' + bn(n) + 'টি)' : '') + '<small>' + (n ? 'টিক দিন, এক ক্লিকে অর্ডার' : 'যে জিনিস রোজ কেনেন, একবার রেখে দিন') + '</small>';
   }
   async function live(it){
@@ -19055,10 +19062,11 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     var m = document.getElementById('hbRegModal'); if(!m) return;
     var body = document.getElementById('hbRegBody'), foot = document.getElementById('hbRegFoot');
     var L0 = list();
-    if(!L0.length && !showAdd){
-      body.innerHTML = '<div style="text-align:center; padding:34px 18px; opacity:.85; line-height:1.7;"><div style="font-size:44px;">🔁</div><b>তালিকা এখনো ফাঁকা</b><br>যে জিনিস প্রতিবার কেনেন (চাল, ডাল, তেল…),<br>পণ্যের পাতায় <b>"🔁 নিয়মিত তালিকায় রাখুন"</b> চাপুন।<br>অথবা নিচের <b>➕ যোগ করুন</b> দিয়ে প্রিয় পণ্য থেকে নিন।</div>' + addBtnHtml();
+    if(!L0.length && !sgList().length && !showAdd){
+      body.innerHTML = '<div style="text-align:center; padding:34px 18px; opacity:.85; line-height:1.7;"><div style="font-size:44px;">🔁</div><b>তালিকা এখনো ফাঁকা</b><br>যে জিনিস প্রতিবার কেনেন (চাল, ডাল, তেল…),<br>পণ্যের পাতায় <b>"🔁 নিয়মিত তালিকায় রাখুন"</b> চাপুন।<br>অথবা দোকানের <b>📝 মুদি লিস্ট</b> লিখে <b>💾 সেভ</b> করুন।</div>' + addBtnHtml();
       foot.innerHTML = ''; wireAdd(); return;
     }
+    if(!L0.length){ body.innerHTML = sgSection() + addBtnHtml(); foot.innerHTML = ''; wireAdd(); wireSg(); return; }
     body.innerHTML = '<div class="loadingMsg">আজকের দাম ও স্টক দেখা হচ্ছে...</div>';
     var rows = await Promise.all(L0.map(async function(it){ var l = await live(it); return { it:it, l:l, st:status(l) }; }));
     if(!document.getElementById('hbRegModal')) return;
@@ -19083,10 +19091,10 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
           + '<button type="button" data-rg-del="' + esc(key(r.it)) + '" title="তালিকা থেকে বাদ" style="border:0; background:transparent; font-size:17px; cursor:pointer; margin-left:2px;">🗑️</button></div></div>';
       });
     });
-    body.innerHTML = html + addBtnHtml();
+    body.innerHTML = html + sgSection() + addBtnHtml();
     foot.innerHTML = '<button type="button" id="hbRegGo" ' + (count ? '' : 'disabled') + ' style="width:100%; padding:14px; border:0; border-radius:14px; font-family:inherit; font-weight:800; font-size:15px; color:#1a1206; background:linear-gradient(135deg,#ffd166,#f59e0b); ' + (count ? '' : 'opacity:.45;') + '">🛒 ' + bn(count) + 'টি জিনিস কার্টে নিন · মোট ৳' + bn(total) + '</button>'
       + '<div style="text-align:center; font-size:10.5px; opacity:.65; margin-top:6px;">টিক সরালে শুধু আজকের জন্য বাদ — তালিকা অটুট থাকে। অর্ডার নিশ্চিত Cart-এ।</div>';
-    wire(rows); wireAdd();
+    wire(rows); wireAdd(); wireSg();
   }
   function addBtnHtml(){
     var favs = (currentCustomer && currentCustomer.favoriteProducts) || [];
@@ -19123,6 +19131,97 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   function wireAdd(){
     var t = document.getElementById('hbRegAddToggle'); if(t) t.onclick = function(){ showAdd = !showAdd; render(); };
     document.querySelectorAll('#hbRegBody [data-rg-add]').forEach(function(b){ b.onclick = function(){ var a = b.dataset.rgAdd.split('|'); window.hbRegAdd(a[0], a[1], true); render(); }; });
+  }
+  /* 📝 সংরক্ষিত মুদি লিস্ট — দোকান অনুযায়ী আলাদা; এডিট / ডিলেট / আবার পাঠানো যায়।
+     customers/{uid}.savedGroceries = [{ id, sid, shopName, text, savedAt }] */
+  var sgEdit = null;
+  function sgList(){ return (currentCustomer && Array.isArray(currentCustomer.savedGroceries)) ? currentCustomer.savedGroceries : []; }
+  function sgPersist(){
+    if(!currentCustomer) return;
+    db.collection('customers').doc(currentCustomer.uid).set({ savedGroceries: sgList() }, { merge:true }).catch(function(){ toast('সংরক্ষণ হয়নি — ইন্টারনেট দেখুন'); });
+    paintBtn();
+  }
+  window.hbSgAdd = function(sid, shopName, text){
+    if(!currentCustomer){ alert('আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।'); return false; }
+    text = String(text || '').trim().slice(0, 2000);
+    if(text.length < 2){ toast('লিস্ট ফাঁকা'); return false; }
+    if(!Array.isArray(currentCustomer.savedGroceries)) currentCustomer.savedGroceries = [];
+    var L = currentCustomer.savedGroceries;
+    if(L.some(function(x){ return x.sid === sid && x.text === text; })){ toast('এই লিস্ট আগেই সেভ করা আছে'); return true; }
+    if(L.length >= 30){ toast('সেভ করা লিস্ট অনেক হয়ে গেছে — পুরনো কিছু ডিলেট করুন'); return false; }
+    L.unshift({ id:'g' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), sid:sid, shopName:shopName || 'দোকান', text:text, savedAt:Date.now() });
+    sgPersist();
+    toast('💾 সেভ হয়েছে — Favorite → 🔁 নিয়মিত তালিকায় আছে');
+    return true;
+  };
+  // দোকানের মুদি লিস্ট মডালের ভেতরে: সেভ বাটন + এই দোকানের সেভ করা লিস্ট
+  window.hbSgBox = function(ov, shopId, shopName){
+    var save = ov.querySelector('#glSave'), box = ov.querySelector('#glSavedBox'), ta = ov.querySelector('#glText'), msg = ov.querySelector('#glMsg');
+    function draw(){
+      var L = sgList().filter(function(x){ return x.sid === shopId; });
+      box.innerHTML = L.length ? '<div style="font-size:12px; font-weight:800; color:var(--muted); margin:14px 0 6px;">📌 এই দোকানের সেভ করা লিস্ট</div>' + L.map(function(x){
+        return '<div style="margin-bottom:8px; padding:10px; border-radius:12px; border:1px dashed rgba(255,209,102,.45);"><div style="white-space:pre-wrap; font-size:12.5px; line-height:1.55; color:#e8dcc0; max-height:90px; overflow:hidden;">' + esc(x.text) + '</div>'
+          + '<button type="button" data-sg-take="' + esc(x.id) + '" style="margin-top:7px; padding:7px 12px; border:0; border-radius:9px; background:#f59e0b; color:#1a1206; font-weight:800; font-family:inherit; font-size:12.5px; cursor:pointer;">📥 লিখতে নিন</button></div>'; }).join('') : '';
+      box.querySelectorAll('[data-sg-take]').forEach(function(b){ b.onclick = function(){ var x = sgList().find(function(i){ return i.id === b.dataset.sgTake; }); if(x){ ta.value = x.text; ta.focus(); } }; });
+    }
+    if(save) save.onclick = function(){ var t = ta.value.trim(); if(t.length < 2){ msg.textContent = 'লিস্ট লিখুন'; return; } msg.textContent = ''; if(window.hbSgAdd(shopId, shopName, t)) draw(); };
+    draw();
+  };
+  function sgSection(){
+    var L = sgList(); if(!L.length) return '';
+    var by = {}, order = [];
+    L.forEach(function(x){ if(!by[x.sid]){ by[x.sid] = []; order.push(x.sid); } by[x.sid].push(x); });
+    var h = '<div style="margin:22px 2px 4px; font-weight:800; font-size:14px; color:#ffd166;">📝 সংরক্ষিত মুদি লিস্ট</div><div style="font-size:11px; opacity:.65; margin:0 2px 4px;">প্রতিটা দোকানের লিস্ট আলাদা — এডিট, ডিলেট বা আবার পাঠানো যায়</div>';
+    order.forEach(function(sid){
+      h += '<div style="margin:10px 2px 4px; padding:4px 4px 6px; border-bottom:1px solid rgba(255,209,102,0.3); font-weight:800; font-size:13.5px;">🏪 ' + esc(by[sid][0].shopName) + '</div>';
+      by[sid].forEach(function(x){
+        h += '<div style="margin:8px 0; padding:12px; border-radius:14px; border:1px solid rgba(255,209,102,.35); background:rgba(255,255,255,0.04);">';
+        if(sgEdit === x.id){
+          h += '<textarea data-sg-ta="' + esc(x.id) + '" maxlength="2000" rows="6" style="width:100%; box-sizing:border-box; padding:10px; border-radius:10px; border:1px solid rgba(255,209,102,.5); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:14px; line-height:1.6;">' + esc(x.text) + '</textarea>'
+            + '<div style="display:flex; gap:8px; margin-top:8px;"><button type="button" data-sg-ok="' + esc(x.id) + '" style="flex:2; padding:10px; border:0; border-radius:10px; background:#16a34a; color:#fff; font-weight:800; font-family:inherit; cursor:pointer;">💾 সেভ করুন</button>'
+            + '<button type="button" data-sg-cancel="1" style="flex:1; padding:10px; border:1px solid rgba(255,255,255,.25); border-radius:10px; background:transparent; color:#fff8e8; font-family:inherit; cursor:pointer;">বাতিল</button></div>';
+        } else {
+          h += '<div style="white-space:pre-wrap; font-size:13px; line-height:1.6; color:#e8dcc0;">' + esc(x.text) + '</div>'
+            + '<div style="display:flex; gap:8px; margin-top:10px;"><button type="button" data-sg-send="' + esc(x.id) + '" style="flex:2; padding:10px; border:0; border-radius:10px; background:#16a34a; color:#fff; font-weight:800; font-family:inherit; font-size:13.5px; cursor:pointer;">📤 আবার পাঠান</button>'
+            + '<button type="button" data-sg-edit="' + esc(x.id) + '" style="flex:1; padding:10px; border:1px solid rgba(255,209,102,.5); border-radius:10px; background:transparent; color:#ffd166; font-family:inherit; font-weight:700; cursor:pointer;">✏️ এডিট</button>'
+            + '<button type="button" data-sg-del="' + esc(x.id) + '" title="ডিলেট" style="width:44px; border:1px solid rgba(248,113,113,.5); border-radius:10px; background:transparent; font-size:16px; cursor:pointer;">🗑️</button></div>';
+        }
+        h += '</div>';
+      });
+    });
+    return h;
+  }
+  function sgFind(id){ return sgList().find(function(i){ return i.id === id; }); }
+  function wireSg(){
+    var body = document.getElementById('hbRegBody'); if(!body) return;
+    body.querySelectorAll('[data-sg-edit]').forEach(function(b){ b.onclick = function(){ sgEdit = b.dataset.sgEdit; render(); }; });
+    body.querySelectorAll('[data-sg-cancel]').forEach(function(b){ b.onclick = function(){ sgEdit = null; render(); }; });
+    body.querySelectorAll('[data-sg-ok]').forEach(function(b){ b.onclick = function(){
+      var x = sgFind(b.dataset.sgOk), ta = body.querySelector('[data-sg-ta="' + b.dataset.sgOk + '"]'); if(!x || !ta) return;
+      var t = ta.value.trim().slice(0, 2000); if(t.length < 2){ toast('লিস্ট ফাঁকা রাখা যাবে না'); return; }
+      x.text = t; sgEdit = null; sgPersist(); render();
+    }; });
+    body.querySelectorAll('[data-sg-del]').forEach(function(b){ b.onclick = function(){
+      if(!confirm('এই সেভ করা লিস্টটা ডিলেট করবেন?')) return;
+      currentCustomer.savedGroceries = sgList().filter(function(i){ return i.id !== b.dataset.sgDel; }); sgPersist(); render();
+    }; });
+    body.querySelectorAll('[data-sg-send]').forEach(function(b){ b.onclick = async function(){
+      var x = sgFind(b.dataset.sgSend); if(!x) return;
+      var user = (typeof phRealUser === 'function') ? phRealUser() : null;
+      if(!user){ alert('আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।'); return; }
+      if(!confirm('"' + x.shopName + '"-কে এই লিস্টটা এখনই পাঠাবেন?')) return;
+      b.disabled = true; b.textContent = '⏳ পাঠানো হচ্ছে...';
+      try{
+        await db.collection('groceryLists').add({
+          customerUid:user.uid, customerName:(currentCustomer && currentCustomer.name) || 'গ্রাহক',
+          shopId:x.sid, shopName:x.shopName, text:x.text, status:'new', items:[], total:0,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        try{ if(typeof glListen === 'function') glListen(); }catch(e){}
+        b.textContent = '✅ পাঠানো হয়েছে';
+        toast('✅ লিস্ট পাঠানো হয়েছে — দোকানদার দাম পাঠালে জানানো হবে');
+      }catch(e){ b.disabled = false; b.textContent = '📤 আবার পাঠান'; toast('পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন'); }
+    }; });
   }
   function close(){ var m = document.getElementById('hbRegModal'); if(m) m.remove(); }
   function open(){
