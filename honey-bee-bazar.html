@@ -10087,6 +10087,43 @@ async function hmSendFriendRequest(otherUid, otherUsername, otherName){
   }
 }
 
+// ↩️ নিজের পাঠানো pending রিকোয়েস্ট বাতিল — "⏳ অপেক্ষমাণ" বাটনে আবার চাপলে আগের "➕ Add" অবস্থায় ফিরে যায়
+function hmPendingBtnHtml(uid, uname, name){
+  return '<button class="hmPendingBtn" data-uid="' + uid + '" data-uname="' + escapeHtml(uname||"") + '" data-name="' + escapeHtml(name||"") + '" style="flex-shrink:0; padding:9px 14px; border:none; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--muted); font-weight:800; font-size:11px; cursor:pointer; font-family:inherit;">⏳ অপেক্ষমাণ</button>';
+}
+async function hmCancelFriendRequest(otherUid){
+  const ref = db.collection("messengerFriendRequests").doc(hmPairId(currentCustomer.uid, otherUid));
+  try{
+    await ref.delete();
+  }catch(e1){
+    // delete-এর অনুমতি না থাকলে status বদলে দেওয়া হয় (rejected হলে আবার Add করা যায়)
+    await ref.update({ status: "rejected" });
+  }
+}
+document.addEventListener("click", async (ev)=>{
+  const btn = ev.target.closest && ev.target.closest(".hmPendingBtn");
+  if(!btn || !currentCustomer) return;
+  if(btn.dataset.busy === "1") return;
+  btn.dataset.busy = "1";
+  btn.style.opacity = "0.5";
+  try{
+    await hmCancelFriendRequest(btn.dataset.uid);
+    const addHtml = '<button class="hmDiscoverAddBtn" data-uid="' + btn.dataset.uid + '" data-uname="' + btn.dataset.uname + '" data-name="' + btn.dataset.name + '" style="flex-shrink:0; padding:9px 14px; border:none; border-radius:9px; background:var(--amber); color:var(--bg1); font-weight:800; font-size:12px; cursor:pointer; font-family:inherit;">➕ Add</button>';
+    if($("hmSearchResult") && $("hmSearchResult").contains(btn)){
+      hmSearchUser(); // সার্চ রেজাল্টে বাটনের অবস্থা রিফ্রেশ
+    }else if($("hmSentList") && $("hmSentList").contains(btn)){
+      // "পাঠানো অনুরোধ" তালিকা লাইভ — রিকোয়েস্ট সরে গেলে নিজে থেকেই মুছে যাবে
+    }else{
+      btn.outerHTML = addHtml;
+      if(typeof hmBindDiscoverAddBtns === "function") hmBindDiscoverAddBtns();
+    }
+  }catch(e){
+    console.error("cancel friend request failed:", e);
+    btn.dataset.busy = "0"; btn.style.opacity = "1";
+    alert("বাতিল করা যায়নি: " + e.message);
+  }
+});
+
 let hmRequestsUnsub = null;
 function hmListenFriendRequests(){
   if(hmRequestsUnsub) return;
@@ -10162,7 +10199,7 @@ function hmListenSentRequests(){
               <div style="font-weight:700; font-size:13px;">${escapeHtml(r.toName||r.toUsername)}</div>
               <div style="font-size:10.5px; color:var(--muted);">@${escapeHtml(r.toUsername)}</div>
             </div>
-            <span style="padding:6px 10px; border-radius:8px; background:rgba(255,255,255,0.06); color:var(--muted); font-weight:700; font-size:11px;">⏳ অপেক্ষমাণ</span>
+            ${hmPendingBtnHtml(r.toUid, r.toUsername, r.toName)}
           </div>`;
       }).join("");
     }, (err)=> console.warn("sent requests listener error:", err));
@@ -10264,7 +10301,7 @@ async function hmRenderFriendsList(){
 function hmDiscoverRowHtml(u, status){
   let actionHtml;
   if(status === "pending_sent"){
-    actionHtml = '<span style="flex-shrink:0; padding:9px 14px; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--muted); font-weight:800; font-size:11px;">⏳ অপেক্ষমাণ</span>';
+    actionHtml = hmPendingBtnHtml(u.uid, u.username, u.fullName);
   }else if(status === "pending_received"){
     actionHtml = '<span style="flex-shrink:0; padding:9px 14px; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--amber); font-weight:800; font-size:10.5px;">📥 উপরে দেখুন</span>';
   }else{
@@ -10280,6 +10317,20 @@ function hmDiscoverRowHtml(u, status){
       </div>
       ${actionHtml}
     </div>`;
+}
+
+function hmBindDiscoverAddBtns(){
+  const listEl = $("hmDiscoverList");
+  if(!listEl) return;
+  listEl.querySelectorAll(".hmDiscoverAddBtn").forEach(btn=>{
+    if(btn.dataset.bound === "1") return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", ()=>{
+      const uid = btn.dataset.uid, uname = btn.dataset.uname, name = btn.dataset.name;
+      hmSendFriendRequest(uid, uname, name);
+      btn.outerHTML = hmPendingBtnHtml(uid, uname, name);
+    });
+  });
 }
 
 async function hmLoadDiscoverList(){
@@ -10349,12 +10400,7 @@ async function hmLoadDiscoverList(){
       section("🏘️ আপনার জেলার মানুষ", groupDistrict) +
       section(hasMyLocation ? "🌐 অন্যান্য এলাকার মানুষ" : "👥 সবাই", groupOthers);
 
-    listEl.querySelectorAll(".hmDiscoverAddBtn").forEach(btn=>{
-      btn.addEventListener("click", ()=>{
-        hmSendFriendRequest(btn.dataset.uid, btn.dataset.uname, btn.dataset.name);
-        btn.outerHTML = '<span style="flex-shrink:0; padding:9px 14px; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--muted); font-weight:800; font-size:11px;">⏳ অপেক্ষমাণ</span>';
-      });
-    });
+    hmBindDiscoverAddBtns();
   }catch(e){
     console.error("discover list load failed:", e);
     listEl.innerHTML = '<div class="card" style="text-align:center; color:var(--muted); font-size:12.5px;">লোড করা যায়নি।</div>';
@@ -10389,7 +10435,7 @@ async function hmSearchUser(){
     if(status.state === "friends"){
       actionBtnHtml = `<button id="hmActionBtn" data-action="chat" style="flex-shrink:0; padding:9px 14px; border:none; border-radius:9px; background:var(--amber); color:var(--bg1); font-weight:800; font-size:12px; cursor:pointer; font-family:inherit;">💬 চ্যাট করুন</button>`;
     }else if(status.state === "pending_sent"){
-      actionBtnHtml = `<span style="flex-shrink:0; padding:9px 14px; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--muted); font-weight:800; font-size:11.5px;">⏳ অপেক্ষমাণ</span>`;
+      actionBtnHtml = hmPendingBtnHtml(otherUid, other.username, other.fullName);
     }else if(status.state === "pending_received"){
       actionBtnHtml = `<span style="flex-shrink:0; padding:9px 14px; border-radius:9px; background:rgba(255,255,255,0.06); color:var(--amber); font-weight:800; font-size:11px;">📥 উপরে দেখুন</span>`;
     }else{
