@@ -4586,6 +4586,12 @@ async function tlrSubGate(){
 }
 const tlrSubOk = (gate, tailorId)=> !gate || gate.has(tailorId);
 const TLR_OFF_MSG = "✂️ এই সেলাই ঘর এখন অনলাইনে অর্ডার নিচ্ছে না।<br><span style=\"color:var(--muted); font-size:12.5px;\">নিচে অন্য দর্জির ডিজাইন দেখুন।</span>";
+/* 🧵 এলাকা বাছা থাকলে ডিজাইনগুলো বাজার → দর্জি অনুযায়ী ভাগ হয়ে দেখায় */
+function __tlrCards(list, fn){
+  if(!(tlrArea.d || tlrArea.u || tlrArea.m)) return list.map(fn).join("");
+  return hbGroupedHTML(list, { mkId:d=> d.marketId, mkName:d=> hbMkName({ __marketId:d.marketId }), shopId:d=> d.tailorId || d.tailorName, shopName:d=> d.tailorName || "দর্জি",
+    area:d=> d.upazila || "", card:d=> fn(d), icon:"🧵", shopWord:"দর্জি", itemWord:"টি ডিজাইন" });
+}
 async function tlrRenderFeed(){
   const box = $("tlrFeed"); if(!box) return;
   const msg = (t)=> `<div class="card" style="text-align:center; color:var(--muted); font-size:12.5px; padding:22px 14px;">${t}</div>`;
@@ -4613,7 +4619,7 @@ async function tlrRenderFeed(){
     + (tlrCat ? '<span style="display:inline-flex; align-items:center; gap:8px; background:rgba(230,126,34,0.22); color:#ffb703; border:1px solid rgba(255,183,3,0.45); border-radius:20px; padding:6px 12px; font-weight:800; font-size:12px;">' + escapeHtml(TLR_CAT[tlrCat] || tlrCat) + ' <button type="button" onclick="tlrFilterSet(\'cat\',\'\')" style="border:0; background:transparent; color:#ffd166; font-weight:800; cursor:pointer; font-family:inherit; padding:0;">✕</button></span>' : '')
     + (tlrTailor ? '<span style="display:inline-flex; align-items:center; gap:8px; background:rgba(230,126,34,0.22); color:#ffb703; border:1px solid rgba(255,183,3,0.45); border-radius:20px; padding:6px 12px; font-weight:800; font-size:12px;">🧵 ' + escapeHtml((list[0] && list[0].tailorName) || "দর্জি") + ' <button type="button" onclick="tlrFilterSet(\'tailor\',\'\')" style="border:0; background:transparent; color:#ffd166; font-weight:800; cursor:pointer; font-family:inherit; padding:0;">✕</button></span>' : '')
     + '</div>' : '';
-  box.innerHTML = __chips + `<div class="hbDesGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">` + list.map(d=> `
+  box.innerHTML = __chips + `<div class="hbDesGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">` + __tlrCards(list, d=> `
     <div class="card hbXCard" style="padding:0; overflow:hidden; display:flex; flex-direction:column; margin:0; position:relative;">
       ${hbShareChip({ kind:"design", id:d.id, name:d.title, price:d.price, shop:d.tailorName }, "top")}
       <img class="hbXImg" src="${escapeHtml(d.img)}" data-tlr-zoom="${escapeHtml(d.img)}" data-tlr-did="${escapeHtml(d.id)}" alt="" loading="lazy" style="width:100%; aspect-ratio:3/4; object-fit:cover; display:block; background:#fce7f3; cursor:zoom-in;">
@@ -4622,11 +4628,12 @@ async function tlrRenderFeed(){
         ${hbDescBlock(d.note)}
         <div style="font-size:11px; color:var(--muted);">${TLR_CAT[d.category]||""}${d.days ? " · "+escapeHtml(String(d.days))+" দিনে" : ""}</div>
         <div style="font-size:11px; color:var(--muted);">🧵 ${escapeHtml(d.tailorName||"")}${d.upazila ? " · "+escapeHtml(d.upazila) : ""}</div>
+        ${hbMkName({ __marketId:d.marketId }) ? `<div style="font-size:11px; color:var(--muted);">🏬 ${escapeHtml(hbMkName({ __marketId:d.marketId }))}</div>` : ""}
         <div style="font-weight:800; color:#f472b6; font-size:14px;">৳ ${escapeHtml(String(d.price))} <span style="font-size:10.5px; font-weight:600; color:var(--muted);">মজুরি</span></div>
         ${hbSocialIcons(d)}
         <button type="button" data-tlr-order="${escapeHtml(d.id)}" style="margin-top:auto; border:0; border-radius:10px; padding:8px 0; background:#be185d; color:#fff; font-weight:800; font-family:inherit; font-size:12.5px; cursor:pointer;">🧵 অর্ডার দিন</button>
       </div>
-    </div>`).join("") + `</div>`;
+    </div>`) + `</div>`;
   box.querySelectorAll("[data-tlr-order]").forEach(b=> b.addEventListener("click", ()=>
     tlrOpenOrder(b.dataset.tlrOrder)));
   // 🤏 দর্জির ডিজাইনের ছবিতে চাপলে ফুল-স্ক্রিনে খোলে, দুই আঙুলে জুম করা যায়
@@ -5467,7 +5474,10 @@ function rstRender(){
       return;
     }
     box.innerHTML = (rstCat ? '<div style="margin-bottom:10px;"><span style="display:inline-flex; align-items:center; gap:8px; background:rgba(230,126,34,0.22); color:#ffb703; border:1px solid rgba(255,183,3,0.45); border-radius:20px; padding:6px 12px; font-weight:800; font-size:12px;">🍴 ' + escapeHtml(rstCat) + ' <button type="button" onclick="rstCatSet(\'\')" style="border:0; background:transparent; color:#ffd166; font-weight:800; cursor:pointer; font-family:inherit; padding:0;">✕</button></span></div>' : '')
-      + '<div class="pGrid">' + shown.map((f, i)=> rmFoodCardHTML(f, i)).join("") + '</div>';
+      + '<div class="pGrid">' + ((rstArea.d || rstArea.u || rstArea.m)
+          ? hbGroupedHTML(shown, { mkId:f=> f.__rst.marketId, mkName:f=> hbMkName({ __marketId:f.__rst.marketId }), shopId:f=> f.__rst.id, shopName:f=> f.__rst.name || "রেস্টুরেন্ট",
+              area:f=> f.__rst.upazila || "", card:rmFoodCardHTML, icon:"🍽️", shopWord:"রেস্টুরেন্ট", itemWord:"টি খাবার" })
+          : shown.map((f, i)=> rmFoodCardHTML(f, i)).join("")) + '</div>';
   };
   if(!need.length){ paint(); return; }
   box.innerHTML = '<div class="loadingMsg">খাবার আনা হচ্ছে...</div>';
@@ -5563,6 +5573,7 @@ function rmFoodCardHTML(f, idx){
       <div class="pCardBody">
         <div class="pCardName" onclick="rmOpenFoodDetail('${escapeHtml(String(f.id))}'${rq})">${escapeHtml(f.name || "খাবার")}</div>
         <span class="mfShopTag"${f.__rst ? ` onclick="event.stopPropagation(); rstOpenById('${escapeHtml(String(f.__rst.id))}')" style="cursor:pointer;"` : ""}>🍽️ ${escapeHtml((R && R.name) || "রেস্টুরেন্ট")}</span>
+        ${(()=>{ const __mk = hbMkName({ __marketId: R && R.marketId }); return __mk ? `<div class="mfCardArea" style="font-size:10.5px; white-space:normal;">🏬 ${escapeHtml(__mk)}</div>` : ""; })()}
         ${f.cat ? `<div class="mfCardArea">${escapeHtml(f.cat)}</div>` : ""}
         <div class="pCardPriceRow">
           <span class="pCardPrice">${rmMoney(price)}</span>
@@ -8713,7 +8724,7 @@ async function hbEkaLoadProducts(){
           || "৳";
         return hbPubDocs(qs).map((d)=> ({
           ...d.data(), id: d.id,
-          __shopId: shop.id, __shopName: shop.name || shop.shopName || "দোকান",
+          __shopId: shop.id, __shopName: shop.name || shop.shopName || "দোকান", __marketId: shop.marketId || null,
           __shopArea: shop.upazila || shop.district || "", __shopIsOpen: shop.isShopOpen !== false, __cur: cur,
         }));
       }catch(e){ console.warn("Ekadashi special: shop stock load failed", shop.id, e); return []; }
@@ -8742,7 +8753,8 @@ function hbEkaRenderGrid(){
   if(list.length === 0){
     gridEl.innerHTML = "<div class='mfEmpty'>এই ক্যাটাগরিতে এখনো কোনো পণ্য নেই।<br>☰ মেনু থেকে অন্য ঘর দেখুন।</div>";
   }else{
-    gridEl.innerHTML = list.map((p, idx)=> mfCardHTML(p, idx)).join("");
+    gridEl.innerHTML = hbGroupedHTML(list, { mkId:p=> p.__marketId, mkName:p=> hbMkName(p), shopId:p=> p.__shopId, shopName:p=> p.__shopName || "দোকান",
+      area:p=> p.__shopArea, card:mfCardHTML, icon:"🏪", shopWord:"দোকান", itemWord:"টি পণ্য" });
   }
   hbEkaUpdateCartBar();
 }
@@ -12870,6 +12882,26 @@ window.mfAddToCartAnimated = function(btn, productId, productName, price, shopId
   mfBounceCartIcon();
 };
 
+/* 🧭 ক্রেতার সুবিধায়: বাজার → দোকান → পণ্য, হেডার দিয়ে ভাগ করে দেখানো (রেস্টুরেন্ট / সেলাই ঘর / একাদশী স্পেশাল)।
+   o = { mkId, mkName, shopId, shopName, area, card(p,idx), icon, shopWord, itemWord } — প্রথম যেভাবে এসেছে সেই ক্রম থাকে */
+function hbGroupedHTML(items, o){
+  const mk = new Map(); let idx = 0, html = "";
+  items.forEach(p=>{
+    const mid = o.mkId(p) || "";
+    if(!mk.has(mid)) mk.set(mid, { name: o.mkName(p) || "অন্য বাজার", area: o.area(p) || "", shops: new Map() });
+    const g = mk.get(mid), sid = o.shopId(p);
+    if(!g.shops.has(sid)) g.shops.set(sid, { name: o.shopName(p) || "—", items: [] });
+    g.shops.get(sid).items.push(p);
+  });
+  mk.forEach(g=>{
+    html += `<div style="grid-column:1 / -1; margin:14px 0 2px; padding:10px 14px; border-radius:14px; background:linear-gradient(135deg,rgba(255,209,102,0.22),rgba(245,158,11,0.10)); border:1px solid rgba(255,209,102,0.45); font-weight:800; font-size:15px; color:#ffd166;">🏬 ${escapeHtml(g.name)}<span style="display:block; font-size:11px; font-weight:600; opacity:.8; color:#fff8e8; margin-top:2px;">${g.area ? "📍 "+escapeHtml(g.area)+" · " : ""}${g.shops.size}টি ${o.shopWord}</span></div>`;
+    g.shops.forEach(sh=>{
+      html += `<div style="grid-column:1 / -1; margin:6px 2px 0; padding:4px 4px 6px; border-bottom:1px solid rgba(255,209,102,0.25); font-weight:800; font-size:13.5px;">${o.icon} ${escapeHtml(sh.name)} <span style="font-weight:600; font-size:11px; opacity:.7;">· ${sh.items.length}${o.itemWord}</span></div>`;
+      sh.items.forEach(p=>{ html += o.card(p, idx++); });
+    });
+  });
+  return html;
+}
 /* 🏬 পণ্যটা কোন বাজারের — বাজারের নাম (markets তালিকা থেকে) */
 function hbMkName(p){
   try{ if(p.__marketName) return String(p.__marketName);
