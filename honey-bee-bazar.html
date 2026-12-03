@@ -3561,7 +3561,7 @@
       </div>
       </div>
       <label style="display:block; font-size:11.5px; color:var(--muted); margin-bottom:6px; font-weight:700;">📞 যোগাযোগ নম্বর *</label>
-      <input type="tel" id="hbCartPhoneInput" placeholder="01XXXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:14px;">
+      <input type="tel" inputmode="tel" autocomplete="tel" id="hbCartPhoneInput" placeholder="01XXXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:14px;">
       <!-- 🧾 দামের হিসাব — ডেলিভারি চার্জ সার্ভার থেকে আসে (quoteDelivery) -->
       <div id="hbCartBill" style="font-size:12.5px; border-top:1px dashed var(--border); padding-top:10px; margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>পণ্যের মূল্য</span><span id="hbCartItemsTotalTxt">৳ 0</span></div>
@@ -15249,9 +15249,13 @@ $("hbCartCheckoutBtn").addEventListener("click", async ()=>{
   const __pickup = !!(__priv && __priv.mode === "pickup");
 
   const deliveryAddress = __pickup ? "🏪 দোকান থেকে নিজে তুলে নেবেন" : $("hbCartAddressInput").value.trim();
-  const deliveryPhone = $("hbCartPhoneInput").value.trim();
+  let deliveryPhone = $("hbCartPhoneInput").value.trim();
   if(!deliveryAddress){ alert("ডেলিভারি ঠিকানা লিখুন — রাইডার এই ঠিকানা দেখেই ডেলিভারি করবেন।"); return; }
   if(!deliveryPhone){ alert("যোগাযোগ নম্বর লিখুন।"); return; }
+  /* 📞 Android অটোফিল ঘরে নাম বসিয়ে দিলে (যেমন "Forid Alam") রাইডার ফোন করতে পারে না — তাই মোবাইল নম্বর যাচাই */
+  { const __ph = deliveryPhone.replace(/[০-৯]/g, d=> "০১২৩৪৫৬৭৮৯".indexOf(d)).replace(/[\s\-()]/g, "").replace(/^(\+?880|\+?88)(?=01)/, "");
+    if(!/^01[3-9]\d{8}$/.test(__ph)){ alert("সঠিক মোবাইল নম্বর লিখুন (যেমন 01712345678) — রাইডার এই নম্বরে ফোন করবেন।"); $("hbCartPhoneInput").focus(); return; }
+    deliveryPhone = __ph; }
 
   // 🚚 ডেলিভারি চার্জ — লোকেশন আর সার্ভারের হিসাব ছাড়া অর্ডার না (দোকান থেকে নিজে নিলে লাগে না)
   let __quote = { ok:true, totalCharge:0 };
@@ -15382,7 +15386,7 @@ async function hbPrefillCheckoutFromProfile(){
       const parts = [d.localReference, d.village, d.wardNo ? "ওয়ার্ড নং " + d.wardNo : null].filter(Boolean);
       $("hbCartAddressInput").value = parts.join(", ");
     }
-    if(d.phone && !$("hbCartPhoneInput").value.trim()) $("hbCartPhoneInput").value = d.phone;
+    if(d.phone && !$("hbCartPhoneInput").value.trim() && /^(\+?88)?01[3-9]\d{8}$/.test(String(d.phone).replace(/[\s\-]/g, ""))) $("hbCartPhoneInput").value = d.phone;
   }catch(e){ console.warn("checkout prefill failed:", e); }
 }
 
