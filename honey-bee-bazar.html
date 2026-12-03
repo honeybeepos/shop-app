@@ -3337,9 +3337,15 @@
         <span id="hmChatSettingsBtn" style="font-size:18px; cursor:pointer; color:var(--muted); padding:6px; flex-shrink:0;">⚙️</span>
       </div>
       <div id="hmChatMessages" style="flex:1; overflow-y:auto; padding:16px;"></div>
-      <div style="display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--border); flex-shrink:0;">
-        <input type="text" id="hmChatInput" placeholder="মেসেজ লিখুন..." style="flex:1; padding:12px; border-radius:20px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:14px;">
+      <div id="hmChatInputRow" style="display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--border); flex-shrink:0;">
+        <input type="text" id="hmChatInput" placeholder="মেসেজ লিখুন..." style="flex:1; min-width:0; padding:12px; border-radius:20px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:14px;">
+        <button id="hmChatMicBtn" type="button" aria-label="ভয়েস মেসেজ" title="ভয়েস মেসেজ" style="width:44px; height:44px; border-radius:50%; border:none; background:#34d399; color:#05261a; font-size:19px; cursor:pointer; flex-shrink:0;">🎤</button>
         <button id="hmChatSendBtn" style="width:44px; height:44px; border-radius:50%; border:none; background:var(--amber); color:var(--bg1); font-size:17px; cursor:pointer; font-family:inherit; flex-shrink:0;">➤</button>
+      </div>
+      <div id="hmChatRecBar" style="display:none; align-items:center; gap:10px; padding:12px 16px; border-top:1px solid var(--border); flex-shrink:0;">
+        <button id="hmChatRecCancel" type="button" style="padding:11px 14px; border-radius:20px; border:1px solid var(--border); background:transparent; color:#fca5a5; cursor:pointer; font-family:inherit;">✕ বাতিল</button>
+        <div style="flex:1; text-align:center; color:#fff8e8; font-size:13px;">🔴 <span id="hmChatRecTime"></span></div>
+        <button id="hmChatRecSend" type="button" style="padding:11px 16px; border-radius:20px; border:none; background:var(--amber); color:var(--bg1); font-weight:800; cursor:pointer; font-family:inherit;">➤ পাঠান</button>
       </div>
     </div>
 
@@ -10667,6 +10673,8 @@ function hmActuallyOpenChat(otherUid, otherUsername, otherName, chatId){
       if(qs.empty){
         messagesEl.innerHTML = '<div style="text-align:center; color:var(--muted); padding:20px 0; font-size:12.5px;">এখনো কোনো মেসেজ নেই — প্রথম মেসেজটা পাঠান।</div>';
       }else{
+        const oldVoices = {};
+        messagesEl.querySelectorAll(".hmMsgBubble audio.hmVoice").forEach(a=>{ oldVoices[a.parentElement.dataset.mid] = a; });
         messagesEl.innerHTML = qs.docs.map(d=>{
           const m = d.data();
           const isMine = m.senderUid === currentCustomer.uid;
@@ -10678,7 +10686,9 @@ function hmActuallyOpenChat(otherUid, otherUsername, otherName, chatId){
             <div style="display:flex; justify-content:${isMine ? "flex-end" : "flex-start"}; margin-bottom:14px;">
               <div class="hmMsgBubble" data-mid="${d.id}" data-mine="${isMine}" style="position:relative; max-width:75%; background:${isMine ? "var(--amber)" : "rgba(255,255,255,0.08)"}; color:${isMine ? "var(--bg1)" : "#eee"}; padding:9px 13px; border-radius:16px; ${isMine ? "border-bottom-right-radius:4px;" : "border-bottom-left-radius:4px;"} user-select:none; -webkit-user-select:none;">
                 ${m.byMou ? `<div style="font-size:10.5px; font-weight:800; color:${isMine ? "var(--bg1)" : "var(--amber)"}; margin-bottom:3px;">🐝 মৌ উত্তর দিয়েছে${isMine ? " (আপনি অনলাইনে ছিলেন না)" : " — মালিক এখন অনলাইনে নেই"}</div>` : ""}
-                <div style="font-size:14px; line-height:1.4;">${escapeHtml(m.text||"")}</div>
+                ${vcSafe(m.audio)
+                  ? `<audio class="hmVoice" controls preload="metadata" src="${m.audio}" style="display:block; width:230px; max-width:100%; height:38px;"></audio><div style="font-size:11px; margin-top:2px;">🎤 ভয়েস মেসেজ${m.audioSec ? " · " + vcFmt(Number(m.audioSec)||0) : ""}</div>`
+                  : `<div style="font-size:14px; line-height:1.4;">${escapeHtml(m.text||"")}</div>`}
                 <div style="font-size:9.5px; opacity:0.7; margin-top:3px; text-align:right;">${timeTxt}${editedTxt}</div>
                 ${reactionBadge}
               </div>
@@ -10687,6 +10697,7 @@ function hmActuallyOpenChat(otherUid, otherUsername, otherName, chatId){
 
         // 🤏 মেসেজের ওপর চেপে ধরে রাখলে (long-press) একটা প্যানেল ভেসে ওঠে —
         // নিজের মেসেজে রিয়েকশন + ✏️ এডিট + 🗑️ মুছুন, অন্যদের মেসেজে শুধু রিয়েকশন
+        messagesEl.querySelectorAll(".hmMsgBubble audio.hmVoice").forEach(a=>{ const old = oldVoices[a.parentElement.dataset.mid]; if(old) a.replaceWith(old); });
         messagesEl.querySelectorAll(".hmMsgBubble").forEach(bubble=>{
           let holdTimer = null;
           const mid = bubble.dataset.mid;
@@ -10710,6 +10721,7 @@ function hmActuallyOpenChat(otherUid, otherUsername, otherName, chatId){
 }
 
 $("hmChatThreadBack").addEventListener("click", ()=>{
+  vcStop(false); // 🎤 চলতে থাকা রেকর্ডিং বাতিল
   $("hmChatThread").style.display = "none";
   if(hmMessagesUnsub){ hmMessagesUnsub(); hmMessagesUnsub = null; }
   hmStopPrivacyCleanup();
@@ -10841,6 +10853,7 @@ function hmShowReactionPicker(messageId, bubbleEl, isMine){
       <span class="hmDeleteMsgOpt" style="font-size:16px; cursor:pointer;">🗑️</span>`;
   }
   picker.innerHTML = html;
+  if(bubbleEl.querySelector("audio")) picker.querySelector(".hmEditMsgOpt")?.remove(); // 🎤 ভয়েস মেসেজে এডিট নেই
   // 📌 পিকার স্ক্রিনের বাইরে যেত (ডানদিকের মেসেজে কেটে যেত) — এখন বাবলের উপরে বসে, কিন্তু স্ক্রিনের ভেতরেই আটকে থাকে
   document.body.appendChild(picker);
   (function placePicker(){
@@ -10954,6 +10967,52 @@ async function hmSendMessage(){
   }
 }
 $("hmChatSendBtn").addEventListener("click", hmSendMessage);
+
+/* 🎤 মেসেঞ্জারের ভয়েস মেসেজ — নিচের vcStart/vcStop রেকর্ডারই ব্যবহার হয় */
+async function hmSendVoice(url, sec, to){
+  try{
+    const [myDoc, otherDoc] = await Promise.all([
+      db.collection("messengerUsers").doc(currentCustomer.uid).get(),
+      db.collection("messengerUsers").doc(to.otherUid).get()
+    ]);
+    if(((myDoc.exists && myDoc.data().blockedUsers) || []).includes(to.otherUid)){
+      alert("আপনি এই বন্ধুকে ব্লক করেছেন — মেসেজ পাঠাতে হলে আগে আনব্লক করুন।"); return;
+    }
+    if(((otherDoc.exists && otherDoc.data().blockedUsers) || []).includes(currentCustomer.uid)){
+      alert("এই ব্যবহারকারী আপনাকে ব্লক করেছেন, তাই মেসেজ পাঠানো যাচ্ছে না।"); return;
+    }
+  }catch(e){ console.warn("block check failed:", e); }
+  try{
+    const chatRef = db.collection("messengerChats").doc(to.chatId);
+    const msgData = {
+      senderUid: currentCustomer.uid,
+      text: "🎤 ভয়েস মেসেজ", audio: url, audioSec: sec,
+      timestamp: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if(to.mode === "privacy") msgData.expiresAt = firebase.firestore.Timestamp.fromMillis(Date.now() + to.duration*1000);
+    await chatRef.collection("messages").add(msgData);
+    await chatRef.set({
+      lastMessage: to.mode === "privacy" ? "🔐 একটা মেসেজ" : "🎤 ভয়েস মেসেজ",
+      lastMessageAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  }catch(e){ console.error("voice send failed:", e); alert("ভয়েস পাঠানো যায়নি: " + e.message); }
+}
+$("hmChatMicBtn").addEventListener("click", ()=>{
+  if(!hmCurrentChatId) return;
+  const to = { chatId: hmCurrentChatId, otherUid: hmCurrentOtherUid, mode: hmCurrentChatMode, duration: hmCurrentPrivacyDuration };
+  vcStart({
+    onStart(){
+      // অনুমতি দেওয়ার আগেই চ্যাট থেকে বের হয়ে গেলে রেকর্ডিং বাতিল
+      if($("hmChatThread").style.display === "none" || hmCurrentChatId !== to.chatId){ vcStop(false); return; }
+      $("hmChatInputRow").style.display = "none"; $("hmChatRecBar").style.display = "flex";
+    },
+    onTick(sec){ $("hmChatRecTime").textContent = vcFmt(sec) + " / " + vcFmt(VC_MAX_SEC); },
+    onEnd(){ $("hmChatRecBar").style.display = "none"; $("hmChatInputRow").style.display = "flex"; },
+    onDone(url, sec){ hmSendVoice(url, sec, to); }
+  });
+});
+$("hmChatRecSend").addEventListener("click", ()=> vcStop(true));
+$("hmChatRecCancel").addEventListener("click", ()=> vcStop(false));
 $("hmChatInput").addEventListener("keypress", (e)=>{ if(e.key === "Enter") hmSendMessage(); });
 
 // 🔤 ইউজারনেম পরিষ্কার করা — শুধু ছোট হাতের অক্ষর, সংখ্যা, আন্ডারস্কোর
