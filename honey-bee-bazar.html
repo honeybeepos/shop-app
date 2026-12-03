@@ -975,6 +975,7 @@
     <div style="overflow:hidden; flex:1;" id="appHeaderTextWrap">
       <h1 class="slideText" id="appHeaderTitle">Honey Bee Bazar</h1>
       <p id="appHeaderTagline">আপনার এলাকার সবকিছু, এক জায়গায়</p>
+      <button type="button" id="hdrRegBtn">🔁 নিয়মিত তালিকা<small>যে জিনিস রোজ কেনেন, একবার রেখে দিন</small></button>
       <button type="button" id="hdrTlrAreaBtn">📍 এলাকার দর্জি খুঁজুন ▾</button>
       <button type="button" id="hdrRstAreaBtn">📍 এলাকা বেছে রেস্টুরেন্ট খুঁজুন ▾</button>
       <button type="button" id="hdrAmbAreaBtn">📍 এলাকা বেছে অ্যাম্বুলেন্স খুঁজুন ▾</button>
@@ -4113,6 +4114,7 @@ function showScreen(id){
   document.body.classList.toggle("mfLight", id === "screenMarketFeed" || id === "screenMarkets");
   document.body.classList.toggle("rstActive", id === "screenRestaurant");
   document.body.classList.toggle("tlrActive", id === "screenTailor");
+  document.body.classList.toggle("favActive", id === "screenFavorites"); // 🔁 নিয়মিত তালিকার বাটন
   document.body.classList.toggle("trpActive", id === "screenTransport");
   document.body.classList.toggle("phActive", id === "screenMedicalEquipment");
   document.body.classList.toggle("ambActive", id === "screenAmbulance");
@@ -13818,6 +13820,7 @@ window.hbOpenMarketProductDetail = function(shopId, productId){
         <button ${outOfStock ? "disabled" : ""} onclick="mfAddToCartAnimated(this,'${p.id}','${safeName}',${om.finalPrice},'${p.__shopId}','${safeShopName}','${vColor}','${vSize}')" style="flex:1; padding:13px; border:1px solid var(--amber); border-radius:12px; background:transparent; color:var(--amber); font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; opacity:${outOfStock?"0.5":"1"};">🛒 Add to Cart</button>
         <button ${outOfStock ? "disabled" : ""} onclick="addToCart('${p.id}','${safeName}',${om.finalPrice},{shopId:'${p.__shopId}',shopName:'${safeShopName}'},'${vColor}','${vSize}'); if(typeof hbEndProductViewTimer==='function') hbEndProductViewTimer(); $('hbProductDetailModal').style.display='none'; hbOpenCart();" style="flex:1; padding:13px; border:none; border-radius:12px; background:linear-gradient(135deg, var(--amber), var(--gold)); color:#1a1206; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; opacity:${outOfStock?"0.5":"1"};">${buyLabel}</button>
       </div>
+      ${isVariant || p.private ? '' : `<button type="button" onclick="hbRegAdd('${p.__shopId}','${p.id}')" style="width:100%; margin-top:10px; padding:11px; border-radius:12px; border:1px dashed rgba(255,209,102,.6); background:transparent; color:var(--amber); font-family:inherit; font-weight:800; font-size:13px; cursor:pointer;">🔁 নিয়মিত তালিকায় রাখুন</button>`}
       ${hbLikeCommentHTML('detail')}
       <div id="mfDetailRelated"></div>
     `;
@@ -18988,6 +18991,177 @@ if(document.visibilityState === "visible") __startHeartbeat();
   (mq.addEventListener ? mq.addEventListener("change", build) : mq.addListener(build));
 })();
 </script>
+<style>
+/* 🔁 নিয়মিত তালিকা — Favorite পাতার হেডারে চোখে পড়ার মতো বাটন (আগের "Honey Bee Bazar / আপনার এলাকার সবকিছু" লেখার জায়গায়) */
+#hdrRegBtn{display:none; width:100%; border:0; border-radius:14px; padding:11px 12px; font-family:inherit; font-weight:800; font-size:14.5px; line-height:1.25; color:#1a1206; text-align:center; cursor:pointer;
+  background:linear-gradient(135deg,#ffd166,#f59e0b); box-shadow:0 0 0 0 rgba(255,209,102,.6); animation:hbRegPulse 1.8s infinite;}
+#hdrRegBtn small{display:block; font-size:10.5px; font-weight:700; opacity:.8; margin-top:1px;}
+body.favActive #hdrRegBtn{display:block;}
+body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
+@keyframes hbRegPulse{0%{box-shadow:0 0 0 0 rgba(255,209,102,.55);}70%{box-shadow:0 0 0 12px rgba(255,209,102,0);}100%{box-shadow:0 0 0 0 rgba(255,209,102,0);}}
+</style>
+<script>
+/* 🔁 নিয়মিত তালিকা (Regular Order List) =========================================
+   ক্রেতা যে পণ্যগুলো প্রতিবার কেনেন (চাল, ডাল, তেল…) সেগুলো একবার তালিকায় রাখেন;
+   পরে টিক দিয়ে বেছে (আজ যেটা লাগবে না, টিক সরিয়ে) এক ক্লিকে সব Cart-এ নেন, তারপর আগের মতোই Cart থেকে অর্ডার নিশ্চিত করেন।
+   • সংরক্ষণ: customers/{uid}.regularList = [{ sid, pid, name, shopName, qty, unit }] (নিজের ডকুমেন্ট — আলাদা rules লাগে না)
+   • দাম/স্টক/দোকান খোলা-বন্ধ প্রতিবার আজকের আসল অবস্থা থেকে আসে (সংরক্ষিত পুরনো দাম নয়)
+   • Cart-এ ঢোকানো বিদ্যমান addToCart()/hbCartQtyChange() দিয়েই — নতুন cart-লজিক নেই */
+(function(){
+  var skip = {};            // আজকের জন্য বাদ (শুধু এই খোলায়; তালিকা অটুট থাকে)
+  var liveCache = {};       // "sid|pid" → { p, open }
+  var showAdd = false;
+  function bn(n){ return String(n).replace(/\d/g, function(d){ return '০১২৩৪৫৬৭৮৯'[d]; }); }
+  function esc(s){ return (typeof escapeHtml === 'function') ? escapeHtml(s==null?'':String(s)) : String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function toast(m){ try{ if(typeof hbToastLite==='function') return hbToastLite(m); }catch(e){} try{ alert(m); }catch(e){} }
+  function list(){ return (currentCustomer && Array.isArray(currentCustomer.regularList)) ? currentCustomer.regularList : []; }
+  function key(it){ return it.sid + '|' + it.pid; }
+  function save(){
+    if(!currentCustomer) return;
+    db.collection('customers').doc(currentCustomer.uid).set({ regularList: list() }, { merge:true }).catch(function(){ toast('সংরক্ষণ হয়নি — ইন্টারনেট দেখুন'); });
+    paintBtn();
+  }
+  function paintBtn(){
+    var b = document.getElementById('hdrRegBtn'); if(!b) return;
+    var n = list().length;
+    b.innerHTML = '🔁 নিয়মিত তালিকা' + (n ? ' (' + bn(n) + 'টি)' : '') + '<small>' + (n ? 'টিক দিন, এক ক্লিকে অর্ডার' : 'যে জিনিস রোজ কেনেন, একবার রেখে দিন') + '</small>';
+  }
+  async function live(it){
+    var k = key(it); if(liveCache[k]) return liveCache[k];
+    var p = (typeof marketFeedProducts !== 'undefined' && Array.isArray(marketFeedProducts)) ? marketFeedProducts.find(function(x){ return x.id === it.pid && x.__shopId === it.sid; }) : null;
+    var open = p ? p.__shopIsOpen !== false : true;
+    if(!p){
+      try{
+        var d = await db.collection('shops').doc(it.sid).collection('publicStock').doc(it.pid).get();
+        if(d.exists){
+          p = Object.assign({}, d.data(), { id:d.id, __shopId:it.sid });
+          var sd = await db.collection('shops').doc(it.sid).get();
+          if(sd.exists){ var s = sd.data(); open = s.isShopOpen !== false; p.__shopName = s.name || s.shopName || it.shopName; p.__cur = s.currencySymbol || '৳'; }
+        }
+      }catch(e){}
+    }
+    return (liveCache[k] = { p:p, open:open });
+  }
+  function status(L){
+    if(!L.p) return { ok:false, why:'পণ্যটা আর পাওয়া যাচ্ছে না' };
+    if(L.p.productType === 'variant' && L.p.variants && L.p.variants.length) return { ok:false, why:'রং/সাইজ বাছতে হবে — পণ্যের পাতা থেকে নিন' };
+    if(!L.open) return { ok:false, why:'দোকান এখন বন্ধ' };
+    var q = Number(L.p.stockQty); if(!isNaN(q) && q <= 0) return { ok:false, why:'স্টক নেই' };
+    return { ok:true, why:'' };
+  }
+  function price(L){ try{ return Number(hbGetOfferMeta(L.p).finalPrice) || 0; }catch(e){ return Number(L.p && L.p.price) || 0; } }
+
+  async function render(){
+    var m = document.getElementById('hbRegModal'); if(!m) return;
+    var body = document.getElementById('hbRegBody'), foot = document.getElementById('hbRegFoot');
+    var L0 = list();
+    if(!L0.length && !showAdd){
+      body.innerHTML = '<div style="text-align:center; padding:34px 18px; opacity:.85; line-height:1.7;"><div style="font-size:44px;">🔁</div><b>তালিকা এখনো ফাঁকা</b><br>যে জিনিস প্রতিবার কেনেন (চাল, ডাল, তেল…),<br>পণ্যের পাতায় <b>"🔁 নিয়মিত তালিকায় রাখুন"</b> চাপুন।<br>অথবা নিচের <b>➕ যোগ করুন</b> দিয়ে প্রিয় পণ্য থেকে নিন।</div>' + addBtnHtml();
+      foot.innerHTML = ''; wireAdd(); return;
+    }
+    body.innerHTML = '<div class="loadingMsg">আজকের দাম ও স্টক দেখা হচ্ছে...</div>';
+    var rows = await Promise.all(L0.map(async function(it){ var l = await live(it); return { it:it, l:l, st:status(l) }; }));
+    if(!document.getElementById('hbRegModal')) return;
+    var by = {}, order = [];
+    rows.forEach(function(r){ if(!by[r.it.sid]){ by[r.it.sid] = []; order.push(r.it.sid); } by[r.it.sid].push(r); });
+    var total = 0, count = 0, html = '';
+    order.forEach(function(sid){
+      var g = by[sid], sname = (g[0].l.p && g[0].l.p.__shopName) || g[0].it.shopName || 'দোকান';
+      html += '<div style="margin:12px 2px 4px; padding:4px 4px 6px; border-bottom:1px solid rgba(255,209,102,0.3); font-weight:800; font-size:13.5px;">🏪 ' + esc(sname) + '</div>';
+      g.forEach(function(r){
+        var on = r.st.ok && !skip[key(r.it)], pr = r.l.p ? price(r.l) : 0, cur = (r.l.p && r.l.p.__cur) || '৳';
+        if(on){ total += pr * r.it.qty; count++; }
+        var unit = (r.l.p && r.l.p.unit === 'kg') ? '/কেজি' : '';
+        html += '<div style="display:flex; align-items:center; gap:10px; padding:10px 8px; border-radius:12px; margin:6px 0; background:rgba(255,255,255,0.05); ' + (r.st.ok ? '' : 'opacity:.55;') + '">'
+          + '<input type="checkbox" data-rg-on="' + esc(key(r.it)) + '" ' + (on ? 'checked' : '') + ' ' + (r.st.ok ? '' : 'disabled') + ' style="width:22px; height:22px; accent-color:#f59e0b; flex-shrink:0;">'
+          + '<div style="flex:1; min-width:0;"><div style="font-weight:800; font-size:14px;">' + esc(r.it.name) + '</div>'
+          + '<div style="font-size:12px; opacity:.8;">' + (r.st.ok ? cur + bn(pr) + unit : '<span style="color:#fbbf24;">⚠️ ' + esc(r.st.why) + '</span>') + '</div></div>'
+          + '<div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">'
+          + '<button type="button" data-rg-q="' + esc(key(r.it)) + '" data-d="-1" style="width:30px; height:30px; border-radius:50%; border:1px solid rgba(255,209,102,.5); background:transparent; color:#ffd166; font-size:18px; cursor:pointer;">−</button>'
+          + '<b style="min-width:22px; text-align:center;">' + bn(r.it.qty) + '</b>'
+          + '<button type="button" data-rg-q="' + esc(key(r.it)) + '" data-d="1" style="width:30px; height:30px; border-radius:50%; border:1px solid rgba(255,209,102,.5); background:transparent; color:#ffd166; font-size:18px; cursor:pointer;">+</button>'
+          + '<button type="button" data-rg-del="' + esc(key(r.it)) + '" title="তালিকা থেকে বাদ" style="border:0; background:transparent; font-size:17px; cursor:pointer; margin-left:2px;">🗑️</button></div></div>';
+      });
+    });
+    body.innerHTML = html + addBtnHtml();
+    foot.innerHTML = '<button type="button" id="hbRegGo" ' + (count ? '' : 'disabled') + ' style="width:100%; padding:14px; border:0; border-radius:14px; font-family:inherit; font-weight:800; font-size:15px; color:#1a1206; background:linear-gradient(135deg,#ffd166,#f59e0b); ' + (count ? '' : 'opacity:.45;') + '">🛒 ' + bn(count) + 'টি জিনিস কার্টে নিন · মোট ৳' + bn(total) + '</button>'
+      + '<div style="text-align:center; font-size:10.5px; opacity:.65; margin-top:6px;">টিক সরালে শুধু আজকের জন্য বাদ — তালিকা অটুট থাকে। অর্ডার নিশ্চিত Cart-এ।</div>';
+    wire(rows); wireAdd();
+  }
+  function addBtnHtml(){
+    var favs = (currentCustomer && currentCustomer.favoriteProducts) || [];
+    var have = {}; list().forEach(function(i){ have[i.pid] = 1; });
+    var pool = (typeof marketFeedProducts !== 'undefined' && Array.isArray(marketFeedProducts)) ? marketFeedProducts : [];
+    var cands = pool.filter(function(p){ return favs.indexOf(p.id) !== -1 && !have[p.id] && !p.private && !(p.productType === 'variant' && p.variants && p.variants.length); });
+    var h = '<div style="margin-top:16px;"><button type="button" id="hbRegAddToggle" style="width:100%; padding:11px; border-radius:12px; border:1px dashed rgba(255,209,102,.6); background:transparent; color:#ffd166; font-family:inherit; font-weight:800; font-size:13px; cursor:pointer;">➕ প্রিয় প্রোডাক্ট থেকে যোগ করুন</button>';
+    if(showAdd){
+      h += cands.length ? cands.map(function(p){ return '<div style="display:flex; align-items:center; gap:8px; padding:8px; margin-top:6px; border-radius:10px; background:rgba(255,255,255,0.05);"><div style="flex:1; min-width:0; font-size:13px;"><b>' + esc(p.name) + '</b><div style="font-size:11px; opacity:.7;">🏪 ' + esc(p.__shopName||'') + '</div></div><button type="button" data-rg-add="' + esc(p.__shopId + '|' + p.id) + '" style="border:0; border-radius:9px; padding:7px 12px; background:#f59e0b; color:#1a1206; font-weight:800; font-family:inherit; cursor:pointer;">যোগ</button></div>'; }).join('')
+        : '<div style="text-align:center; font-size:12px; opacity:.7; padding:10px;">যোগ করার মতো প্রিয় প্রোডাক্ট নেই — কোনো প্রোডাক্টে 🤍 দিন, অথবা পণ্যের পাতা থেকে "🔁 নিয়মিত তালিকায় রাখুন" চাপুন।</div>';
+    }
+    return h + '</div>';
+  }
+  function find(k){ return list().find(function(i){ return key(i) === k; }); }
+  function wire(rows){
+    var body = document.getElementById('hbRegBody');
+    body.querySelectorAll('[data-rg-on]').forEach(function(c){ c.onchange = function(){ var k = c.dataset.rgOn; if(c.checked) delete skip[k]; else skip[k] = 1; render(); }; });
+    body.querySelectorAll('[data-rg-q]').forEach(function(b){ b.onclick = function(){ var it = find(b.dataset.rgQ); if(!it) return; it.qty = Math.max(1, Math.min(99, it.qty + Number(b.dataset.d))); save(); render(); }; });
+    body.querySelectorAll('[data-rg-del]').forEach(function(b){ b.onclick = function(){ var k = b.dataset.rgDel; currentCustomer.regularList = list().filter(function(i){ return key(i) !== k; }); delete skip[k]; save(); render(); }; });
+    var go = document.getElementById('hbRegGo');
+    if(go) go.onclick = function(){
+      var n = 0;
+      rows.forEach(function(r){
+        if(!r.st.ok || skip[key(r.it)]) return;
+        var p = r.l.p, shopName = p.__shopName || r.it.shopName || 'দোকান';
+        addToCart(p.id, p.name, price(r.l), { shopId:r.it.sid, shopName:shopName });          // বিদ্যমান cart-ফাংশন
+        if(r.it.qty > 1) hbCartQtyChange(r.it.sid, p.id, r.it.qty - 1, null, null);
+        n++;
+      });
+      close(); toast('✅ ' + bn(n) + 'টি জিনিস Cart-এ উঠেছে — মোট দেখে অর্ডার নিশ্চিত করুন');
+      if(typeof hbOpenCart === 'function') hbOpenCart();
+    };
+  }
+  function wireAdd(){
+    var t = document.getElementById('hbRegAddToggle'); if(t) t.onclick = function(){ showAdd = !showAdd; render(); };
+    document.querySelectorAll('#hbRegBody [data-rg-add]').forEach(function(b){ b.onclick = function(){ var a = b.dataset.rgAdd.split('|'); window.hbRegAdd(a[0], a[1], true); render(); }; });
+  }
+  function close(){ var m = document.getElementById('hbRegModal'); if(m) m.remove(); }
+  function open(){
+    if(!currentCustomer){ alert('নিয়মিত তালিকা ব্যবহার করতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।'); return; }
+    close(); skip = {}; liveCache = {}; showAdd = false;
+    var m = document.createElement('div'); m.id = 'hbRegModal';
+    m.style.cssText = 'position:fixed; inset:0; z-index:99998; background:rgba(0,0,0,0.62); display:flex; align-items:flex-end; justify-content:center;';
+    m.innerHTML = '<div style="width:100%; max-width:520px; height:90vh; background:#1c1409; color:#fff8e8; border-radius:20px 20px 0 0; display:flex; flex-direction:column; font-family:inherit;">'
+      + '<div style="display:flex; align-items:center; padding:14px 16px; border-bottom:1px solid rgba(255,209,102,0.25);"><div style="flex:1;"><div style="font-weight:800; font-size:16px;">🔁 নিয়মিত তালিকা</div><div style="font-size:11px; opacity:.65;">রোজকার জিনিস — টিক দিন, এক ক্লিকে Cart-এ</div></div><button id="hbRegClose" style="background:none; border:none; color:inherit; font-size:24px; cursor:pointer;">✕</button></div>'
+      + '<div id="hbRegBody" style="flex:1; overflow-y:auto; padding:6px 14px 16px;"></div>'
+      + '<div id="hbRegFoot" style="padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px)); border-top:1px solid rgba(255,209,102,0.25);"></div></div>';
+    document.body.appendChild(m);
+    document.getElementById('hbRegClose').onclick = close;
+    m.addEventListener('click', function(e){ if(e.target === m) close(); });
+    render();
+  }
+  // পণ্যের পাতা/প্রিয় তালিকা থেকে যোগ
+  window.hbRegAdd = function(sid, pid, quiet){
+    if(!currentCustomer){ alert('আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।'); return; }
+    var p = (typeof marketFeedProducts !== 'undefined' && Array.isArray(marketFeedProducts)) ? marketFeedProducts.find(function(x){ return x.id === pid && x.__shopId === sid; }) : null;
+    if(!p){ toast('পণ্যটা খুঁজে পাওয়া যায়নি'); return; }
+    if(p.productType === 'variant' && p.variants && p.variants.length){ toast('রং/সাইজওয়ালা পণ্য নিয়মিত তালিকায় রাখা যায় না'); return; }
+    if(p.private){ toast('🔒 গোপনীয় পণ্য নিয়মিত তালিকায় রাখা যায় না'); return; }
+    if(!currentCustomer.regularList) currentCustomer.regularList = [];
+    if(list().some(function(i){ return i.sid === sid && i.pid === pid; })){ if(!quiet) toast('এটা আগে থেকেই তালিকায় আছে'); return; }
+    list().push({ sid:sid, pid:pid, name:p.name || 'পণ্য', shopName:p.__shopName || '', qty:1, unit:p.unit || '' });
+    save();
+    if(!quiet) toast('🔁 নিয়মিত তালিকায় যোগ হয়েছে — Favorite পাতার উপরের বাটনে দেখুন');
+  };
+  window.hbRegOpen = open;
+  function init(){
+    var b = document.getElementById('hdrRegBtn'); if(b) b.onclick = function(e){ e.stopPropagation(); open(); };
+    paintBtn();
+  }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  setInterval(function(){ if(document.body.classList.contains('favActive')) paintBtn(); }, 1500);
+})();
+</script>
+
 <script>window.OC_ROLE='customer';</script>
 <script>
 /* 💬 অর্ডার-চ্যাট (Order Chat) ==================================================
