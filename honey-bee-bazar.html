@@ -3680,19 +3680,19 @@
 
       <div id="menuProfileEditForm">
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">পুরো নাম</label>
-        <input type="text" id="menuProfileFullName" placeholder="আপনার পুরো নাম" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
+        <input type="text" autocomplete="name" id="menuProfileFullName" placeholder="আপনার পুরো নাম" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
 
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">মোবাইল নম্বর</label>
-        <input type="text" id="menuProfilePhone" placeholder="017XXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
+        <input type="tel" inputmode="tel" autocomplete="tel" id="menuProfilePhone" placeholder="017XXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
 
         <div style="display:flex; gap:8px; margin-bottom:12px;">
           <div style="flex:1;">
             <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">গ্রাম/এলাকা</label>
-            <input type="text" id="menuProfileVillage" placeholder="গ্রাম/এলাকা" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px;">
+            <input type="text" autocomplete="off" id="menuProfileVillage" placeholder="গ্রাম/এলাকা" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px;">
           </div>
           <div style="width:100px;">
             <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">ওয়ার্ড নং</label>
-            <input type="text" id="menuProfileWardNo" placeholder="নং" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px;">
+            <input type="text" autocomplete="off" id="menuProfileWardNo" placeholder="নং" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px;">
           </div>
         </div>
 
@@ -3710,10 +3710,10 @@
         </div>
 
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">কর্তার নাম (পিতা/স্বামীর নাম)</label>
-        <input type="text" id="menuProfileMemberName" placeholder="যেমনঃ পিতা/স্বামীর নাম" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
+        <input type="text" autocomplete="off" id="menuProfileMemberName" placeholder="যেমনঃ পিতা/স্বামীর নাম" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:12px;">
 
         <label style="display:block; font-size:11px; color:var(--muted); margin-bottom:4px;">স্থানীয় পরিচিতি (ঘর চেনার জন্য)</label>
-        <input type="text" id="menuProfileLocalReference" placeholder="যেমনঃ মাস্টার বাড়ি" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:16px;">
+        <input type="text" autocomplete="off" id="menuProfileLocalReference" placeholder="যেমনঃ মাস্টার বাড়ি" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:16px;">
 
         <button id="menuProfileSaveBtn" style="width:100%; padding:12px; border:none; border-radius:12px; font-weight:800; font-size:13.5px; cursor:pointer; font-family:inherit; background:linear-gradient(135deg, var(--amber), var(--gold)); color:var(--bg1);">💾 প্রোফাইল সেভ করুন</button>
       </div>
@@ -11180,7 +11180,7 @@ async function menuLoadProfileSection(){
     const doc = await db.collection("messengerUsers").doc(currentCustomer.uid).get();
     const d = doc.exists ? doc.data() : {};
     $("menuProfileFullName").value = d.fullName || "";
-    $("menuProfilePhone").value = d.phone || "";
+    $("menuProfilePhone").value = (d.phone && /^(\+?88)?01[3-9]\d{8}$/.test(String(d.phone).replace(/[\s\-]/g, ""))) ? d.phone : ""; // আগে ভুল করে নাম সেভ হয়ে থাকলে ঘর ফাঁকা — নতুন করে নম্বর দিন
     $("menuProfileVillage").value = d.village || "";
     $("menuProfileWardNo").value = d.wardNo || "";
     // 📍 জেলা সেট থাকলে সাথে সাথেই উপজেলার তালিকা বসিয়ে সেটাও সিলেক্ট করে
@@ -11207,8 +11207,12 @@ async function menuLoadProfileSection(){
 $("menuProfileSaveBtn").addEventListener("click", async ()=>{
   if(!currentCustomer) return;
   const fullName = $("menuProfileFullName").value.trim();
-  const phone = $("menuProfilePhone").value.trim();
+  let phone = $("menuProfilePhone").value.trim();
   if(!fullName || !phone){ alert("পুরো নাম ও মোবাইল নম্বর দিতে হবে।"); return; }
+  /* 📞 Android অটোফিল ঘরে নাম বসিয়ে দিলে (যেমন "Forid Alam") সেটা নম্বর হিসেবে সেভ হয়ে যেত — তাই যাচাই */
+  { const __ph = phone.replace(/[০-৯]/g, d=> "০১২৩৪৫৬৭৮৯".indexOf(d)).replace(/[\s\-()]/g, "").replace(/^(\+?880|\+?88)(?=01)/, "");
+    if(!/^01[3-9]\d{8}$/.test(__ph)){ alert("সঠিক মোবাইল নম্বর লিখুন (যেমন 01712345678)।"); $("menuProfilePhone").focus(); return; }
+    phone = __ph; }
 
   const btn = $("menuProfileSaveBtn");
   btn.disabled = true; btn.textContent = "সেভ হচ্ছে...";
@@ -19265,6 +19269,28 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 })();
 </script>
 
+<script>
+/* ⌨️ Android-এ কিবোর্ড খুললে যে ঘরে লিখছেন সেটা উপরে উঠে লুকিয়ে যেত (আংশিক কাটা পড়ত)।
+   এখন ঘরে ট্যাপ করলে কিবোর্ড ওঠার পর ঘরটা দেখা যায় এমন জায়গায় ঠিক করে দেওয়া হয়।
+   চ্যাট/নিয়মিত-তালিকার নিজস্ব পর্দা বাদ — ওগুলো নিজেরা সামলায়। */
+(function(){
+  function fix(t){
+    try{
+      t.scrollIntoView({ block:'center', behavior:'auto' });
+      var vv = window.visualViewport, vh = vv ? vv.height : window.innerHeight, r = t.getBoundingClientRect();
+      if(r.bottom > vh - 12) window.scrollBy(0, r.bottom - vh + 70);
+      else if(r.top < 90) window.scrollBy(0, r.top - 100);
+    }catch(e){}
+  }
+  document.addEventListener('focusin', function(e){
+    var t = e.target;
+    if(!t || !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if(t.closest && t.closest('#ocModal, #hbRegModal')) return;
+    setTimeout(function(){ fix(t); }, 280);   // কিবোর্ড ওঠার অ্যানিমেশন শেষে
+    setTimeout(function(){ fix(t); }, 650);   // ধীর ফোনে আবার একবার
+  });
+})();
+</script>
 <script>window.OC_ROLE='customer';</script>
 <script>
 /* 💬 অর্ডার-চ্যাট (Order Chat) ==================================================
