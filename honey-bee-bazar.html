@@ -666,19 +666,17 @@
 
   /* 💫 "আমার সুরক্ষা" কার্ড থেকে আভা বেরিয়ে হোমের সব কার্ডকে পেঁচিয়ে ধরে */
   .homeSvcGrid{ position:relative; }
-  .hbVine{ position:absolute; left:0; top:0; overflow:visible; pointer-events:none; z-index:4; }
-  .hbVine path{ fill:none; stroke-linecap:round; stroke-linejoin:round; }
-  .hbVine .glow{ stroke:#10b981; stroke-width:9; stroke-opacity:0.28; }
-  .hbVine .line{ stroke:#5eead4; stroke-width:2.5; }
-  .hbVine .glow, .hbVine .line{ stroke-dasharray:1000 1000; animation:hbVineGrow 110s linear infinite; }
-  .hbVine .head{ stroke:#eafff6; stroke-width:4.5; stroke-dasharray:18 2000; animation:hbVineHead 110s linear infinite; filter:drop-shadow(0 0 6px #3b82f6); }
   /* 🐝 ছোট মৌমাছি আভার মাথায় উড়ে উড়ে কার্ডগুলো পেঁচায় */
   .hbVineBee{ position:absolute; left:0; top:0; width:24px; height:24px; pointer-events:none; z-index:5; offset-rotate:0deg; offset-anchor:50% 50%; offset-distance:0%; animation:hbVineBee 110s linear infinite; }
-  .hbVineBee span{ display:block; font-size:19px; line-height:24px; text-align:center; filter:drop-shadow(0 0 5px rgba(255,209,102,0.9)); animation:hbBeeBuzz .35s ease-in-out infinite alternate; }
+  .hbVineBee{ overflow:visible; }
+  .hbVineBee .bz{ display:block; font-size:19px; line-height:24px; text-align:center; animation:hbBeeBuzz .35s ease-in-out infinite alternate; }
+  /* 🛍️ মৌমাছির পায়ে ঝোলানো ছোট শপিং ব্যাগ */
+  .hbVineBee .bag{ position:absolute; left:50%; top:19px; width:14px; margin-left:-7px; text-align:center; transform-origin:50% 0; animation:hbBagSwing 1.2s ease-in-out infinite alternate; }
+  .hbVineBee .bag::before{ content:''; display:block; width:1px; height:5px; margin:0 auto; background:rgba(255,224,150,0.9); }
+  .hbVineBee .bag i{ display:block; font-style:normal; font-size:11px; line-height:11px; }
+  @keyframes hbBagSwing{ from{ transform:rotate(-14deg); } to{ transform:rotate(14deg); } }
   @keyframes hbVineBee{ 0%{ offset-distance:0%; opacity:1; } 45.455%{ offset-distance:100%; opacity:1; } 59.091%{ offset-distance:100%; opacity:1; } 72.727%,100%{ offset-distance:100%; opacity:0; } }
   @keyframes hbBeeBuzz{ from{ transform:translateY(-2px) rotate(-8deg); } to{ transform:translateY(2px) rotate(8deg); } }
-  @keyframes hbVineGrow{ 0%{ stroke-dashoffset:1000; opacity:1; } 45.455%{ stroke-dashoffset:0; opacity:1; } 59.091%{ stroke-dashoffset:0; opacity:1; } 72.727%,100%{ stroke-dashoffset:0; opacity:0; } }
-  @keyframes hbVineHead{ 0%{ stroke-dashoffset:18; opacity:1; } 45.455%{ stroke-dashoffset:-982; opacity:1; } 46.5%,100%{ stroke-dashoffset:-1000; opacity:0; } }
   .surokkhaHomeCard .lbl{ color:#a7f3d0; font-weight:800; font-size:15.5px; }
   .surSub{ font-size:10.5px; color:rgba(255,255,255,0.7); margin-top:3px; }
 
@@ -19778,13 +19776,9 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 (function(){
   var grid = document.querySelector(".homeSvcGrid"), start = document.getElementById("jibonToriCard");
   if(!grid || !start) return;
-  var NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), last = "";
-  svg.setAttribute("class", "hbVine"); svg.setAttribute("aria-hidden", "true");
-  var paths = ["glow","line","head"].map(function(c){
-    var p = document.createElementNS(NS, "path"); p.setAttribute("class", c); p.setAttribute("pathLength", "1000"); svg.appendChild(p); return p;
-  });
-  grid.appendChild(svg);
-  var bee = document.createElement("div"); bee.className = "hbVineBee"; bee.setAttribute("aria-hidden", "true"); bee.innerHTML = "<span>🐝</span>";
+  var last = "";
+  var bee = document.createElement("div"); bee.className = "hbVineBee"; bee.setAttribute("aria-hidden", "true");
+  bee.innerHTML = '<span class="bz">🐝</span><span class="bag"><i>🛍️</i></span>';
   grid.appendChild(bee);
   function box(el){ return { x:el.offsetLeft+1.5, y:el.offsetTop+1.5, w:el.offsetWidth-3, h:el.offsetHeight-3 }; }
   // কার্ডের নিচের মাঝখান থেকে পুরো এক পাক; up হলে আরও আধা পাক গিয়ে উপরের মাঝখানে শেষ
@@ -19810,8 +19804,6 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     });
     if(d === last) return;
     last = d;
-    svg.setAttribute("width", grid.offsetWidth); svg.setAttribute("height", grid.offsetHeight);
-    paths.forEach(function(p){ p.setAttribute("d", d); });
     bee.style.offsetPath = 'path("' + d + '")';
   }
   if(window.ResizeObserver){
