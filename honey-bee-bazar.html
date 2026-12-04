@@ -1328,7 +1328,7 @@
           <div style="font-weight:800; font-size:13px; color:#ffd166;">🔊 ওয়াক্তের সময় আজান</div>
           <span id="hbAzanSwitch" role="switch" tabindex="0" style="width:42px; height:24px; border-radius:12px; background:#555; position:relative; cursor:pointer; flex:none; transition:background .2s;"><i style="position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .2s;"></i></span>
         </div>
-        <div style="font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.5;">আপনার এলাকার সময় অনুযায়ী আজান বাজবে। অ্যাপ খোলা বা পেছনে চালু থাকলে কাজ করবে।</div>
+        <div id="hbAzanNote" style="font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.5;">আপনার এলাকার সময় অনুযায়ী আজান বাজবে। অ্যাপ খোলা বা পেছনে চালু থাকলে কাজ করবে।</div>
         <div id="hbAzanItems" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:9px;"></div>
         <div style="display:flex; gap:8px; margin-top:8px;">
           <button id="hbAzanTest" type="button" style="flex:1; padding:10px; border-radius:10px; border:0; background:#f5a623; color:#2a1a00; font-weight:800; font-family:inherit; font-size:13px; cursor:pointer;">▶️ আজান শুনুন</button>
@@ -9556,6 +9556,7 @@ async function hbLoadLiveLocationFeatures(){
         if(el) el.textContent = hbFormatPrayerTime(t[key]);
       });
       try{ hbAzanSetTimes(t); }catch(e){}
+      try{ localStorage.setItem("hb-azan-loc", JSON.stringify({ lat, lon })); hbAzanSchedule(); }catch(e){}
       const sunriseEl = document.getElementById("hbswPraySunrise");
       const sunsetEl = document.getElementById("hbswPraySunset");
       if(sunriseEl) sunriseEl.textContent = "🌅 সূর্যোদয় " + hbFormatPrayerTime(t.Sunrise);
@@ -9601,7 +9602,67 @@ function hbAzanPlay(label){
   }catch(e){}
 }
 function hbAzanStop(){ try{ if(__hbAzanAudio){ __hbAzanAudio.pause(); __hbAzanAudio.currentTime = 0; } }catch(e){} }
+/* 📱 অ্যাপ বন্ধ থাকলেও আজান — ফোনের নিজের নোটিফিকেশনে আগামী ১০ দিনের ওয়াক্ত বসিয়ে রাখা হয়
+   (শুধু Android অ্যাপে, @capacitor/local-notifications প্লাগইন থাকলে; ব্রাউজারে আগের মতোই) */
+var __hbAzanNativeOn = false, __hbAzanQueue = Promise.resolve();
+function hbAzanPlugin(){
+  const C = window.Capacitor;
+  return (C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.LocalNotifications) || null;
+}
+function hbAzanSchedule(){ __hbAzanQueue = __hbAzanQueue.then(hbAzanScheduleNow).catch(e=> console.warn("azan schedule failed:", e)); return __hbAzanQueue; }
+async function hbAzanClear(L){
+  const p = await L.getPending();
+  const old = ((p && p.notifications) || []).filter(n=> n.id >= 910000 && n.id < 911000).map(n=> ({ id:n.id }));
+  if(old.length) await L.cancel({ notifications: old });
+}
+async function hbAzanScheduleNow(){
+  const L = hbAzanPlugin(); if(!L) return;
+  const c = hbAzanCfg();
+  if(!c.on){ __hbAzanNativeOn = false; await hbAzanClear(L); return; }
+  let loc = null; try{ loc = JSON.parse(localStorage.getItem("hb-azan-loc") || "null"); }catch(e){}
+  if(!loc) return;
+  let perm = await L.checkPermissions();
+  if(perm.display !== "granted") perm = await L.requestPermissions();
+  if(perm.display !== "granted"){ __hbAzanNativeOn = false; return; }
+  await L.createChannel({ id:"hb_azan_v1", name:"আজান", description:"ওয়াক্তের আজান", sound:"azan.mp3", importance:5, visibility:1, vibration:true });
+  const keys = Object.keys(HB_AZAN_NAMES), list = [], now = Date.now();
+  for(let i = 0; i < 10; i++){
+    const day = new Date(); day.setDate(day.getDate() + i);
+    let t = null;
+    try{
+      const r = await fetch("https://api.aladhan.com/v1/timings/" + String(day.getDate()).padStart(2,"0") + "-" + String(day.getMonth()+1).padStart(2,"0") + "-" + day.getFullYear() + "?latitude=" + loc.lat + "&longitude=" + loc.lon + "&method=1");
+      if(r.ok) t = (await r.json()).data.timings;
+    }catch(e){}
+    if(!t) return; // ইন্টারনেট না থাকলে আগে বসানো সময়গুলোই থাকবে
+    keys.forEach((k, j)=>{
+      const m = String(t[k] || "").match(/(\d{1,2}):(\d{2})/); if(!m || !c.items[k]) return;
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), +m[1], +m[2], 0);
+      if(at.getTime() <= now + 5000) return;
+      list.push({ id: 910000 + i*10 + j, title: "🕌 " + HB_AZAN_NAMES[k] + " ওয়াক্ত", body: "নামাজের সময় হয়েছে", channelId: "hb_azan_v1", sound: "azan.mp3", smallIcon: "ic_stat_hb", schedule: { at, allowWhileIdle: true } });
+    });
+  }
+  await hbAzanClear(L);
+  if(list.length) await L.schedule({ notifications: list });
+  // সঠিক সময়ে বাজাতে Android-এর "Alarms & reminders" অনুমতি লাগে
+  let exact = true;
+  try{
+    if(L.checkExactNotificationSetting){
+      exact = (await L.checkExactNotificationSetting()).exact_alarm === "granted";
+      if(!exact && !localStorage.getItem("hb-azan-exact-asked")){
+        localStorage.setItem("hb-azan-exact-asked", "1");
+        if(confirm("ঠিক ওয়াক্তের সময়ে আজান বাজাতে \"Alarms & reminders\" অনুমতি দিন। এখন সেটিংস খুলবো?")){
+          exact = (await L.changeExactNotificationSetting()).exact_alarm === "granted";
+          if(exact && list.length){ await hbAzanClear(L); await L.schedule({ notifications: list.filter(n=> n.schedule.at.getTime() > Date.now()) }); }
+        }
+      }
+    }
+  }catch(e){ console.warn("exact alarm check failed:", e); }
+  __hbAzanNativeOn = exact && list.length > 0;
+  const note = document.getElementById("hbAzanNote");
+  if(note) note.textContent = "আপনার এলাকার সময় অনুযায়ী আজান বাজবে, অ্যাপ বন্ধ থাকলেও। সপ্তাহে অন্তত একবার অ্যাপ খুলুন।";
+}
 function hbAzanTick(){
+  if(__hbAzanNativeOn) return; // ফোনের নোটিফিকেশনই আজান বাজাবে — দুইবার যেন না বাজে
   const c = hbAzanCfg(); if(!c.on) return;
   let tm = null; try{ tm = JSON.parse(localStorage.getItem("hb-azan-times") || "null"); }catch(e){}
   if(!tm) return;
@@ -9627,13 +9688,13 @@ function hbAzanRenderUi(){
 }
 document.addEventListener("click", (e)=>{
   const sw = e.target.closest && e.target.closest("#hbAzanSwitch");
-  if(sw){ const c = hbAzanCfg(); c.on = !c.on; hbAzanSave(c); hbAzanRenderUi(); return; }
+  if(sw){ const c = hbAzanCfg(); c.on = !c.on; hbAzanSave(c); hbAzanRenderUi(); hbAzanSchedule(); return; }
   if(e.target.closest && e.target.closest("#hbAzanTest")){ hbAzanPlay(""); return; }
   if(e.target.closest && e.target.closest("#hbAzanStop")){ hbAzanStop(); return; }
 });
 document.addEventListener("change", (e)=>{
   const k = e.target && e.target.getAttribute && e.target.getAttribute("data-az"); if(!k) return;
-  const c = hbAzanCfg(); c.items[k] = e.target.checked; hbAzanSave(c);
+  const c = hbAzanCfg(); c.items[k] = e.target.checked; hbAzanSave(c); hbAzanSchedule();
 });
 // প্রথম ট্যাপেই অডিও "আনলক" — পরে নিজে থেকে বাজতে পারবে
 window.addEventListener("pointerdown", ()=>{ try{ if(!__hbAzanAudio){ __hbAzanAudio = new Audio("azan.mp3"); __hbAzanAudio.preload = "auto"; } __hbAzanAudio.muted = true; const p = __hbAzanAudio.play(); const un = ()=>{ __hbAzanAudio.pause(); __hbAzanAudio.currentTime = 0; __hbAzanAudio.muted = false; }; if(p && p.then) p.then(un).catch(()=>{ __hbAzanAudio.muted = false; }); else un(); }catch(e){} }, { once:true, capture:true });
