@@ -16689,25 +16689,25 @@ function showExitConfirmModal(){
 })();
 
 /* 🔙 Back-এ অ্যাপ বন্ধ না হলে নিচে ছোট লেখা — দোকান, চালক, রাইডার সব মোডে দেখা যায় (নিজস্ব ঘর) */
-/* 🏠 Back-এ অ্যাপ ফোনের Home-এ চলে যায় (অ্যাপ বন্ধ হয় না, পেছনে চালু থাকে) — Android অ্যাপে (Capacitor) */
+/* 🏠 হোমে Back: প্রথমবার চাপলে "আবার চাপুন" লেখা, ২ সেকেন্ডের মধ্যে আবার চাপলে অ্যাপ Home-এ লুকিয়ে যায় (বন্ধ হয় না, পেছনে চালু থাকে) — Android অ্যাপে (Capacitor) */
+let __hbBackArm = 0;
+function hbIsNativeApp(){
+  try{ var C = window.Capacitor; return !!(C && typeof C.isNativePlatform === "function" && C.isNativePlatform() && C.Plugins && C.Plugins.App && typeof C.Plugins.App.minimizeApp === "function"); }catch(e){ return false; }
+}
 function hbGoHome(){
-  try{
-    var C = window.Capacitor;
-    if(C && typeof C.isNativePlatform === "function" && C.isNativePlatform() && C.Plugins && C.Plugins.App && typeof C.Plugins.App.minimizeApp === "function"){
-      C.Plugins.App.minimizeApp(); return true;
-    }
-  }catch(e){}
-  return false;
+  try{ window.Capacitor.Plugins.App.minimizeApp(); return true; }catch(e){ return false; }
 }
 function hbBackToast(){
-  if(hbGoHome()) return; // অ্যাপে হলে সোজা Home; ব্রাউজারে হলে নিচের ছোট লেখা
+  const nat = hbIsNativeApp();
+  if(nat && Date.now() - __hbBackArm < 2000){ __hbBackArm = 0; if(hbGoHome()) return; }
+  __hbBackArm = Date.now();
   let d = document.getElementById("hbBackToast");
   if(!d){
     d = document.createElement("div"); d.id = "hbBackToast";
     d.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(20,14,4,.92);color:#ffd166;padding:11px 16px;border-radius:12px;font:600 13.5px 'Noto Sans Bengali',system-ui,sans-serif;z-index:2147483646;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:88vw;text-align:center;transition:opacity .3s;pointer-events:none;";
     document.body.appendChild(d);
   }
-  d.textContent = "🐝 বের হতে ফোনের Home বোতাম চাপুন — অ্যাপ পেছনে চালু থাকবে";
+  d.textContent = nat ? "🐝 আবার Back চাপুন — অ্যাপ লুকিয়ে যাবে, পেছনে চালু থাকবে" : "🐝 বের হতে ফোনের Home বোতাম চাপুন — অ্যাপ পেছনে চালু থাকবে";
   d.style.opacity = "1"; clearTimeout(d.__t); d.__t = setTimeout(()=>{ d.style.opacity = "0"; }, 2600);
 }
 function initBackButtonHandling(){

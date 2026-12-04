@@ -12,25 +12,23 @@
   if(window.__hbBackGuard) return; window.__hbBackGuard = true;
   const push = ()=>{ try{ history.pushState({ hbBackGuard: Date.now() }, "", location.href); }catch(e){} };
   let last = 0;
-  function goHome(){
-    try{
-      const C = window.Capacitor;
-      if(C && typeof C.isNativePlatform === "function" && C.isNativePlatform() && C.Plugins && C.Plugins.App && typeof C.Plugins.App.minimizeApp === "function"){
-        C.Plugins.App.minimizeApp(); return true; // Home-এ যায়, অ্যাপ পেছনে চালু থাকে
-      }
-    }catch(e){}
-    return false;
+  let arm = 0;
+  function isNative(){
+    try{ const C = window.Capacitor; return !!(C && typeof C.isNativePlatform === "function" && C.isNativePlatform() && C.Plugins && C.Plugins.App && typeof C.Plugins.App.minimizeApp === "function"); }catch(e){ return false; }
   }
   function note(){
-    if(goHome()) return;
-    const now = Date.now(); if(now - last < 1500) return; last = now;
+    const nat = isNative();
+    // অ্যাপে: প্রথম Back-এ "আবার চাপুন", ২ সেকেন্ডের মধ্যে আবার চাপলে Home-এ লুকিয়ে যায় (বন্ধ হয় না)
+    if(nat && Date.now() - arm < 2000){ arm = 0; try{ window.Capacitor.Plugins.App.minimizeApp(); return; }catch(e){} }
+    arm = Date.now();
+    const now = Date.now(); if(!nat && now - last < 1500) return; last = now;
     let d = document.getElementById("hbBackToast");
     if(!d){
       d = document.createElement("div"); d.id = "hbBackToast";
       d.style.cssText = "position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(20,14,4,.92);color:#ffd166;padding:11px 16px;border-radius:12px;font:600 13.5px 'Noto Sans Bengali',system-ui,sans-serif;z-index:2147483646;box-shadow:0 6px 20px rgba(0,0,0,.35);max-width:88vw;text-align:center;transition:opacity .3s;pointer-events:none;";
       document.body.appendChild(d);
     }
-    d.textContent = "🐝 বের হতে ফোনের Home বোতাম চাপুন — অ্যাপ পেছনে চালু থাকবে";
+    d.textContent = nat ? "🐝 আবার Back চাপুন — অ্যাপ লুকিয়ে যাবে, পেছনে চালু থাকবে" : "🐝 বের হতে ফোনের Home বোতাম চাপুন — অ্যাপ পেছনে চালু থাকবে";
     d.style.opacity = "1"; clearTimeout(d.__t); d.__t = setTimeout(()=>{ d.style.opacity = "0"; }, 2600);
   }
   window.hbBackNote = note;
