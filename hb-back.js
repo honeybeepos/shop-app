@@ -12,7 +12,17 @@
   if(window.__hbBackGuard) return; window.__hbBackGuard = true;
   const push = ()=>{ try{ history.pushState({ hbBackGuard: Date.now() }, "", location.href); }catch(e){} };
   let last = 0;
+  function goHome(){
+    try{
+      const C = window.Capacitor;
+      if(C && typeof C.isNativePlatform === "function" && C.isNativePlatform() && C.Plugins && C.Plugins.App && typeof C.Plugins.App.minimizeApp === "function"){
+        C.Plugins.App.minimizeApp(); return true; // Home-এ যায়, অ্যাপ পেছনে চালু থাকে
+      }
+    }catch(e){}
+    return false;
+  }
   function note(){
+    if(goHome()) return;
     const now = Date.now(); if(now - last < 1500) return; last = now;
     let d = document.getElementById("hbBackToast");
     if(!d){
