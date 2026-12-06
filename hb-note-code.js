@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ৪)
+/* hb-note-code.js  (সংস্করণ ৫)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -6,7 +6,8 @@
    • একই কাস্টমার অন্য নাম্বার দিলে, পুরনো নাম্বারের কোড নিজে থেকে বন্ধ হয়
    • POS খোলা থাকলে প্রতি ৩০ সেকেন্ডে কাস্টমারের মোট বাকি (POS-এর নিজের getCustomerTotalDue দিয়ে)
      কোডের রেকর্ডে লিখে রাখে, যাতে HoneyBeeNote সেটা দেখাতে পারে
-   • একই সাথে কাস্টমারের প্রোডাক্ট রিটার্ন আর পেমেন্ট (বাকি জমা) হিস্টরিও লিখে রাখে */
+   • একই সাথে কাস্টমারের প্রোডাক্ট রিটার্ন আর পেমেন্ট (বাকি জমা) হিস্টরিও লিখে রাখে
+   • কোন কোন মাল বাকিতে আছে (দাম / দেওয়া / বাকি) তার তালিকাও লিখে রাখে */
 (function () {
   'use strict';
 
@@ -73,8 +74,16 @@
     var retTotal = rets.reduce(function (s, e) { return s + (Number(e.returnValue) || 0); }, 0);
     var payTotal = pays.reduce(function (s, e) { return s + (Number(e.depositAmount) || 0); }, 0);
     var due = r2(getCustomerTotalDue(c.name, c.phone));
+    // POS-এর getCustomerTotalDue-এর হুবহু নিয়ম: প্রতিটা এন্ট্রির (দাম − দেওয়া) যদি ০-এর বেশি হয়
+    var dues = es.filter(function (e) { return Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0) > 0; }).sort(byDateDesc);
     return {
       due: due, dueText: fmtMoney(due),
+      dueCount: dues.length,
+      dueJson: JSON.stringify(dues.slice(0, 50).map(function (e) {
+        var pr = Number(e.price) || 0, pd = Number(e.paid) || 0;
+        return { d: e.date || '', i: String(e.item || '').slice(0, 60), q: Number(e.qty) || 1,
+                 p: fmtMoney(r2(pr)), a: fmtMoney(r2(pd)), r: fmtMoney(r2(Math.max(pr - pd, 0))) };
+      })),
       retCount: rets.length, retText: fmtMoney(r2(retTotal)),
       payCount: pays.length, payText: fmtMoney(r2(payTotal)),
       returnsJson: JSON.stringify(rets.slice(0, 50).map(function (e) {
