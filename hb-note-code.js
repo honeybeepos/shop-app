@@ -1,11 +1,12 @@
-/* hb-note-code.js  (সংস্করণ ৩)
+/* hb-note-code.js  (সংস্করণ ৪)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
    • এক নাম্বারে একটাই চালু কোড (আগের কোড থাকলে সেটাই আবার পাঠায়)
    • একই কাস্টমার অন্য নাম্বার দিলে, পুরনো নাম্বারের কোড নিজে থেকে বন্ধ হয়
    • POS খোলা থাকলে প্রতি ৩০ সেকেন্ডে কাস্টমারের মোট বাকি (POS-এর নিজের getCustomerTotalDue দিয়ে)
-     কোডের রেকর্ডে লিখে রাখে, যাতে HoneyBeeNote সেটা দেখাতে পারে */
+     কোডের রেকর্ডে লিখে রাখে, যাতে HoneyBeeNote সেটা দেখাতে পারে
+   • একই সাথে কাস্টমারের প্রোডাক্ট রিটার্ন আর পেমেন্ট (বাকি জমা) হিস্টরিও লিখে রাখে */
 (function () {
   'use strict';
 
@@ -61,6 +62,29 @@
     for (var i = 0; i < m.length; i++) if (sameName(m[i].name, name)) return m[i];
     return m[0];
   }
+  function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  function byDateDesc(a, b) { return String(b.date || '').localeCompare(String(a.date || '')); }
+  /* কাস্টমারের সব তথ্য একটা ছোট প্যাকেটে — POS-এর নিজের মিলানোর নিয়মেই (নাম্বার থাকলে নাম্বার, নইলে নাম) */
+  function snapshot(c) {
+    var all = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
+    var es = all.filter(function (e) { return c.phone ? e.phone === c.phone : e.name === c.name; });
+    var rets = es.filter(function (e) { return e.status === 'ফেরত'; }).sort(byDateDesc);
+    var pays = es.filter(function (e) { return e.item === 'Deposit Received' && Number(e.depositAmount) > 0; }).sort(byDateDesc);
+    var retTotal = rets.reduce(function (s, e) { return s + (Number(e.returnValue) || 0); }, 0);
+    var payTotal = pays.reduce(function (s, e) { return s + (Number(e.depositAmount) || 0); }, 0);
+    var due = r2(getCustomerTotalDue(c.name, c.phone));
+    return {
+      due: due, dueText: fmtMoney(due),
+      retCount: rets.length, retText: fmtMoney(r2(retTotal)),
+      payCount: pays.length, payText: fmtMoney(r2(payTotal)),
+      returnsJson: JSON.stringify(rets.slice(0, 50).map(function (e) {
+        return { d: e.date || '', i: String(e.item || '').slice(0, 60), q: Number(e.qty) || 1, t: fmtMoney(r2(e.returnValue)), c: e.cashBack === 'yes' ? 'cash' : 'credit' };
+      })),
+      paymentsJson: JSON.stringify(pays.slice(0, 50).map(function (e) {
+        return { d: e.date || '', t: fmtMoney(r2(e.depositAmount)), m: String(e.paymentMethod || '').slice(0, 20) };
+      }))
+    };
+  }
   function syncDues(force) {
     if (dueState.off || dueState.busy) return;
     var s = session();
@@ -82,16 +106,19 @@
         if (!r.d.active || !r.d.phone) return;
         var c = pickCustomer(cs, r.d.phone, r.d.customerName);
         if (!c) return;
-        var due = Math.round((Number(getCustomerTotalDue(c.name, c.phone)) || 0) * 100) / 100;
-        var txt = fmtMoney(due);
+        var snap = snapshot(c);
         var last = r.d.dueAt && r.d.dueAt.toMillis ? r.d.dueAt.toMillis() : 0;
+        var changed = Object.keys(snap).some(function (k) { return r.d[k] !== snap[k]; });
         // বদলালে, অথবা ১০ মিনিটের বেশি পুরনো হলে (যাতে "শেষ আপডেট" সময়টা সত্য থাকে) লিখি
-        if (r.d.due !== due || r.d.dueText !== txt || Date.now() - last > 600000) ops.push({ r: r, due: due, txt: txt });
+        if (changed || Date.now() - last > 600000) ops.push({ r: r, snap: snap });
       });
       return Promise.all(ops.map(function (o) {
-        return db.collection('noteLinks').doc(o.r.id).update({ due: o.due, dueText: o.txt, dueAt: stamp() }).then(function () {
+        var payload = {};
+        Object.keys(o.snap).forEach(function (k) { payload[k] = o.snap[k]; });
+        payload.dueAt = stamp();
+        return db.collection('noteLinks').doc(o.r.id).update(payload).then(function () {
           var at = Date.now();
-          o.r.d.due = o.due; o.r.d.dueText = o.txt;
+          Object.keys(o.snap).forEach(function (k) { o.r.d[k] = o.snap[k]; });
           o.r.d.dueAt = { toMillis: function () { return at; } };
         });
       }));
