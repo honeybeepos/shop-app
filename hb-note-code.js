@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ৭)
+/* hb-note-code.js  (সংস্করণ ৮)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -312,11 +312,34 @@
       if (e && e.code === 'permission-denied') dueState.off = true; // admin না হলে চুপচাপ বন্ধ
     }).then(function () { dueState.busy = false; });
   }
+  /* ---------- POS-এর হিসাব বদলালেই সাথে সাথে পাঠাই ----------
+     (আগে শুধু প্রতি ৩০ সেকেন্ডের ঘড়িতে ছিল। জমা নিয়েই অ্যাপ পেছনে গেলে ফোন ঘড়ি থামিয়ে দেয়, তাই আটকে থাকত) */
+  var watch = { sig: null, pending: null, tries: 0 };
+  function entriesSig() {
+    var a = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
+    var sum = 0;
+    for (var i = 0; i < a.length; i++) sum += (Number(a[i].paid) || 0) + (Number(a[i].depositAmount) || 0) + (Number(a[i].price) || 0);
+    return a.length + ':' + (a[0] ? a[0].id : '') + ':' + sum;
+  }
+  function trySync() {
+    watch.pending = null;
+    if (dueState.busy && watch.tries < 8) { watch.tries++; watch.pending = setTimeout(trySync, 1000); return; }
+    watch.tries = 0;
+    syncDues(false);
+  }
+  function watchEntries() {
+    if (document.hidden) return;
+    var sg = entriesSig();
+    if (watch.sig === null) { watch.sig = sg; return; } // প্রথমবার শুধু মনে রাখি
+    if (sg !== watch.sig) { watch.sig = sg; if (!watch.pending) watch.pending = setTimeout(trySync, 1500); }
+  }
   function startDueSync() {
     if (dueState.timer) return;
     setTimeout(startOrders, 6000);
     setTimeout(function () { syncCatalog(true); }, 10000);
     setTimeout(function () { syncDues(true); }, 8000);
+    setInterval(watchEntries, 3000);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) syncDues(false); }); // পেছনে যাওয়ার আগের মুহূর্তে একবার ঠেলে দিই
     dueState.timer = setInterval(function () { startOrders(); syncCatalog(false); if (!document.hidden) syncDues(false); }, 30000);
   }
 
