@@ -1,9 +1,11 @@
-/* hb-note-code.js  (সংস্করণ ২)
+/* hb-note-code.js  (সংস্করণ ৩)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
    • এক নাম্বারে একটাই চালু কোড (আগের কোড থাকলে সেটাই আবার পাঠায়)
-   • একই কাস্টমার অন্য নাম্বার দিলে, পুরনো নাম্বারের কোড নিজে থেকে বন্ধ হয় */
+   • একই কাস্টমার অন্য নাম্বার দিলে, পুরনো নাম্বারের কোড নিজে থেকে বন্ধ হয়
+   • POS খোলা থাকলে প্রতি ৩০ সেকেন্ডে কাস্টমারের মোট বাকি (POS-এর নিজের getCustomerTotalDue দিয়ে)
+     কোডের রেকর্ডে লিখে রাখে, যাতে HoneyBeeNote সেটা দেখাতে পারে */
 (function () {
   'use strict';
 
@@ -46,6 +48,61 @@
     var text = 'HoneyBeeNote-এ ' + (sn ? '"' + sn + '" ' : '') + 'দোকান যুক্ত করার গোপন কোড:\n\n' +
       pretty(code) + '\n\nঅ্যাপ: ' + APP_URL + '\n\nকোডটা অন্য কাউকে দেবেন না।';
     return 'https://wa.me/' + ph + '?text=' + encodeURIComponent(text);
+  }
+
+  /* ---------- কাস্টমারের বাকি → কোডের রেকর্ডে ---------- */
+  var dueState = { timer: null, codes: null, codesAt: 0, busy: false, off: false };
+  function fmtMoney(n) {
+    try { return typeof fmt === 'function' ? String(fmt(n)) : String(n); } catch (e) { return String(n); }
+  }
+  function pickCustomer(list, ph, name) {
+    var m = list.filter(function (x) { return digits(x.phone) === ph; });
+    if (!m.length) return null;
+    for (var i = 0; i < m.length; i++) if (sameName(m[i].name, name)) return m[i];
+    return m[0];
+  }
+  function syncDues(force) {
+    if (dueState.off || dueState.busy) return;
+    var s = session();
+    if (!s || !s.shopId || typeof db === 'undefined' || typeof getCustomerTotalDue !== 'function') return;
+    var cs = customers();
+    if (!cs) return;
+    dueState.busy = true;
+    var need = force || !dueState.codes || (Date.now() - dueState.codesAt > 300000);
+    var p = need
+      ? db.collection('noteLinks').where('shopId', '==', s.shopId).get().then(function (qs) {
+          var a = [];
+          qs.forEach(function (d) { a.push({ id: d.id, d: d.data() }); });
+          dueState.codes = a; dueState.codesAt = Date.now();
+        })
+      : Promise.resolve();
+    p.then(function () {
+      var ops = [];
+      dueState.codes.forEach(function (r) {
+        if (!r.d.active || !r.d.phone) return;
+        var c = pickCustomer(cs, r.d.phone, r.d.customerName);
+        if (!c) return;
+        var due = Math.round((Number(getCustomerTotalDue(c.name, c.phone)) || 0) * 100) / 100;
+        var txt = fmtMoney(due);
+        var last = r.d.dueAt && r.d.dueAt.toMillis ? r.d.dueAt.toMillis() : 0;
+        // বদলালে, অথবা ১০ মিনিটের বেশি পুরনো হলে (যাতে "শেষ আপডেট" সময়টা সত্য থাকে) লিখি
+        if (r.d.due !== due || r.d.dueText !== txt || Date.now() - last > 600000) ops.push({ r: r, due: due, txt: txt });
+      });
+      return Promise.all(ops.map(function (o) {
+        return db.collection('noteLinks').doc(o.r.id).update({ due: o.due, dueText: o.txt, dueAt: stamp() }).then(function () {
+          var at = Date.now();
+          o.r.d.due = o.due; o.r.d.dueText = o.txt;
+          o.r.d.dueAt = { toMillis: function () { return at; } };
+        });
+      }));
+    }).catch(function (e) {
+      if (e && e.code === 'permission-denied') dueState.off = true; // admin না হলে চুপচাপ বন্ধ
+    }).then(function () { dueState.busy = false; });
+  }
+  function startDueSync() {
+    if (dueState.timer) return;
+    setTimeout(function () { syncDues(true); }, 8000);
+    dueState.timer = setInterval(function () { if (!document.hidden) syncDues(false); }, 30000);
   }
 
   function openPanel() {
@@ -129,6 +186,7 @@
         showResult(c.name || ph, code, u);
         btn.disabled = false;
         loadCodes();
+        dueState.codes = null; syncDues(true);
       }).catch(function () {
         msg.textContent = 'কোড তৈরি হয়নি। শুধু দোকানের মালিক (admin) তৈরি করতে পারেন, আর Firestore rules নতুনটা deploy থাকতে হবে।';
         btn.disabled = false;
@@ -172,6 +230,7 @@
         var info = el('div', 'flex:1;min-width:0;');
         info.appendChild(el('div', 'font-weight:600;font-size:14px;', (r.d.customerName || 'নাম নেই') + (r.d.phone ? ' · ' + r.d.phone : '')));
         info.appendChild(el('div', 'font-family:monospace;font-size:12px;word-break:break-all;color:#6b5a3a;', pretty(r.id)));
+        if (r.d.dueText) info.appendChild(el('div', 'font-size:12px;color:#6b5a3a;', 'বাকি: ' + r.d.dueText));
         info.appendChild(el('div', 'font-size:12px;color:' + (r.d.active ? '#1d6b3a' : '#8a2c2c') + ';', r.d.active ? 'চালু' : 'বন্ধ'));
         row.appendChild(info);
         if (r.d.active) {
@@ -233,4 +292,5 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inject);
   else inject();
+  startDueSync();
 })();
