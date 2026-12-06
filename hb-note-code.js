@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ৬)
+/* hb-note-code.js  (সংস্করণ ৭)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -9,7 +9,9 @@
    • একই সাথে কাস্টমারের প্রোডাক্ট রিটার্ন আর পেমেন্ট (বাকি জমা) হিস্টরিও লিখে রাখে
    • কোন কোন মাল বাকিতে আছে (দাম / দেওয়া / বাকি) তার তালিকাও লিখে রাখে
    • "HoneyBeeNote অর্ডার" কার্ড (মুদি লিস্টের নিচে): কাস্টমারের অর্ডারে দোকানদার নিজে দাম বসান,
-     "কুইক সেল" চাপলে নাম/নাম্বার/মাল/দাম বসে কুইক সেল খোলে। কাস্টমার কোনো দাম দেখে না */
+     "কুইক সেল" চাপলে নাম/নাম্বার/মাল/দাম বসে কুইক সেল খোলে। কাস্টমার কোনো দাম দেখে না
+   • POS-এর পুরো প্রোডাক্ট তালিকার শুধু নাম (দাম/স্টক/কেনা দাম ছাড়া, গোপন মাল বাদে) noteCatalog-এ রাখে,
+     যাতে কাস্টমার HoneyBeeNote-এ মাল খুঁজে অর্ডার দিতে পারে */
 (function () {
   'use strict';
 
@@ -52,6 +54,36 @@
     var text = 'HoneyBeeNote-এ ' + (sn ? '"' + sn + '" ' : '') + 'দোকান যুক্ত করার গোপন কোড:\n\n' +
       pretty(code) + '\n\nঅ্যাপ: ' + APP_URL + '\n\nকোডটা অন্য কাউকে দেবেন না।';
     return 'https://wa.me/' + ph + '?text=' + encodeURIComponent(text);
+  }
+
+  /* ---------- 📒 মালের নামের তালিকা (দাম/স্টক ছাড়া) → noteCatalog/{shopId} ---------- */
+  var cat = { off: false, busy: false, last: 0 };
+  function hash(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return String(h); }
+  function syncCatalog(force) {
+    if (cat.off || cat.busy) return;
+    if (!force && Date.now() - cat.last < 120000) return; // সর্বোচ্চ ২ মিনিটে একবার দেখি
+    var s = session();
+    if (!s || !s.shopId || typeof db === 'undefined' || typeof bccLoadProducts !== 'function') return;
+    cat.last = Date.now();
+    var names = [];
+    try {
+      var seen = {};
+      bccLoadProducts().forEach(function (p) {
+        if (!p || p.isPrivate) return; // গোপন মাল কখনো না
+        var n = String(p.name || '').trim().slice(0, 80), k = n.toLowerCase();
+        if (n && !seen[k]) { seen[k] = 1; names.push(n); }
+      });
+      names.sort(function (a, b) { return a.localeCompare(b); });
+      names = names.slice(0, 8000);
+    } catch (e) { return; }
+    var json = JSON.stringify(names), sig = hash(json), key = 'hb-note-cat-' + s.shopId;
+    try { if (localStorage.getItem(key) === sig) return; } catch (e) {} // বদলায়নি — লিখি না
+    cat.busy = true;
+    db.collection('noteCatalog').doc(s.shopId).set({ namesJson: json, count: names.length, updatedAt: stamp() }).then(function () {
+      try { localStorage.setItem(key, sig); } catch (e) {}
+    }).catch(function (e) {
+      if (e && e.code === 'permission-denied') cat.off = true; // admin না হলে চুপচাপ বন্ধ
+    }).then(function () { cat.busy = false; });
   }
 
   /* ---------- 🐝 HoneyBeeNote অর্ডার ---------- */
@@ -283,8 +315,9 @@
   function startDueSync() {
     if (dueState.timer) return;
     setTimeout(startOrders, 6000);
+    setTimeout(function () { syncCatalog(true); }, 10000);
     setTimeout(function () { syncDues(true); }, 8000);
-    dueState.timer = setInterval(function () { startOrders(); if (!document.hidden) syncDues(false); }, 30000);
+    dueState.timer = setInterval(function () { startOrders(); syncCatalog(false); if (!document.hidden) syncDues(false); }, 30000);
   }
 
   function openPanel() {
