@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ৯)
+/* hb-note-code.js  (সংস্করণ ১০)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -98,7 +98,7 @@
   function updateBadge() {
     var b = document.getElementById('hbNoteOrdBadge');
     if (!b) return;
-    var n = ord.list.filter(function (o) { return o.status === 'new'; }).length;
+    var n = ord.list.filter(function (o) { return o.status === 'new' || o.status === 'accepted'; }).length;
     if (n > 0) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; }
     else b.style.display = 'none';
   }
@@ -207,7 +207,7 @@
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
     box.appendChild(el('h3', 'margin:0 0 4px;', '🐝 HoneyBeeNote অর্ডার'));
-    box.appendChild(el('p', 'margin:0 0 10px;font-size:13px;color:#6b5a3a;', 'কাস্টমার দাম দেখে না। আপনি নিজে দাম বসান (বাড়িয়ে-কমিয়ে), তারপর কুইক সেল চাপলে ওই দামেই বসে যাবে।'));
+    box.appendChild(el('p', 'margin:0 0 10px;font-size:13px;color:#6b5a3a;', 'আপনি নিজে দাম লিখে "দাম পাঠান" চাপুন (বাড়িয়ে-কমিয়ে), কাস্টমার তার অ্যাপে দাম দেখে রাজি বা বাতিল করবে। রাজি হলে কুইক সেল চালু হবে, ওই দামেই বসবে।'));
     var list = el('div', '');
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
     box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
@@ -222,52 +222,67 @@
       list.textContent = '';
       if (!ord.list.length) { list.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:8px 0;', 'এখনো কোনো অর্ডার আসেনি।')); return; }
       ord.list.slice(0, 60).forEach(function (o) {
-        var open = o.status === 'new' || o.status === 'priced';
-        var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (open ? '#fff' : '#f6f0e0') + ';');
+        var st = o.status, fin = st === 'done' || st === 'cancelled';
+        var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
         var head = el('div', 'display:flex;gap:8px;align-items:center;margin:0 0 4px;');
         head.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
         var when = ms(o.createdAt);
         head.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', when ? new Date(when).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
         card.appendChild(head);
         card.appendChild(el('div', 'font-size:16px;font-weight:700;margin:0 0 6px;', (o.text || '') + (Number(o.qty) > 1 ? ' × ' + o.qty : '')));
-        if (!open) {
-          card.appendChild(el('div', 'font-size:13px;color:' + (o.status === 'done' ? '#1d6b3a' : '#8a2c2c') + ';', o.status === 'done' ? '✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : '') : '🚫 বাতিল'));
-          list.appendChild(card); return;
-        }
-        card.appendChild(el('div', 'font-size:13px;font-weight:600;color:#9a6b00;margin:0 0 6px;', o.status === 'priced' ? '⏳ পেন্ডিং — দাম সেভ করা আছে' : '🟡 নতুন অর্ডার'));
-        var guess = o.price != null ? o.price : ((catalogMatch(o.text) || {}).sell || '');
-        var pr = el('input', 'width:100%;box-sizing:border-box;padding:9px;border:1px solid #e3cf9f;border-radius:10px;margin:0 0 8px;font-size:16px;');
-        pr.type = 'number'; pr.inputMode = 'decimal'; pr.min = '0'; pr.placeholder = 'আপনার দাম (প্রতি পিস)'; pr.value = guess === '' ? '' : String(guess);
-        card.appendChild(pr);
-        var row = el('div', 'display:flex;gap:6px;');
-        var qs = el('button', 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', '⚡ কুইক সেল'); qs.type = 'button';
-        var sv = el('button', 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;', '💾 সেভ'); sv.type = 'button';
-        var cn = el('button', 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;color:#8a2c2c;font-weight:600;cursor:pointer;', '❌ বাতিল'); cn.type = 'button';
+        function note(txt, color) { card.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + color + ';margin:0 0 6px;', txt)); }
+        if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); list.appendChild(card); return; }
+        if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); list.appendChild(card); return; }
         var msg = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;margin-top:4px;');
-        function price() { var n = Number(pr.value); return n > 0 ? n : 0; }
-        qs.addEventListener('click', function () {
-          var n = price();
-          if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
-          qs.disabled = true;
-          setOrder(o.id, { price: n, status: 'priced' }).then(function () {
+        var row = el('div', 'display:flex;gap:6px;');
+        var GREEN = 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;';
+        var SOFT = 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;';
+        function btn(label, css, fn) { var b = el('button', css, label); b.type = 'button'; b.addEventListener('click', function () { fn(b); }); row.appendChild(b); return b; }
+        function cancelBtn() {
+          var armed = false;
+          btn('❌ বাতিল', 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;color:#8a2c2c;font-weight:600;cursor:pointer;', function (cn) {
+            if (!armed) { armed = true; cn.textContent = 'নিশ্চিত?'; cn.style.background = '#c62828'; cn.style.color = '#fff';
+              setTimeout(function () { armed = false; cn.textContent = '❌ বাতিল'; cn.style.background = '#fff'; cn.style.color = '#8a2c2c'; }, 3000); return; }
+            setOrder(o.id, { status: 'cancelled' }).catch(function () { msg.textContent = 'বাতিল হয়নি।'; });
+          });
+        }
+        if (st === 'accepted') { // কাস্টমার রাজি — এখন সেল করা যায়
+          note('✅ কাস্টমার রাজি — দাম ' + (o.price || '') + ' (প্রতি পিস)', '#1d6b3a');
+          btn('⚡ কুইক সেল', GREEN, function (qs) {
+            var n = Number(o.price);
+            if (!(n > 0)) { msg.textContent = 'দাম পাওয়া যায়নি।'; return; }
+            qs.disabled = true;
             ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), since: Date.now() };
             saveSale(ord.sale);
             shut(); goQuick(o, n);
-          }).catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; qs.disabled = false; });
-        });
-        sv.addEventListener('click', function () {
-          var n = price();
-          if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
-          setOrder(o.id, { price: n, status: 'priced' }).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ সেভ হয়েছে'; })
-            .catch(function () { msg.textContent = 'সেভ হয়নি।'; });
-        });
-        var armed = false;
-        cn.addEventListener('click', function () {
-          if (!armed) { armed = true; cn.textContent = 'নিশ্চিত?'; cn.style.background = '#c62828'; cn.style.color = '#fff';
-            setTimeout(function () { armed = false; cn.textContent = '❌ বাতিল'; cn.style.background = '#fff'; cn.style.color = '#8a2c2c'; }, 3000); return; }
-          setOrder(o.id, { status: 'cancelled' }).catch(function () { msg.textContent = 'বাতিল হয়নি।'; });
-        });
-        row.appendChild(qs); row.appendChild(sv); row.appendChild(cn);
+          });
+          cancelBtn();
+        } else {
+          note(st === 'quoted' ? '💰 দাম পাঠানো হয়েছে (' + (o.price || '') + ') — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '⏳ পেন্ডিং — দাম সেভ করা আছে (কাস্টমারকে পাঠানো হয়নি)' : '🟡 নতুন অর্ডার', st === 'quoted' ? '#0b6b8a' : '#9a6b00');
+          var guess = o.price != null ? o.price : ((catalogMatch(o.text) || {}).sell || '');
+          var pr = el('input', 'width:100%;box-sizing:border-box;padding:9px;border:1px solid #e3cf9f;border-radius:10px;margin:0 0 8px;font-size:16px;');
+          pr.type = 'number'; pr.inputMode = 'decimal'; pr.min = '0'; pr.placeholder = 'আপনার দাম (প্রতি পিস)'; pr.value = guess === '' ? '' : String(guess);
+          card.appendChild(pr);
+          var price = function () { var n = Number(pr.value); return n > 0 ? n : 0; };
+          btn(st === 'quoted' ? '📤 আবার পাঠান' : '📤 দাম পাঠান', GREEN, function (b) {
+            var n = price();
+            if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
+            b.disabled = true;
+            setOrder(o.id, { price: n, status: 'quoted' }).catch(function () { msg.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
+          });
+          if (st !== 'quoted') btn('💾 সেভ', SOFT, function () {
+            var n = price();
+            if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
+            setOrder(o.id, { price: n, status: 'priced' }).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ সেভ হয়েছে (কাস্টমারকে পাঠানো হয়নি)'; })
+              .catch(function () { msg.textContent = 'সেভ হয়নি।'; });
+          });
+          cancelBtn();
+          card.appendChild(row);
+          card.appendChild(el('div', 'font-size:12px;color:#8b7f6c;margin-top:6px;', 'কাস্টমার রাজি হলে কুইক সেল চালু হবে।'));
+          card.appendChild(msg);
+          list.appendChild(card);
+          return;
+        }
         card.appendChild(row); card.appendChild(msg);
         list.appendChild(card);
       });
@@ -304,9 +319,14 @@
     var dues = es.filter(function (e) { return Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0) > 0; }).sort(byDateDesc);
     return {
       due: due, dueText: fmtMoney(due),
-      ordPending: cnt(['new', 'priced']), ordCancelled: cnt(['cancelled']), ordDone: cnt(['done']),
-      ordersJson: JSON.stringify(mine.slice(0, 30).map(function (o) { // দাম কখনো কাস্টমারকে যায় না
-        return { id: o.id, t: String(o.text || '').slice(0, 100), q: Number(o.qty) || 1, d: new Date(ms(o.createdAt) || Date.now()).toISOString(), s: o.status === 'priced' ? 'new' : o.status };
+      ordPending: cnt(['new', 'priced', 'quoted', 'accepted']), ordCancelled: cnt(['cancelled']), ordDone: cnt(['done']),
+      ordersJson: JSON.stringify(mine.slice(0, 30).map(function (o) {
+        var x = { id: o.id, t: String(o.text || '').slice(0, 100), q: Number(o.qty) || 1, d: new Date(ms(o.createdAt) || Date.now()).toISOString(), s: o.status === 'priced' ? 'new' : o.status };
+        // দাম কাস্টমার তখনই দেখে যখন দোকানদার "দাম পাঠান" চেপেছেন (quoted) — সেভ করা খসড়া (priced) কখনো যায় না
+        if ((o.status === 'quoted' || o.status === 'accepted' || o.status === 'done') && Number(o.price) > 0) {
+          x.p = fmtMoney(r2(o.price)); x.tt = fmtMoney(r2(Number(o.price) * (Number(o.qty) || 1)));
+        }
+        return x;
       })),
       dueCount: dues.length,
       dueJson: JSON.stringify(dues.slice(0, 50).map(function (e) {
