@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ৮)
+/* hb-note-code.js  (সংস্করণ ৯)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -125,33 +125,82 @@
     data.updatedAt = stamp();
     return db.collection('noteOrders').doc(id).update(data);
   }
-  /* কুইক সেলে নাম + নাম্বার + মাল + দোকানদারের দেওয়া দাম বসিয়ে দেয় (শেষ "যোগ করুন" দোকানদার নিজেই চাপেন) */
+  /* কুইক সেলে নাম + নাম্বার + মাল + দাম + ধরন "বাকি" বসিয়ে দেয়। কিছু ফাঁকা বা মুছে গেলে বারবার আবার বসায়।
+     অর্ডার "সফল" হয় না এখানে — হয় যখন দোকানদার "⚡ সম্পূর্ণ হিসাব যোগ করুন" চেপে সেল সত্যিই সেভ করেন (checkSale) */
   function goQuick(o, price) {
-    function go() {
-      var tab = document.querySelector('.tab-btn[data-tab="add"]'); if (tab) tab.click();
-      var chip = document.querySelector('#customerModeGroup .status-chip[data-m="quick"]'); if (chip) chip.click();
-      try { if (typeof qsCustPicker !== 'undefined') qsCustPicker.setSelected({ name: o.customerName || '', phone: o.phone || '' }); } catch (e) {}
+    var tx = String(o.text || '').trim(), qty = Number(o.qty) || 1, navDone = false, tries = 0;
+    function custOk() {
+      try { return typeof qsCustPicker !== 'undefined' && !!(qsCustPicker.getSelected && qsCustPicker.getSelected()); } catch (e) { return false; }
+    }
+    function fillOnce(force) {
       var it = document.getElementById('qsItem'), q = document.getElementById('qsQty'), p = document.getElementById('qsPrice'), c = document.getElementById('qsCost');
-      var tx = String(o.text || '').trim();
-      if (it) { it.value = tx; try { delete it.dataset.productId; } catch (e) {} }
-      var m = catalogMatch(tx);
-      if (m && it) {
-        it.dataset.productId = m.id;
-        if (c) c.value = m.buy || '';
-        ['bccToggleWeightUI', 'bccToggleSerialUI', 'bccToggleVariantUI'].forEach(function (fn) {
-          try { if (typeof window[fn] === 'function') window[fn]('qsQty', m); } catch (e) {}
-        });
+      if (!navDone) {
+        var tab = document.querySelector('.tab-btn[data-tab="add"]'); if (tab) tab.click();
+        var chip = document.querySelector('#customerModeGroup .status-chip[data-m="quick"]'); if (chip) chip.click();
+        navDone = true;
       }
-      if (q) q.value = o.qty || 1;
-      if (p) p.value = price;
+      var tg = document.querySelector('#qsTypeGroup .status-chip[data-s="বাকি"]'); // ধরন: বাকি
+      if (tg && !(tg.classList && tg.classList.contains('active')) && (force || !document.querySelector('#qsTypeGroup .status-chip.active'))) tg.click();
+      try { if (!custOk() && typeof qsCustPicker !== 'undefined') qsCustPicker.setSelected({ name: o.customerName || '', phone: o.phone || '' }); } catch (e) {}
+      // প্রথমবার জোর করে বসাই; পরের চেষ্টায় শুধু ফাঁকা/মুছে গেলে — যাতে দোকানদার কিছু বদলালে আমি উল্টে না দিই
+      if (it && (force ? String(it.value).trim() !== tx : String(it.value).trim() === '')) {
+        it.value = tx; try { delete it.dataset.productId; } catch (e) {}
+        var m = catalogMatch(tx);
+        if (m) {
+          it.dataset.productId = m.id;
+          if (c) c.value = m.buy || '';
+          ['bccToggleWeightUI', 'bccToggleSerialUI', 'bccToggleVariantUI'].forEach(function (fn) {
+            try { if (typeof window[fn] === 'function') window[fn]('qsQty', m); } catch (e) {}
+          });
+        }
+      }
+      if (q && (force ? Number(q.value) !== qty : (String(q.value) === '' || Number(q.value) === 0))) q.value = qty;
+      if (p && (force ? Number(p.value) !== Number(price) : (String(p.value) === '' || Number(p.value) === 0))) p.value = price;
       try { updateTotalPreview('qsQty', 'qsPrice', 'qsTotalPreview'); } catch (e) {}
-      if (it && it.scrollIntoView) it.scrollIntoView({ block: 'center' });
+    }
+    function filled() {
+      var it = document.getElementById('qsItem'), p = document.getElementById('qsPrice');
+      return !!(it && String(it.value).trim() !== '' && p && Number(p.value) > 0 && custOk());
+    }
+    var stable = 0;
+    function loop() {
+      fillOnce(tries === 0); tries++;
+      if (filled()) { stable++; if (stable === 1) { var it = document.getElementById('qsItem'); if (it && it.scrollIntoView) it.scrollIntoView({ block: 'center' }); } if (stable >= 3) return; }
+      else stable = 0;
+      if (tries < 10) { setTimeout(loop, 400); return; }
+      if (!filled()) {
+        var msg = 'অটো বসেনি — নিজে লিখুন: ' + (o.customerName || '') + ' · ' + tx + ' × ' + qty + ' · দাম ' + price;
+        try { if (typeof toast === 'function') toast(msg); else alert(msg); } catch (e) {}
+      }
     }
     ['program-bizmgmt', 'program-orders', 'program-monitor', 'program-ops'].forEach(function (id) {
       var e = document.getElementById(id);
       if (e && e.style.display !== 'none' && e.style.display !== '' && typeof closeMiniProgram === 'function') closeMiniProgram(id);
     });
-    setTimeout(go, 40);
+    setTimeout(loop, 40);
+  }
+
+  /* কোন অর্ডারের সেল চলছে — মনে রাখি, আর সেল সত্যিই সেভ হলে অর্ডার "সফল" করি */
+  function saveSale(x) { try { if (x) localStorage.setItem('hb-note-sale', JSON.stringify(x)); else localStorage.removeItem('hb-note-sale'); } catch (e) {} }
+  function loadSale() {
+    try { var r = JSON.parse(localStorage.getItem('hb-note-sale') || 'null'); if (r && Date.now() - r.since < 6 * 3600000) return r; } catch (e) {}
+    return null;
+  }
+  ord.sale = loadSale();
+  function checkSale() {
+    var x = ord.sale;
+    if (!x) return;
+    if (Date.now() - x.since > 6 * 3600000) { ord.sale = null; saveSale(null); return; }
+    var a = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
+    var hit = false;
+    for (var i = 0; i < a.length && i < 60 && !hit; i++) {
+      var e = a[i], tm = Date.parse(e.date) || 0;
+      if (tm && tm < x.since - 5000) continue;
+      if (e.item === 'Deposit Received' || e.status === 'ফেরত') continue;
+      var same = x.phone ? digits(e.phone) === x.phone : sameName(e.name, x.name);
+      if (same && Number(e.price) > 0) hit = true;
+    }
+    if (hit) { ord.sale = null; saveSale(null); setOrder(x.id, { status: 'done' }).catch(function () {}); }
   }
 
   function openOrders() {
@@ -185,6 +234,7 @@
           card.appendChild(el('div', 'font-size:13px;color:' + (o.status === 'done' ? '#1d6b3a' : '#8a2c2c') + ';', o.status === 'done' ? '✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : '') : '🚫 বাতিল'));
           list.appendChild(card); return;
         }
+        card.appendChild(el('div', 'font-size:13px;font-weight:600;color:#9a6b00;margin:0 0 6px;', o.status === 'priced' ? '⏳ পেন্ডিং — দাম সেভ করা আছে' : '🟡 নতুন অর্ডার'));
         var guess = o.price != null ? o.price : ((catalogMatch(o.text) || {}).sell || '');
         var pr = el('input', 'width:100%;box-sizing:border-box;padding:9px;border:1px solid #e3cf9f;border-radius:10px;margin:0 0 8px;font-size:16px;');
         pr.type = 'number'; pr.inputMode = 'decimal'; pr.min = '0'; pr.placeholder = 'আপনার দাম (প্রতি পিস)'; pr.value = guess === '' ? '' : String(guess);
@@ -199,8 +249,11 @@
           var n = price();
           if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
           qs.disabled = true;
-          setOrder(o.id, { price: n, status: 'done' }).then(function () { shut(); goQuick(o, n); })
-            .catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; qs.disabled = false; });
+          setOrder(o.id, { price: n, status: 'priced' }).then(function () {
+            ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), since: Date.now() };
+            saveSale(ord.sale);
+            shut(); goQuick(o, n);
+          }).catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; qs.disabled = false; });
         });
         sv.addEventListener('click', function () {
           var n = price();
@@ -329,6 +382,7 @@
   }
   function watchEntries() {
     if (document.hidden) return;
+    checkSale();
     var sg = entriesSig();
     if (watch.sig === null) { watch.sig = sg; return; } // প্রথমবার শুধু মনে রাখি
     if (sg !== watch.sig) { watch.sig = sg; if (!watch.pending) watch.pending = setTimeout(trySync, 1500); }
