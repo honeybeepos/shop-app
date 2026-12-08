@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ১১)
+/* hb-note-code.js  (সংস্করণ ১২)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -137,6 +137,8 @@
     ord.unsub = db.collection('noteOrders').where('shopId', '==', s.shopId).onSnapshot(function (qs) {
       var a = [];
       qs.forEach(function (d) { var x = d.data(); x.id = d.id; a.push(x); });
+      var cut = Date.now() - 30 * 86400000; // ৩০ দিনের বেশি পুরনো অর্ডার লুকাই (সার্ভার রাতে সত্যিই মুছে দেয়)
+      a = a.filter(function (x) { var m = ms(x.createdAt); return !m || m >= cut; });
       a.sort(function (x, y) { return ms(y.createdAt) - ms(x.createdAt); });
       ord.list = a;
       if (ord.seen && qs.docChanges) { // অ্যাপ খোলা থাকলে: ভাইব্রেশন + বার্তা (প্রথম লোডে নয়)
