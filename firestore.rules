@@ -79,6 +79,70 @@ service cloud.firestore {
       allow delete: if isSuperAdmin();
     }
 
+    // 📝 HoneyBeeNote সংযোগ কোড — noteLinks/{code}
+    //    code হলো ১৬ অক্ষরের এলোমেলো গোপন কোড (অনুমান করা যায় না)।
+    //    শুধু কোড জানা থাকলেই একটা ডকুমেন্ট পড়া যায়; তালিকা দেখা যায় শুধু নিজের দোকানের মালিকের।
+    match /noteLinks/{code} {
+      allow get: if true;
+      allow list: if isSignedIn() && myRole() == 'admin' &&
+        resource.data.shopId == myShopId();
+      allow create: if isSignedIn() && myRole() == 'admin' &&
+        code.size() == 16 &&
+        request.resource.data.shopId == myShopId() &&
+        request.resource.data.active == true &&
+        request.resource.data.keys().hasOnly(['shopId', 'shopName', 'active', 'createdAt', 'customerName', 'phone']) &&
+        request.resource.data.get('customerName', '').size() <= 80 &&
+        request.resource.data.get('phone', '').size() <= 20;
+      allow update: if isSignedIn() && myRole() == 'admin' &&
+        resource.data.shopId == myShopId() &&
+        request.resource.data.shopId == resource.data.shopId;
+      allow delete: if isSignedIn() && myRole() == 'admin' &&
+        resource.data.shopId == myShopId();
+    }
+
+    // 🐝 HoneyBeeNote অর্ডার — noteOrders/{orderId}
+    //    কাস্টমার (লগইন ছাড়া) শুধু সচল কোড দিয়ে অর্ডার দিতে পারে।
+    //    পড়া শুধু ওই দোকানের সদস্য। বদলানো: দোকান (দাম/সফল/বাতিল), কাস্টমার (শুধু রাজি/বাতিল, গোপন কোড দেখিয়ে)। মোছা যায় না।
+    match /noteOrders/{orderId} {
+      allow create: if request.resource.data.keys().hasOnly(['code', 'shopId', 'customerName', 'phone', 'text', 'qty', 'status', 'createdAt']) &&
+        request.resource.data.status == 'new' &&
+        request.resource.data.code is string && request.resource.data.code.size() == 16 &&
+        request.resource.data.shopId is string &&
+        request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 200 &&
+        request.resource.data.qty is number && request.resource.data.qty >= 1 && request.resource.data.qty <= 999 &&
+        request.resource.data.get('customerName', '').size() <= 80 &&
+        request.resource.data.get('phone', '').size() <= 20 &&
+        request.resource.data.createdAt is timestamp &&
+        get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.active == true &&
+        get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.shopId == request.resource.data.shopId;
+      allow read: if isSignedIn() && myShopId() != null && resource.data.shopId == myShopId();
+      // দোকানের সদস্য: দাম বসানো/পাঠানো (quoted), সফল (done), বাতিল
+      allow update: if isSignedIn() && myShopId() != null && resource.data.shopId == myShopId() &&
+        request.resource.data.shopId == resource.data.shopId &&
+        request.resource.data.code == resource.data.code &&
+        request.resource.data.text == resource.data.text &&
+        request.resource.data.status in ['new', 'priced', 'quoted', 'accepted', 'done', 'cancelled'];
+      // কাস্টমার (লগইন ছাড়া): নিজের গোপন কোড দেখিয়ে (ack) শুধু "রাজি" বা "বাতিল" করতে পারে, আর কিছু বদলাতে পারে না
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'ack', 'decidedAt']) &&
+        request.resource.data.ack == resource.data.code &&
+        request.resource.data.decidedAt is timestamp &&
+        ((request.resource.data.status == 'cancelled' && resource.data.status in ['new', 'priced', 'quoted', 'accepted']) ||
+         (request.resource.data.status == 'accepted' && resource.data.status == 'quoted'));
+      allow delete: if false;
+    }
+
+    // 📒 HoneyBeeNote মালের নামের তালিকা — noteCatalog/{shopId}
+    //    শুধু নাম (দাম/স্টক/কেনা দাম নেই, গোপন মাল বাদ)। নির্দিষ্ট দোকানের ডকুমেন্ট জানা থাকলেই পড়া যায়, তালিকা করা যায় না।
+    //    লিখতে পারে শুধু ওই দোকানের admin।
+    match /noteCatalog/{catShopId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSignedIn() && myRole() == 'admin' && myShopId() == catShopId &&
+        request.resource.data.keys().hasOnly(['namesJson', 'count', 'updatedAt']) &&
+        request.resource.data.namesJson is string && request.resource.data.namesJson.size() <= 900000;
+      allow delete: if false;
+    }
+
     match /shops/{shopId} {
       allow create: if isSignedIn() && request.auth.uid == shopId;
       allow get: if true;
