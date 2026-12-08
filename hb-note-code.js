@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ১০)
+/* hb-note-code.js  (সংস্করণ ১১)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -102,17 +102,52 @@
     if (n > 0) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; }
     else b.style.display = 'none';
   }
+  function alertOrder(msg) {
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
+    try { if (typeof toast === 'function') toast(msg); } catch (e) {}
+  }
+  /* 🔔 নোটিফিকেশনে চাপলে সরাসরি "HoneyBeeNote অর্ডার" পাতা:
+     • অ্যাপ বন্ধ ছিল → ঠিকানায় ?open=noteorders থাকে
+     • অ্যাপ খোলা ছিল (ব্রাউজার) → সার্ভিস ওয়ার্কার বার্তা পাঠায় (hbPushOpen) */
+  function openFromPush() {
+    var tries = 0;
+    (function go() {
+      if (session() && typeof db !== 'undefined') { startOrders(); openOrders(); return; }
+      if (++tries < 40) setTimeout(go, 500); // লগইন শেষ হওয়া পর্যন্ত অপেক্ষা (সর্বোচ্চ ২০ সেকেন্ড)
+    })();
+  }
+  try {
+    if (new URLSearchParams(location.search).get('open') === 'noteorders') {
+      history.replaceState(null, '', location.pathname);
+      setTimeout(openFromPush, 800);
+    }
+  } catch (e) {}
+  try {
+    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (ev) {
+      var d = ev && ev.data && ev.data.hbPushOpen;
+      if (d && d.type === 'hb-note-order') openFromPush();
+    });
+  } catch (e) {}
   function startOrders() {
     var s = session();
     if (ord.off || !s || !s.shopId || typeof db === 'undefined') return;
     if (ord.unsub && ord.shop === s.shopId) return;
     if (ord.unsub) { try { ord.unsub(); } catch (e) {} ord.unsub = null; }
-    ord.shop = s.shopId;
+    ord.shop = s.shopId; ord.seen = false;
     ord.unsub = db.collection('noteOrders').where('shopId', '==', s.shopId).onSnapshot(function (qs) {
       var a = [];
       qs.forEach(function (d) { var x = d.data(); x.id = d.id; a.push(x); });
       a.sort(function (x, y) { return ms(y.createdAt) - ms(x.createdAt); });
       ord.list = a;
+      if (ord.seen && qs.docChanges) { // অ্যাপ খোলা থাকলে: ভাইব্রেশন + বার্তা (প্রথম লোডে নয়)
+        qs.docChanges().forEach(function (ch) {
+          var x = ch.doc.data();
+          if (ch.type === 'added' && x.status === 'new') alertOrder('🐝 নতুন অর্ডার: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
+          else if (ch.type === 'modified' && x.status === 'accepted' && x.ack) alertOrder('✅ কাস্টমার রাজি: ' + (x.customerName || '') + ' — ' + (x.text || '') + ' (কুইক সেল করুন)');
+          else if (ch.type === 'modified' && x.status === 'cancelled' && x.ack) alertOrder('🚫 কাস্টমার বাতিল করেছেন: ' + (x.customerName || '') + ' — ' + (x.text || ''));
+        });
+      }
+      ord.seen = true;
       updateBadge();
       if (ord.render) ord.render();
       dueState.codes = null; syncDues(true); // কাস্টমারের অ্যাপে অবস্থা/সংখ্যা দ্রুত পৌঁছাতে
@@ -204,6 +239,7 @@
   }
 
   function openOrders() {
+    if (ord.render) return; // আগে থেকেই খোলা
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
     box.appendChild(el('h3', 'margin:0 0 4px;', '🐝 HoneyBeeNote অর্ডার'));
