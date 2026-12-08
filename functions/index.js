@@ -4327,8 +4327,8 @@ Object.assign(exports, require("./prayer")({ db, FieldValue, Timestamp, onSchedu
 
 // 🐝 মৌ — দোকান/দর্জি/রেস্টুরেন্টের মালিক অনলাইনে না থাকলে Messenger-এ তাঁর হয়ে উত্তর (functions/mou-shop.js)
 exports.mouShopAutoReply = require("./mou-shop")({ db, FieldValue, Timestamp, onDocumentCreated, geminiApiKey }).mouShopAutoReply;
-// 🐝 HoneyBeeNote অর্ডারের পুশ (নতুন ফাইল hb-note.js)
-Object.assign(exports, require("./hb-note")({ db, onDocumentWritten, getMessaging }));
+// 🐝 HoneyBeeNote অর্ডারের পুশ + ৩০ দিন পরে মোছা (নতুন ফাইল hb-note.js)
+Object.assign(exports, require("./hb-note")({ db, onDocumentWritten, onSchedule, getMessaging }));
 
 /* 🐝 দোকানদারের মৌ (POS-এর "মৌ — দোকানের সহকারী") — ফোন সাধারণ প্রশ্নের উত্তর নিজেই দেয়;
    অন্য রকম প্রশ্ন হলে দোকানের হিসাবের ছোট সারাংশ (facts) পাঠায়। মৌ শুধু সেই

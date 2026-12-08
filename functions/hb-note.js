@@ -4,8 +4,11 @@
      ১) কাস্টমার নতুন অর্ডার দিলে
      ২) কাস্টমার দাম দেখে "রাজি" হলে  → এখন কুইক সেল করা যাবে
      ৩) কাস্টমার অর্ডার বাতিল করলে
-   নোটিফিকেশনে চাপলে POS খুলে সরাসরি "HoneyBeeNote অর্ডার" পাতা খোলে (?open=noteorders)। */
-module.exports = function ({ db, onDocumentWritten, getMessaging }) {
+   নোটিফিকেশনে চাপলে POS খুলে সরাসরি "HoneyBeeNote অর্ডার" পাতা খোলে (?open=noteorders)।
+
+   🧹 পরিষ্কার: ৩০ দিনের বেশি পুরনো অর্ডার প্রতি রাতে মুছে যায় (আপনার বিদ্যমান রাতের ঘড়ি hbTickDaily-তেই চলে,
+   নতুন ঘড়ি বা বাড়তি খরচ নেই)। শুধু noteOrders মোছে — আপনার বিক্রি/জমা/রিটার্নের আসল হিসাবে হাত দেয় না। */
+module.exports = function ({ db, onDocumentWritten, onSchedule, getMessaging }) {
   const APP_LINK = "https://honeybeebazar.com/shop-ledger-app.html?open=noteorders";
   const DEAD = (e) => e && (e.code === "messaging/registration-token-not-registered" || e.code === "messaging/invalid-registration-token");
 
@@ -69,5 +72,21 @@ module.exports = function ({ db, onDocumentWritten, getMessaging }) {
     }
   });
 
-  return { onNoteOrderNotify };
+  const KEEP_DAYS = 30;
+  const noteOrdersCleanup = onSchedule("every 24 hours", async () => {
+    const cutoff = new Date(Date.now() - KEEP_DAYS * 86400000);
+    let total = 0;
+    for (let round = 0; round < 20; round++) { // এক রাতে সর্বোচ্চ ৮০০০টা; বাকিটা পরের রাতে
+      const snap = await db.collection("noteOrders").where("createdAt", "<", cutoff).limit(400).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      total += snap.size;
+      if (snap.size < 400) break;
+    }
+    if (total) console.log(JSON.stringify({ event: "NOTE_ORDERS_CLEANED", deleted: total, olderThanDays: KEEP_DAYS }));
+  });
+
+  return { onNoteOrderNotify, noteOrdersCleanup };
 };
