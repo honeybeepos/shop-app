@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ১২)
+/* hb-note-code.js  (সংস্করণ ১৩)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -19,6 +19,23 @@
   var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 অক্ষর, গোলমেলে অক্ষর (0,O,1,I) বাদ
   var BTN = 'width:100%;padding:11px;border-radius:10px;border:1px solid #e3cf9f;background:#fff7e6;color:#5b3f12;font-weight:600;font-size:15px;cursor:pointer;margin:0;';
   var SEND = 'padding:8px 12px;border-radius:10px;border:0;background:#25a244;color:#fff;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;';
+
+  /* 🔙 ফোনের Back চাপলে খোলা পপআপ বন্ধ হয় (hb-back.js-এর hbBackHook-এ জুড়ে)।
+     পাতা পরে নিজে hbBackHook বসালেও আমরা আগে সামলাই, না পারলে তার হুকে ছেড়ে দিই। */
+  var backStack = [];
+  function pushBack(fn) { backStack.push(fn); }
+  function popBack(fn) { backStack = backStack.filter(function (x) { return x !== fn; }); }
+  (function () {
+    var inner = window.hbBackHook, busy = false;
+    function hook() {
+      if (backStack.length) { var f = backStack.pop(); try { f(); } catch (e) {} return true; }
+      if (busy || typeof inner !== 'function') return false;
+      busy = true; // নিজেকে নিজে ডাকার চক্র ঠেকাই
+      try { return !!inner.apply(this, arguments); } catch (e) { return false; } finally { busy = false; }
+    }
+    try { Object.defineProperty(window, 'hbBackHook', { configurable: true, get: function () { return hook; }, set: function (f) { inner = f; } }); }
+    catch (e) { window.hbBackHook = hook; }
+  })();
 
   function genCode() {
     var a = new Uint8Array(16);
@@ -250,7 +267,8 @@
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
     box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
     ov.appendChild(box); document.body.appendChild(ov);
-    function shut() { ord.render = null; if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    function shut() { popBack(shut); ord.render = null; if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    pushBack(shut);
     close.addEventListener('click', shut);
     ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
 
@@ -467,7 +485,7 @@
     var search = el('input', 'width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;margin:0 0 6px;font-size:15px;');
     search.type = 'search'; search.placeholder = '🔍 নাম বা নাম্বার দিয়ে খুঁজুন'; search.autocomplete = 'off';
     var custList = el('div', 'max-height:38vh;overflow:auto;border-top:1px solid #eadfc4;');
-    var listTitle = el('p', 'margin:14px 0 6px;font-size:13px;font-weight:700;', 'তৈরি করা কোডগুলো');
+    var listTitle = el('p', 'margin:14px 0 6px;font-size:13px;font-weight:700;', 'তৈরি করা কোডগুলো (চেপে ধরলে ডিলিট)');
     var codeList = el('div', '');
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
 
@@ -475,7 +493,8 @@
     box.appendChild(listTitle); box.appendChild(codeList); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
     ov.appendChild(box); document.body.appendChild(ov);
 
-    function shut() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    function shut() { popBack(shut); if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    pushBack(shut);
     close.addEventListener('click', shut);
     ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
 
@@ -572,11 +591,45 @@
       if (list.length > 40) custList.appendChild(el('p', 'font-size:12px;color:#8b7f6c;margin:8px 0;', 'আরও আছে, নাম লিখে খুঁজুন।'));
     }
 
+    /* কোডের সারি চেপে ধরলে (প্রায় ০.৭ সেকেন্ড) ডিলিটের অপশন আসে */
+    function holdToDelete(row, r) {
+      var timer = null, x0 = 0, y0 = 0;
+      row.style.userSelect = 'none'; row.style.webkitUserSelect = 'none'; row.style.webkitTouchCallout = 'none';
+      function cancel() { if (timer) { clearTimeout(timer); timer = null; } }
+      row.addEventListener('pointerdown', function (e) {
+        x0 = e.clientX || 0; y0 = e.clientY || 0; cancel();
+        timer = setTimeout(function () { timer = null; confirmDelete(); }, 700);
+      });
+      row.addEventListener('pointermove', function (e) { if (timer && (Math.abs((e.clientX || 0) - x0) > 12 || Math.abs((e.clientY || 0) - y0) > 12)) cancel(); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { row.addEventListener(ev, cancel); });
+      row.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      function confirmDelete() {
+        try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+        row.textContent = '';
+        row.style.cssText += ';flex-direction:column;align-items:stretch;background:#fdecec;border-radius:10px;padding:10px;';
+        row.appendChild(el('div', 'font-weight:700;color:#8a2c2c;', '🗑️ এই কোডটা ডিলিট করবেন?'));
+        row.appendChild(el('div', 'font-family:monospace;font-size:12px;color:#6b5a3a;margin:2px 0;', pretty(r.id) + (r.d.customerName ? ' · ' + r.d.customerName : '')));
+        row.appendChild(el('div', 'font-size:12px;color:#6b5a3a;margin:0 0 8px;', 'কাস্টমারের HoneyBeeNote থেকে এই দোকান সরে যাবে। পরে ওই কাস্টমারকে নতুন কোড বানিয়ে দিতে পারবেন।'));
+        var acts = el('div', 'display:flex;gap:8px;');
+        var del = el('button', 'flex:1;padding:10px;border:0;border-radius:10px;background:#c62828;color:#fff;font-weight:700;cursor:pointer;', 'ডিলিট'); del.type = 'button';
+        var no = el('button', 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;color:#5b3f12;font-weight:600;cursor:pointer;', 'থাক'); no.type = 'button';
+        acts.appendChild(del); acts.appendChild(no); row.appendChild(acts);
+        no.addEventListener('click', renderCodes);
+        del.addEventListener('click', function () {
+          del.disabled = true;
+          db.collection('noteLinks').doc(r.id).delete().then(function () {
+            dueState.codes = null; msg.style.color = '#1d6b3a'; msg.textContent = '✓ কোড ডিলিট হয়েছে'; loadCodes();
+          }).catch(function () { msg.style.color = '#8a2c2c'; msg.textContent = 'ডিলিট হয়নি। (শুধু দোকানের মালিক পারবেন)'; renderCodes(); });
+        });
+      }
+    }
+
     function renderCodes() {
       codeList.textContent = '';
       if (!codes.length) { codeList.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:0;', 'এখনো কোনো কোড নেই।')); return; }
       codes.forEach(function (r) {
         var row = el('div', 'display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #eadfc4;');
+        holdToDelete(row, r);
         var info = el('div', 'flex:1;min-width:0;');
         info.appendChild(el('div', 'font-weight:600;font-size:14px;', (r.d.customerName || 'নাম নেই') + (r.d.phone ? ' · ' + r.d.phone : '')));
         info.appendChild(el('div', 'font-family:monospace;font-size:12px;word-break:break-all;color:#6b5a3a;', pretty(r.id)));
