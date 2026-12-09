@@ -19896,6 +19896,108 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 })();
 </script>
 
+<style>
+/* 🐝 কার্ডের মৌমাছি — বসে না থেকে খুব ধীরে উড়ে নিজেদের মধ্যে জায়গা বদলায়; মাঝে মাঝে একজন আরেকজনের শপিং ব্যাগ ছিনিয়ে নেয় */
+.homeSvcGrid.hbSwarm .svcHook::before{ display:none; }
+.hbSwBee{ position:absolute; left:0; top:0; width:22px; height:22px; pointer-events:none; z-index:5; }
+.hbSwBee .bz{ display:block; position:relative; font-size:20px; line-height:22px; text-align:center; transform-origin:50% 100%; animation:hbSwRock 2.8s ease-in-out infinite; }
+.hbSwBee.fly .bz{ animation:hbBeeBuzz .3s ease-in-out infinite alternate; }
+.hbSwBee .bag{ display:none; position:absolute; left:50%; top:20px; width:16px; margin-left:-8px; text-align:center; transform-origin:50% 0; animation:hbBagSwing 1.2s ease-in-out infinite alternate; }
+.hbSwBee.hasBag .bag{ display:block; }
+.hbSwBee .bag::before{ content:''; display:block; width:1px; height:5px; margin:0 auto; background:rgba(255,224,150,0.9); }
+.hbSwBee .bag i{ display:block; font-style:normal; font-size:14px; line-height:14px; }
+.hbSwBee.grab .bz{ animation:hbSwGrab .5s ease-in-out 2; }
+.hbSwBee.shock .bz{ animation:hbSwShock .12s linear 6; }
+@keyframes hbSwRock{ 0%,100%{ transform:rotate(-6deg); } 50%{ transform:rotate(6deg); } }
+@keyframes hbSwGrab{ 50%{ transform:scale(1.5) rotate(-12deg); } }
+@keyframes hbSwShock{ 0%,100%{ transform:translateX(-2px); } 50%{ transform:translateX(2px); } }
+@media (prefers-reduced-motion: reduce){ .hbSwBee .bz{ animation:none; } }
+</style>
+<script>
+(function(){
+  var grid = document.querySelector(".homeSvcGrid");
+  if(!grid || !grid.animate) return;
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var bees = [], busy = false, timer = null, FLY = 8000;
+
+  function cards(){
+    return Array.prototype.filter.call(grid.querySelectorAll(":scope > .serviceCard"), function(c){ return c.offsetWidth && c.querySelector(".svcHook"); });
+  }
+  function perch(card){
+    var h = card.querySelector(".svcHook"), g = grid.getBoundingClientRect(), r = h.getBoundingClientRect();
+    return { x: r.left - g.left + r.width/2 - 11, y: r.top - g.top - 16 };
+  }
+  function put(b){
+    var p = perch(b.card); b.x = p.x; b.y = p.y;
+    b.el.style.transform = "translate(" + p.x + "px," + p.y + "px)";
+  }
+  function setBag(b, on){ b.bag = on; b.el.classList.toggle("hasBag", on); }
+  function mk(card){
+    var el = document.createElement("div"); el.className = "hbSwBee"; el.setAttribute("aria-hidden", "true");
+    el.innerHTML = '<span class="bz">🐝</span><span class="bag"><i>🛍️</i></span>';
+    grid.appendChild(el);
+    return { el: el, card: card, x: 0, y: 0, bag: false };
+  }
+  function sync(){
+    var cs = cards();
+    bees = bees.filter(function(b){ if(cs.indexOf(b.card) < 0){ b.el.remove(); return false; } return true; });
+    cs.forEach(function(c){ if(!bees.some(function(b){ return b.card === c; })) bees.push(mk(c)); });
+    if(bees.length && !bees.some(function(b){ return b.bag; })) setBag(bees[Math.min(1, bees.length-1)], true);
+    if(!busy) bees.forEach(put);
+    grid.classList.toggle("hbSwarm", bees.length > 0);
+  }
+  // ধীরে, হালকা বাঁকা পথে ওড়া
+  function fly(b, to, amp, dur, done){
+    var fx = b.x, fy = b.y, dx = to.x - fx, dy = to.y - fy, len = Math.hypot(dx, dy) || 1, nx = -dy/len, ny = dx/len, kf = [], n = 10;
+    for(var i = 0; i <= n; i++){
+      var t = i/n, o = Math.sin(Math.PI*t)*amp + Math.sin(t*Math.PI*4)*5*Math.sin(Math.PI*t);
+      kf.push({ transform: "translate(" + (fx + dx*t + nx*o) + "px," + (fy + dy*t + ny*o) + "px)", offset: t });
+    }
+    b.el.classList.add("fly");
+    var a = b.el.animate(kf, { duration: dur, easing: "ease-in-out", fill: "forwards" });
+    a.onfinish = function(){ a.cancel(); b.el.classList.remove("fly"); put(b); done(); };
+  }
+  // a, b জায়গা বদল করে; snatch হলে বাগহীন মৌমাছিটা মাঝপথে ব্যাগ ছিনিয়ে নেয়
+  function swap(a, b, snatch){
+    busy = true;
+    var toA = perch(b.card), toB = perch(a.card), tmp = a.card; a.card = b.card; b.card = tmp;
+    var n = 0, fin = function(){ if(++n === 2){ busy = false; schedule(); } };
+    var amp = snatch ? 14 : 40;
+    fly(a, toA, amp, FLY, fin); fly(b, toB, -amp, FLY, fin);
+    if(snatch){
+      setTimeout(function(){
+        var holder = a.bag ? a : b, thief = holder === a ? b : a;
+        setBag(holder, false); setBag(thief, true);
+        thief.el.classList.add("grab"); holder.el.classList.add("shock");
+        setTimeout(function(){ thief.el.classList.remove("grab"); holder.el.classList.remove("shock"); }, 1000);
+      }, FLY * 0.5);
+    }
+  }
+  function tick(){
+    if(busy || document.hidden || !grid.offsetWidth || bees.length < 2){ schedule(); return; }
+    var holder = bees.filter(function(b){ return b.bag; })[0];
+    if(holder && Math.random() < 0.6){
+      var near = bees.filter(function(b){ return b !== holder; }).sort(function(p, q){
+        return Math.hypot(p.x - holder.x, p.y - holder.y) - Math.hypot(q.x - holder.x, q.y - holder.y);
+      }).slice(0, 3);
+      swap(near[Math.floor(Math.random()*near.length)], holder, true);
+    } else {
+      var i = Math.floor(Math.random()*bees.length), j;
+      do { j = Math.floor(Math.random()*bees.length); } while(j === i);
+      swap(bees[i], bees[j], false);
+    }
+  }
+  function schedule(){ clearTimeout(timer); if(calm) return; timer = setTimeout(tick, 3500 + Math.random()*3500); }
+
+  if(window.ResizeObserver){
+    var ro = new ResizeObserver(sync); ro.observe(grid);
+    grid.querySelectorAll(":scope > .serviceCard").forEach(function(c){ ro.observe(c); });
+  }
+  window.addEventListener("load", sync); window.addEventListener("resize", sync);
+  sync(); schedule();
+})();
+</script>
+
 <script>
 /* 🌐 হানি বি বাজার — দুই ভাষা (বাংলা / English). আসল বাংলা কোডে হাত পড়েনি:
    English মোডে স্ক্রিনের লেখা এই অভিধান দিয়ে বদলায়; অভিধানে না থাকলে বাংলাই থাকে (কিছু ভাঙে না) */
