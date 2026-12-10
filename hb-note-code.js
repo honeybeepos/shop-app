@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ১৪)
+/* hb-note-code.js  (সংস্করণ ১৫)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -7,6 +7,8 @@
    • POS খোলা থাকলে প্রতি ৩০ সেকেন্ডে কাস্টমারের মোট বাকি (POS-এর নিজের getCustomerTotalDue দিয়ে)
      কোডের রেকর্ডে লিখে রাখে, যাতে HoneyBeeNote সেটা দেখাতে পারে
    • একই সাথে কাস্টমারের প্রোডাক্ট রিটার্ন আর পেমেন্ট (বাকি জমা) হিস্টরিও লিখে রাখে
+   • "জমা নিন" ফর্মে 🏷️ ছাড় (ডিসকাউন্ট)-এর ঘর + "এই কাস্টমার থেকে মোট লাভ" দেখায়; ছাড় দিলে বাকি মালগুলোর দাম কমে
+     (তাই লাভ-ক্ষতির সব রিপোর্টে ছাড় আপনাআপনি ধরা পড়ে, নগদ/ব্যাংকের হিসাবে হাত পড়ে না)
    • কোন কোন মাল বাকিতে আছে (দাম / দেওয়া / বাকি) তার তালিকাও লিখে রাখে
    • "HoneyBeeNote অর্ডার" কার্ড (মুদি লিস্টের নিচে): কাস্টমারের অর্ডারে দোকানদার নিজে দাম বসান,
      "কুইক সেল" চাপলে নাম/নাম্বার/মাল/দাম বসে কুইক সেল খোলে। কাস্টমার কোনো দাম দেখে না
@@ -679,6 +681,136 @@
     loadCodes();
   }
 
+  /* ---------- 🏷️ বাকি জমা নেওয়ার সময় ছাড় (ডিসকাউন্ট) + এই কাস্টমার থেকে লাভ ----------
+     হিসাবের নিয়ম: ছাড় = কাস্টমারের বাকি মালগুলোর দাম (price) কমে যায়, পুরনো বিক্রি আগে।
+       • লাভ = দাম − কেনা দাম, তাই সব লাভ-ক্ষতির রিপোর্টে ছাড় নিজে থেকে বাদ যায়
+       • নগদ/ব্যাংক (জমার পরিমাণ) অপরিবর্তিত — ছাড়ে কোনো টাকা আসে না
+       • কোন এন্ট্রিতে কত ছাড় হলো তা এন্ট্রিতে (discount) আর জমার নোটে লেখা থাকে */
+  function m2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+  function money(n) { try { return typeof fmt === 'function' ? fmt(n) : String(n); } catch (e) { return String(n); } }
+  function depMode() { var f = document.getElementById('fieldsDeposit'); return !!(f && f.style.display !== 'none'); }
+  function depCustomer() {
+    try {
+      var name = (document.getElementById('fName').value || '').trim();
+      var cm = document.querySelector('#customerModeGroup .status-chip.active');
+      var mode = cm && cm.dataset ? cm.dataset.m : 'old';
+      var phone = mode === 'old' ? (document.getElementById('fPhone').value || '').trim() : getPhoneWithCode('fPhoneCC', 'fPhone');
+      if (!name) return null;
+      var mt = typeof findSmartMatchingCustomer === 'function' ? findSmartMatchingCustomer(phone || name) : null;
+      if (mt) { name = mt.name; phone = mt.phone; }
+      return { name: name, phone: phone || '' };
+    } catch (e) { return null; }
+  }
+  function custEntries(c) {
+    var a = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
+    return a.filter(function (e) { return c.phone ? e.phone === c.phone : e.name === c.name; });
+  }
+  function custProfit(c) { // POS-এর নিজের "মোট লাভ"-এর একই সূত্র: ফেরত বাদে সব এন্ট্রির (দাম − কেনা দাম)
+    return m2(custEntries(c).reduce(function (s, e) { return e.status === 'ফেরত' ? s : s + ((Number(e.price) || 0) - (Number(e.cost) || 0)); }, 0));
+  }
+  function discNow() { var i = document.getElementById('hbDiscAmt'); return m2(Math.max(Number(i && i.value) || 0, 0)); }
+  function depAmt() { var i = document.getElementById('dpAmount'); return m2(Math.max(Number(i && i.value) || 0, 0)); }
+  function ckey(c) { return c ? (c.phone || '') + '|' + c.name : ''; }
+  var discKey = '';
+
+  function renderDiscInfo() {
+    var box = document.getElementById('hbDiscInfo'), inp = document.getElementById('hbDiscAmt');
+    if (!box || !depMode()) return;
+    var c = depCustomer();
+    if (ckey(c) !== discKey) { discKey = ckey(c); if (inp) inp.value = ''; } // কাস্টমার বদলালে আগের ছাড় মুছে যায়
+    box.textContent = '';
+    if (!c) { box.appendChild(el('div', 'color:#8b7f6c;font-size:13px;', 'আগে কাস্টমার বেছে নিন।')); return; }
+    var due = m2(getCustomerTotalDue(c.name, c.phone)), profit = custProfit(c), dep = depAmt(), x = discNow();
+    var mx = Math.max(m2(due - dep), 0), eff = Math.min(x, mx), left = Math.max(m2(due - dep - eff), 0), after = m2(profit - eff);
+    function row(label, val, color) {
+      var r = el('div', 'display:flex;justify-content:space-between;gap:8px;margin:2px 0;');
+      r.appendChild(el('span', '', label)); r.appendChild(el('b', 'color:' + color + ';', val)); box.appendChild(r);
+    }
+    row('📈 এই কাস্টমার থেকে মোট লাভ', money(profit), profit < 0 ? '#c62828' : '#16803c');
+    row('📋 এখনকার বাকি', money(due), '#c62828');
+    if (x > 0) {
+      row('🏷️ ছাড়', money(eff), '#9a6b00');
+      row('নতুন বাকি থাকবে', money(left), left > 0 ? '#c62828' : '#16803c');
+      row('ছাড়ের পর মোট লাভ', money(after), after < 0 ? '#c62828' : '#16803c');
+      if (x > mx) box.appendChild(el('div', 'color:#c62828;font-size:13px;margin-top:4px;', '⚠️ ছাড় বাকির চেয়ে বেশি হতে পারে না — শুধু ' + money(mx) + ' কাটা হবে।'));
+      if (after < 0) box.appendChild(el('div', 'color:#c62828;font-weight:700;font-size:13px;margin-top:4px;', '⚠️ এতে এই কাস্টমার থেকে লোকসান হবে!'));
+    }
+  }
+
+  function applyDiscountIfAny(name, phone) {
+    if (!depMode()) return;
+    var x = discNow();
+    if (!(x > 0)) return;
+    var c = { name: name, phone: phone || '' };
+    var left = Math.min(x, m2(getCustomerTotalDue(name, phone))); // বাকির বেশি কাটি না
+    var list = custEntries(c).filter(function (e) { return Math.max((e.price || 0) - (e.paid || 0), 0) > 0; })
+      .sort(function (a, b) { return new Date(a.date) - new Date(b.date); });
+    var cutTotal = 0;
+    list.forEach(function (e) {
+      if (left <= 0) return;
+      var due = Math.max((e.price || 0) - (e.paid || 0), 0), cut = Math.min(due, left);
+      if (cut <= 0) return;
+      if (e.priceBeforeDiscount == null) e.priceBeforeDiscount = e.price;
+      e.discount = m2((e.discount || 0) + cut);
+      e.price = m2((e.price || 0) - cut);
+      if (Number(e.qty) > 0) e.unitPrice = m2(e.price / Number(e.qty));
+      left = m2(left - cut); cutTotal = m2(cutTotal + cut);
+    });
+    if (cutTotal > 0) {
+      var fn = document.getElementById('fNote');
+      if (fn) fn.value = (fn.value || '').trim() ? fn.value.trim() + ' · ছাড়: ' + cutTotal : 'ছাড়: ' + cutTotal;
+      var inp = document.getElementById('hbDiscAmt'); if (inp) inp.value = '';
+    }
+  }
+
+  function wrapDiscount() {
+    if (window.__hbDiscWrapped) return;
+    var origAlloc = window.allocateDuePayment, origModal = window.showMoneyCalcModal;
+    if (typeof origAlloc !== 'function') return;
+    window.__hbDiscWrapped = true;
+    window.allocateDuePayment = function (name, phone, amount) {
+      var rem = origAlloc.apply(this, arguments);
+      try { applyDiscountIfAny(name, phone); } catch (e) { console.error('ছাড় বসেনি:', e); }
+      return rem;
+    };
+    if (typeof origModal === 'function') {
+      window.showMoneyCalcModal = function (opts) { // POS-এর নিজের "জমা নেওয়ার হিসাব" বাক্সেও ছাড় দেখাই
+        try {
+          var x = discNow();
+          if (x > 0 && depMode() && opts && /জমা নেওয়ার হিসাব/.test(String(opts.title || ''))) {
+            var c = depCustomer();
+            var due = c ? m2(getCustomerTotalDue(c.name, c.phone)) : 0, dep = depAmt(), eff = Math.min(x, Math.max(m2(due - dep), 0));
+            if (c && eff > 0) {
+              var o2 = {}; Object.keys(opts).forEach(function (k) { o2[k] = opts[k]; });
+              o2.summaryHtml = String(opts.summaryHtml || '') + '<br>🏷️ ছাড়: <b>' + money(eff) + '</b>';
+              o2.computeResult = function () {
+                var r = m2(due - dep - eff);
+                return { text: r > 0 ? 'নতুন বাকি থাকবে: ' + money(r) : '✅ বাকি পুরোপুরি শোধ (ছাড়সহ)', warn: r > 0 };
+              };
+              opts = o2;
+            }
+          }
+        } catch (e) {}
+        return origModal.call(this, opts);
+      };
+    }
+  }
+
+  function injectDiscount() {
+    var f = document.getElementById('fieldsDeposit');
+    if (!f || document.getElementById('hbDiscAmt')) return;
+    var row = document.createElement('div'); row.className = 'row';
+    var box = document.createElement('div');
+    var lab = document.createElement('label'); lab.textContent = '🏷️ ছাড় (ডিসকাউন্ট) — ঐচ্ছিক (৳)';
+    var inp = document.createElement('input'); inp.id = 'hbDiscAmt'; inp.type = 'number'; inp.inputMode = 'numeric'; inp.min = '0'; inp.placeholder = '০';
+    var info = el('div', 'margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff7e6;color:#3b2a0b;font-size:14px;');
+    info.id = 'hbDiscInfo';
+    box.appendChild(lab); box.appendChild(inp); box.appendChild(info); row.appendChild(box); f.appendChild(row);
+    inp.addEventListener('input', renderDiscInfo);
+    var dp = document.getElementById('dpAmount'); if (dp) dp.addEventListener('input', renderDiscInfo);
+    setInterval(function () { if (depMode()) renderDiscInfo(); }, 600);
+  }
+
   function inject() {
     if (document.getElementById('hbNoteCodeBtn')) return;
     var closeBtn = document.getElementById('shopSettingsCloseBtn');
@@ -706,7 +838,7 @@
     updateBadge();
   }
 
-  function injectAll() { inject(); injectOrdCard(); }
+  function injectAll() { inject(); injectOrdCard(); injectDiscount(); wrapDiscount(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', injectAll);
   else injectAll();
   startDueSync();
