@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ১৫)
+/* hb-note-code.js  (সংস্করণ ১৯ — ফর্দ + চ্যাট + সরাসরি সেল)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -160,14 +160,18 @@
       a = a.filter(function (x) { var m = ms(x.createdAt); return !m || m >= cut; });
       a.sort(function (x, y) { return ms(y.createdAt) - ms(x.createdAt); });
       ord.list = a;
+      var oldSt = ord.st || {}, oldCm = ord.cm || {};
       if (ord.seen && qs.docChanges) { // অ্যাপ খোলা থাকলে: ভাইব্রেশন + বার্তা (প্রথম লোডে নয়)
         qs.docChanges().forEach(function (ch) {
           var x = ch.doc.data();
           if (ch.type === 'added' && x.status === 'new') alertOrder('🐝 নতুন অর্ডার: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
-          else if (ch.type === 'modified' && x.status === 'accepted' && x.ack) alertOrder('✅ কাস্টমার রাজি: ' + (x.customerName || '') + ' — ' + (x.text || '') + ' (কুইক সেল করুন)');
-          else if (ch.type === 'modified' && x.status === 'cancelled' && x.ack) alertOrder('🚫 কাস্টমার বাতিল করেছেন: ' + (x.customerName || '') + ' — ' + (x.text || ''));
+          else if (ch.type === 'modified' && x.status === 'accepted' && x.ack && oldSt[ch.doc.id] !== 'accepted') alertOrder('✅ কাস্টমার রাজি: ' + (x.customerName || '') + ' — ' + (x.text || '') + ' (কুইক সেল করুন)');
+          else if (ch.type === 'modified' && x.status === 'cancelled' && x.ack && oldSt[ch.doc.id] !== 'cancelled') alertOrder('🚫 কাস্টমার বাতিল করেছেন: ' + (x.customerName || '') + ' — ' + (x.text || ''));
+          else if (ch.type === 'modified' && ms(x.cmAt) > (oldCm[ch.doc.id] || 0)) alertOrder('💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
         });
       }
+      ord.st = {}; ord.cm = {};
+      a.forEach(function (x) { ord.st[x.id] = x.status; ord.cm[x.id] = ms(x.cmAt); });
       ord.seen = true;
       updateBadge();
       if (ord.render) ord.render();
@@ -243,6 +247,17 @@
     return null;
   }
   ord.sale = loadSale();
+  /* বিক্রির মালের নাম অর্ডারের মালের সাথে মেলে কিনা (বড়-ছোট হাতের অক্ষর আর বাড়তি ফাঁকা ধরি না) */
+  function sameItem(sold, ordered) {
+    var norm = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+    var a = norm(sold), b = norm(ordered);
+    if (!b) return true; // আপডেটের আগে শুরু হওয়া সেল
+    return !!a && (a.indexOf(b) >= 0 || (a.length >= 3 && b.indexOf(a) >= 0));
+  }
+  /* ---- ফর্দ (একাধিক মাল) ---- */
+  var UNL = { kg: 'কেজি', g: 'গ্রাম', pcs: 'পিস', ctn: 'কার্টন', dz: 'ডজন', l: 'লিটার' };
+  function itemsOf(o) { try { var a = JSON.parse(o.itemsJson || 'null'); return Array.isArray(a) && a.length ? a : null; } catch (e) { return null; } }
+  function lineAmt(i) { var r = Number(i.r) || 0, q = Number(i.q) || 0; return r2(i.u === 'g' ? q / 1000 * r : q * r); } // কেজি/গ্রামে রেট প্রতি কেজি
   function checkSale() {
     var x = ord.sale;
     if (!x) return;
@@ -254,10 +269,76 @@
       if (tm && tm < x.since - 5000) continue;
       if (e.item === 'Deposit Received' || e.status === 'ফেরত') continue;
       var same = x.phone ? digits(e.phone) === x.phone : sameName(e.name, x.name);
-      if (same && Number(e.price) > 0) hit = true;
+      if (same && Number(e.price) > 0 && sameItem(e.item, x.item)) hit = true;
     }
-    if (hit) { ord.sale = null; saveSale(null); setOrder(x.id, { status: 'done' }).catch(function () {}); }
+    if (hit) {
+      ord.sale = null; saveSale(null);
+      if (x.list) { // ফর্দের একটা মাল বিক্রি হলো; সব হলে অর্ডার "সফল"
+        var dn = (x.done || []).concat([x.idx]);
+        var all = (x.need || []).every(function (k) { return dn.indexOf(k) >= 0; });
+        setOrder(x.id, all ? { status: 'done', sold: dn } : { sold: dn }).catch(function () {});
+      } else setOrder(x.id, { status: 'done' }).catch(function () {});
+    }
   }
+
+  /* ---- 💬 অর্ডারের চ্যাট ---- */
+  var chatSeen = {};
+  try { chatSeen = JSON.parse(localStorage.getItem('hb-note-chatseen') || '{}') || {}; } catch (e) {}
+  function chatUnread(o) { return ms(o.cmAt) > (chatSeen[o.id] || 0); }
+  function markSeen(id) {
+    var cur = ord.list.filter(function (x) { return x.id === id; })[0];
+    chatSeen[id] = Math.max(chatSeen[id] || 0, cur ? ms(cur.cmAt) : 0);
+    try { localStorage.setItem('hb-note-chatseen', JSON.stringify(chatSeen)); } catch (e) {}
+  }
+  function openChat(o) {
+    var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;');
+    var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;display:flex;flex-direction:column;gap:8px;text-align:left;');
+    box.appendChild(el('h3', 'margin:0;', '💬 ' + (o.customerName || 'কাস্টমার')));
+    box.appendChild(el('div', 'font-size:13px;color:#6b5a3a;max-height:40px;overflow:hidden;', o.text || ''));
+    var msgs = el('div', 'flex:1;min-height:160px;max-height:45vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 0;');
+    var err = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;');
+    var chips = el('div', 'display:flex;gap:6px;flex-wrap:wrap;');
+    var inp = el('input', 'width:100%;box-sizing:border-box;padding:10px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;');
+    inp.type = 'text'; inp.maxLength = 500; inp.placeholder = 'মেসেজ লিখুন';
+    var acts = el('div', 'display:flex;gap:8px;');
+    var close = el('button', SOFT_CHAT, 'বন্ধ করুন'); close.type = 'button';
+    var send = el('button', 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', 'পাঠান'); send.type = 'button';
+    acts.appendChild(close); acts.appendChild(send);
+    ['✅ জি আছে', '❌ নেই', '⏳ একটু অপেক্ষা করুন'].forEach(function (t) {
+      var c = el('button', 'padding:6px 10px;border:1px solid #e3cf9f;border-radius:16px;background:#fff7e6;font-size:13px;cursor:pointer;', t); c.type = 'button';
+      c.addEventListener('click', function () { inp.value = t.replace(/^\S+\s/, ''); inp.focus(); }); chips.appendChild(c);
+    });
+    [msgs, err, chips, inp, acts].forEach(function (n) { box.appendChild(n); });
+    ov.appendChild(box); document.body.appendChild(ov);
+    var unsub = null;
+    function shut() { popBack(shut); if (unsub) { try { unsub(); } catch (e) {} unsub = null; } if (ov.parentNode) ov.parentNode.removeChild(ov); markSeen(o.id); if (ord.render) ord.render(); updateBadge(); }
+    pushBack(shut);
+    close.addEventListener('click', shut);
+    ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
+    unsub = db.collection('noteOrders').doc(o.id).collection('msgs').orderBy('at').onSnapshot(function (qs) {
+      msgs.textContent = '';
+      var n = 0;
+      qs.forEach(function (d) {
+        var m = d.data(), mine = m.from === 's'; n++;
+        var b = el('div', 'max-width:80%;padding:8px 12px;border-radius:14px;overflow-wrap:anywhere;align-self:' + (mine ? 'flex-end' : 'flex-start') + ';background:' + (mine ? '#d9f2df' : '#fff') + ';border:1px solid #eadfc4;', m.text || '');
+        var t = ms(m.at); if (t) b.appendChild(el('div', 'font-size:11px;color:#8b7f6c;margin-top:2px;', new Date(t).toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit' })));
+        msgs.appendChild(b);
+      });
+      if (!n) msgs.appendChild(el('div', 'color:#8b7f6c;font-size:13px;text-align:center;margin:auto;', 'এখনো কোনো মেসেজ নেই।'));
+      msgs.scrollTop = msgs.scrollHeight; markSeen(o.id);
+    }, function () { err.textContent = 'চ্যাট খোলেনি। Firestore rules নতুনটা deploy করুন।'; });
+    function doSend() {
+      var t = inp.value.trim(); if (!t) return;
+      send.disabled = true; err.textContent = '';
+      db.collection('noteOrders').doc(o.id).collection('msgs').add({ from: 's', text: t.slice(0, 500), at: new Date() }).then(function () {
+        inp.value = ''; send.disabled = false; inp.focus();
+        return db.collection('noteOrders').doc(o.id).update({ smAt: new Date(), updatedAt: stamp() });
+      }).catch(function () { err.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; send.disabled = false; });
+    }
+    send.addEventListener('click', doSend);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') doSend(); });
+  }
+  var SOFT_CHAT = 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;';
 
   function openOrders() {
     if (ord.render) return; // আগে থেকেই খোলা
@@ -274,6 +355,87 @@
     close.addEventListener('click', shut);
     ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
 
+    var GREEN2 = 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;';
+    var SOFT2 = 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;';
+    function renderListCard(card, o, its, st) {
+      var accepted = st === 'accepted', sold = Array.isArray(o.sold) ? o.sold : [];
+      var msg = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;margin-top:4px;');
+      var totEl = el('div', 'font-weight:700;margin:8px 0;text-align:right;');
+      function total() { var t = 0; its.forEach(function (i) { if (!i.na) t += lineAmt(i); }); return r2(t); }
+      function recalc() { totEl.textContent = 'মোট: ' + fmtMoney(total()); }
+      card.appendChild(el('div', 'font-size:13px;font-weight:600;margin:0 0 4px;color:' + (accepted ? '#1d6b3a' : st === 'quoted' ? '#0b6b8a' : '#9a6b00') + ';',
+        accepted ? '✅ কাস্টমার রাজি — একটা একটা মাল কুইক সেল করুন' : st === 'quoted' ? '💰 দাম পাঠানো হয়েছে — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '⏳ দাম সেভ করা আছে (কাস্টমারকে পাঠানো হয়নি)' : '🟡 নতুন ফর্দ — রেট বসান, না থাকলে "নাই" টিক দিন'));
+      its.forEach(function (i, idx) {
+        var r = el('div', 'border-top:1px solid #eadfc4;padding:8px 0;');
+        var top = el('div', 'display:flex;justify-content:space-between;gap:8px;font-weight:600;');
+        top.appendChild(el('span', '', i.n + ' · ' + i.q + ' ' + (UNL[i.u] || i.u)));
+        r.appendChild(top);
+        if (accepted) {
+          top.appendChild(el('span', 'font-size:13px;color:' + (i.na ? '#8b7f6c' : sold.indexOf(idx) >= 0 ? '#1d6b3a' : '#3b2a0b') + ';', i.na ? 'নাই' : sold.indexOf(idx) >= 0 ? '✅ বিক্রি হয়েছে' : fmtMoney(lineAmt(i))));
+          card.appendChild(r); return;
+        }
+        if (i.r == null) { var g = Number((catalogMatch(i.n) || {}).sell); if (g > 0) i.r = g; }
+        var ctl = el('div', 'display:flex;gap:8px;align-items:center;margin-top:6px;');
+        var per = (i.u === 'g' || i.u === 'kg') ? 'কেজি' : (UNL[i.u] || '');
+        var rate = el('input', 'width:120px;box-sizing:border-box;padding:8px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;');
+        rate.type = 'number'; rate.inputMode = 'decimal'; rate.min = '0'; rate.placeholder = 'রেট/' + per; rate.value = i.r ? String(i.r) : '';
+        var lab = el('label', 'display:flex;align-items:center;gap:4px;font-size:13px;');
+        var na = document.createElement('input'); na.type = 'checkbox'; na.checked = !!i.na;
+        lab.appendChild(na); lab.appendChild(document.createTextNode('নাই'));
+        var amt = el('span', 'margin-left:auto;font-size:14px;font-weight:700;color:#1d6b3a;');
+        function upd() { i.r = Number(rate.value) || 0; i.na = na.checked; rate.disabled = na.checked; amt.textContent = i.na ? '' : (i.r ? fmtMoney(lineAmt(i)) : ''); recalc(); }
+        rate.addEventListener('input', upd); na.addEventListener('change', upd);
+        ctl.appendChild(rate); ctl.appendChild(lab); ctl.appendChild(amt); r.appendChild(ctl); upd();
+        card.appendChild(r);
+      });
+      if (!accepted) card.appendChild(totEl); recalc();
+      var row = el('div', 'display:flex;gap:6px;flex-wrap:wrap;');
+      function btn(label, css, fn) { var b = el('button', css, label); b.type = 'button'; b.addEventListener('click', function () { fn(b); }); row.appendChild(b); return b; }
+      function pack() { return { itemsJson: JSON.stringify(its), price: total() }; }
+      if (accepted) {
+        var need = []; its.forEach(function (i, k) { if (!i.na) need.push(k); });
+        var next = -1; need.forEach(function (k) { if (next < 0 && sold.indexOf(k) < 0) next = k; });
+        if (next >= 0) btn('⚡ কুইক সেল: ' + its[next].n + ' (' + (sold.length + 1) + '/' + need.length + ')', GREEN2, function (b) {
+          var i = its[next], q = Number(i.q) || 1; if (i.u === 'g') q = q / 1000;
+          if (!(Number(i.r) > 0)) { msg.textContent = 'রেট পাওয়া যায়নি।'; return; }
+          b.disabled = true;
+          ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), item: i.n, since: Date.now(), list: true, idx: next, done: sold.slice(), need: need };
+          saveSale(ord.sale); shut(); goQuick({ text: i.n, qty: q, customerName: o.customerName, phone: o.phone }, Number(i.r));
+        });
+        var sure = false;
+        btn('✅ সফল', SOFT2, function (b) {
+          if (!sure) { sure = true; b.textContent = 'নিশ্চিত?'; setTimeout(function () { sure = false; b.textContent = '✅ সফল'; }, 3000); return; }
+          setOrder(o.id, { status: 'done' }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
+        });
+      } else {
+        btn(st === 'quoted' ? '📤 আবার পাঠান' : '📤 দাম পাঠান', GREEN2, function (b) {
+          var live = its.filter(function (i) { return !i.na; });
+          if (!live.length) { msg.textContent = 'সব মাল "নাই" হলে দাম পাঠানো যায় না — বাতিল করুন।'; return; }
+          if (live.some(function (i) { return !(Number(i.r) > 0); })) { msg.textContent = 'প্রতিটা মালের রেট লিখুন, বা "নাই" টিক দিন।'; return; }
+          b.disabled = true;
+          var p = pack(); p.priceText = fmtMoney(p.price); p.status = 'quoted';
+          setOrder(o.id, p).catch(function () { msg.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
+        });
+        btn('⚡ সরাসরি সেল (দাম না পাঠিয়ে)', SOFT2, function (b) {
+          var live = its.filter(function (i) { return !i.na; });
+          if (!live.length) { msg.textContent = 'সব মাল "নাই" হলে সেল করা যায় না — বাতিল করুন।'; return; }
+          if (live.some(function (i) { return !(Number(i.r) > 0); })) { msg.textContent = 'প্রতিটা মালের রেট লিখুন, বা "নাই" টিক দিন।'; return; }
+          b.disabled = true;
+          var p = pack(); p.priceText = fmtMoney(p.price); p.status = 'accepted'; p.direct = true;
+          setOrder(o.id, p).catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
+        });
+        if (st !== 'quoted') btn('💾 সেভ', SOFT2, function () {
+          var p = pack(); p.status = 'priced';
+          setOrder(o.id, p).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ সেভ হয়েছে (কাস্টমারকে পাঠানো হয়নি)'; }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
+        });
+      }
+      var armed = false;
+      btn('❌ বাতিল', 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;color:#8a2c2c;font-weight:600;cursor:pointer;', function (cn) {
+        if (!armed) { armed = true; cn.textContent = 'নিশ্চিত?'; setTimeout(function () { armed = false; cn.textContent = '❌ বাতিল'; }, 3000); return; }
+        setOrder(o.id, { status: 'cancelled' }).catch(function () { msg.textContent = 'বাতিল হয়নি।'; });
+      });
+      card.appendChild(row); card.appendChild(msg);
+    }
     function render() {
       var ae = document.activeElement;
       if (ae && ae.tagName === 'INPUT' && list.contains(ae)) return; // দাম টাইপ করার সময় আঁকা নতুন করে নয়
@@ -286,9 +448,14 @@
         head.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
         var when = ms(o.createdAt);
         head.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', when ? new Date(when).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
+        var cb = el('button', 'border:0;background:#fff7e6;border-radius:8px;padding:4px 8px;font-size:13px;cursor:pointer;', '💬' + (chatUnread(o) ? ' 🔴' : '')); cb.type = 'button';
+        cb.addEventListener('click', function () { openChat(o); });
+        head.appendChild(cb);
         card.appendChild(head);
         card.appendChild(el('div', 'font-size:16px;font-weight:700;margin:0 0 6px;', (o.text || '') + (Number(o.qty) > 1 ? ' × ' + o.qty : '')));
         function note(txt, color) { card.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + color + ';margin:0 0 6px;', txt)); }
+        var its = itemsOf(o);
+        if (its && st !== 'done' && st !== 'cancelled') { renderListCard(card, o, its, st); list.appendChild(card); return; }
         if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); list.appendChild(card); return; }
         if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); list.appendChild(card); return; }
         var msg = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;margin-top:4px;');
@@ -310,9 +477,16 @@
             var n = Number(o.price);
             if (!(n > 0)) { msg.textContent = 'দাম পাওয়া যায়নি।'; return; }
             qs.disabled = true;
-            ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), since: Date.now() };
+            ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), item: String(o.text || ''), since: Date.now() };
             saveSale(ord.sale);
             shut(); goQuick(o, n);
+          });
+          var sure = false; // মালের নাম বদলে বিক্রি করলে হাতে "সফল" করার বাটন
+          btn('✅ সফল', SOFT, function (b) {
+            if (!sure) { sure = true; b.textContent = 'নিশ্চিত?'; setTimeout(function () { sure = false; b.textContent = '✅ সফল'; }, 3000); return; }
+            setOrder(o.id, { status: 'done' }).then(function () {
+              if (ord.sale && ord.sale.id === o.id) { ord.sale = null; saveSale(null); }
+            }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
           });
           cancelBtn();
         } else {
@@ -327,6 +501,12 @@
             if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
             b.disabled = true;
             setOrder(o.id, { price: n, priceText: fmtMoney(n), status: 'quoted' }).catch(function () { msg.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
+          });
+          btn('⚡ সরাসরি সেল', SOFT, function (b) {
+            var n = price();
+            if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
+            b.disabled = true;
+            setOrder(o.id, { price: n, priceText: fmtMoney(n), status: 'accepted', direct: true }).catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
           });
           if (st !== 'quoted') btn('💾 সেভ', SOFT, function () {
             var n = price();
@@ -379,10 +559,20 @@
       due: due, dueText: fmtMoney(due),
       ordPending: cnt(['new', 'priced', 'quoted', 'accepted']), ordCancelled: cnt(['cancelled']), ordDone: cnt(['done']),
       ordersJson: JSON.stringify(mine.slice(0, 30).map(function (o) {
-        var x = { id: o.id, t: String(o.text || '').slice(0, 100), q: Number(o.qty) || 1, d: new Date(ms(o.createdAt) || Date.now()).toISOString(), s: o.status === 'priced' ? 'new' : o.status };
+        var x = { id: o.id, t: String(o.text || '').slice(0, 100), q: Number(o.qty) || 1, d: new Date(ms(o.createdAt) || Date.now()).toISOString(), s: o.status === 'priced' ? 'new' : (o.status === 'accepted' && o.direct ? 'processing' : o.status) };
         // দাম কাস্টমার তখনই দেখে যখন দোকানদার "দাম পাঠান" চেপেছেন (quoted) — সেভ করা খসড়া (priced) কখনো যায় না
         if ((o.status === 'quoted' || o.status === 'accepted' || o.status === 'done') && Number(o.price) > 0) {
           x.p = fmtMoney(r2(o.price)); x.tt = fmtMoney(r2(Number(o.price) * (Number(o.qty) || 1)));
+        }
+        if (ms(o.smAt)) x.sm = ms(o.smAt);
+        var its = itemsOf(o);
+        if (its) {
+          var show = (o.status === 'quoted' || o.status === 'accepted' || o.status === 'done') && Number(o.price) > 0;
+          x.it = its.map(function (i) {
+            var y = { n: String(i.n || '').slice(0, 80), q: i.q, u: i.u };
+            if (show) { if (i.na) y.na = 1; else { y.r = fmtMoney(r2(i.r)); y.t = fmtMoney(lineAmt(i)); } }
+            return y;
+          });
         }
         return x;
       })),

@@ -104,7 +104,7 @@ service cloud.firestore {
     //    কাস্টমার (লগইন ছাড়া) শুধু সচল কোড দিয়ে অর্ডার দিতে পারে।
     //    পড়া শুধু ওই দোকানের সদস্য। বদলানো: দোকান (দাম/সফল/বাতিল), কাস্টমার (শুধু রাজি/বাতিল, গোপন কোড দেখিয়ে)। মোছা যায় না।
     match /noteOrders/{orderId} {
-      allow create: if request.resource.data.keys().hasOnly(['code', 'shopId', 'customerName', 'phone', 'text', 'qty', 'status', 'createdAt', 'ptoken']) &&
+      allow create: if request.resource.data.keys().hasOnly(['code', 'shopId', 'customerName', 'phone', 'text', 'qty', 'status', 'createdAt', 'ptoken', 'itemsJson']) &&
         request.resource.data.status == 'new' &&
         request.resource.data.code is string && request.resource.data.code.size() == 16 &&
         request.resource.data.shopId is string &&
@@ -113,6 +113,10 @@ service cloud.firestore {
         request.resource.data.get('customerName', '').size() <= 80 &&
         request.resource.data.get('phone', '').size() <= 20 &&
         request.resource.data.get('ptoken', '').size() <= 400 &&
+        request.resource.data.get('itemsJson', '') is string && request.resource.data.get('itemsJson', '').size() <= 8000 &&
+        // নাম-নাম্বার কোডের রেকর্ডের সাথে মিলতে হবে — অন্যের নামে অর্ডার আটকাতে
+        request.resource.data.customerName == get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.customerName &&
+        request.resource.data.phone == get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.phone &&
         request.resource.data.createdAt is timestamp &&
         get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.active == true &&
         get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.shopId == request.resource.data.shopId;
@@ -129,7 +133,25 @@ service cloud.firestore {
         request.resource.data.decidedAt is timestamp &&
         ((request.resource.data.status == 'cancelled' && resource.data.status in ['new', 'priced', 'quoted', 'accepted']) ||
          (request.resource.data.status == 'accepted' && resource.data.status == 'quoted'));
+      // 💬 নতুন মেসেজের চিহ্ন: কাস্টমার কোড (cmCode) দেখিয়ে শুধু cmAt বদলাতে পারে
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cmAt', 'cmCode']) &&
+        request.resource.data.cmCode == resource.data.code &&
+        request.resource.data.cmAt is timestamp;
       allow delete: if false;
+
+      // 💬 অর্ডারের চ্যাট। অর্ডারের আইডি এলোমেলো ও গোপন, তাই আইডি জানা থাকলেই পড়া যায় (noteLinks-এর মতো)।
+      //    লিখতে পারে: কাস্টমার (অর্ডারের গোপন কোড সহ) বা ওই দোকানের সদস্য। বদলানো/মোছা যায় না।
+      match /msgs/{mid} {
+        allow read: if true;
+        allow create: if request.resource.data.keys().hasOnly(['from', 'text', 'at', 'code']) &&
+          request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500 &&
+          request.resource.data.at is timestamp &&
+          ((request.resource.data.from == 'c' &&
+            request.resource.data.get('code', '') == get(/databases/$(database)/documents/noteOrders/$(orderId)).data.code) ||
+           (request.resource.data.from == 's' && isSignedIn() && myShopId() != null &&
+            myShopId() == get(/databases/$(database)/documents/noteOrders/$(orderId)).data.shopId));
+        allow update, delete: if false;
+      }
     }
 
     // 📒 HoneyBeeNote মালের নামের তালিকা — noteCatalog/{shopId}
