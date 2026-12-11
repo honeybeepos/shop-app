@@ -104,7 +104,7 @@ service cloud.firestore {
     //    কাস্টমার (লগইন ছাড়া) শুধু সচল কোড দিয়ে অর্ডার দিতে পারে।
     //    পড়া শুধু ওই দোকানের সদস্য। বদলানো: দোকান (দাম/সফল/বাতিল), কাস্টমার (শুধু রাজি/বাতিল, গোপন কোড দেখিয়ে)। মোছা যায় না।
     match /noteOrders/{orderId} {
-      allow create: if request.resource.data.keys().hasOnly(['code', 'shopId', 'customerName', 'phone', 'text', 'qty', 'status', 'createdAt']) &&
+      allow create: if request.resource.data.keys().hasOnly(['code', 'shopId', 'customerName', 'phone', 'text', 'qty', 'status', 'createdAt', 'ptoken']) &&
         request.resource.data.status == 'new' &&
         request.resource.data.code is string && request.resource.data.code.size() == 16 &&
         request.resource.data.shopId is string &&
@@ -112,6 +112,7 @@ service cloud.firestore {
         request.resource.data.qty is number && request.resource.data.qty >= 1 && request.resource.data.qty <= 999 &&
         request.resource.data.get('customerName', '').size() <= 80 &&
         request.resource.data.get('phone', '').size() <= 20 &&
+        request.resource.data.get('ptoken', '').size() <= 400 &&
         request.resource.data.createdAt is timestamp &&
         get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.active == true &&
         get(/databases/$(database)/documents/noteLinks/$(request.resource.data.code)).data.shopId == request.resource.data.shopId;
