@@ -47,6 +47,7 @@
     return s;
   }
   function pretty(c) { return c.replace(/(.{4})(?=.)/g, '$1-'); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function digits(p) { return String(p || '').replace(/\D/g, ''); }
   function sameName(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
   function el(tag, css, txt) {
@@ -642,7 +643,37 @@
         if (!armed) { armed = true; cn.textContent = 'নিশ্চিত?'; setTimeout(function () { armed = false; cn.textContent = '❌ বাতিল'; }, 3000); return; }
         setOrder(o.id, { status: 'cancelled' }).catch(function () { msg.textContent = 'বাতিল হয়নি।'; });
       });
-      card.appendChild(row); card.appendChild(msg);
+      card.appendChild(row);
+      /* শেয়ার: প্রিন্ট · WhatsApp · কাস্টমারের অ্যাপে (সেভ করার জন্য, দাম জানানো নয়) */
+      var row2 = el('div', 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;');
+      function btn2(label, fn) { var b = el('button', SOFT2 + 'padding:8px;font-size:13px;', label); b.type = 'button'; b.addEventListener('click', function () { fn(b); }); row2.appendChild(b); return b; }
+      function shareLines() { var n = 0; return its.filter(function (i) { return !i.na; }).map(function (i) { n++; var a = lineAmt(i); return n + '. ' + i.n + (a > 0 ? ' — ' + fmtMoney(a) : ''); }); }
+      function shareText() {
+        var t = total(), L = ['*' + (shopName() || 'দোকান') + '*', '📝 ' + (o.customerName || 'কাস্টমার') + ' — ফর্দ', ''].concat(shareLines());
+        if (t > 0) { L.push(''); L.push('মোট: ' + fmtMoney(t)); }
+        return L.join('\n');
+      }
+      btn2('🖨 প্রিন্ট', function () {
+        var h = '<html><head><meta charset="utf-8"><title>ফর্দ</title><style>body{font-family:sans-serif;padding:18px;color:#111}h2{margin:0 0 4px}small{color:#555}table{width:100%;border-collapse:collapse;margin-top:12px}td{padding:7px 4px;border-bottom:1px solid #ccc;font-size:16px}td:last-child{text-align:right;white-space:nowrap}tfoot td{font-weight:700;border:0}</style></head><body>';
+        h += '<h2>' + esc(shopName() || 'দোকান') + '</h2><small>' + esc(o.customerName || '') + (o.phone ? ' · ' + esc(o.phone) : '') + ' · ' + new Date().toLocaleDateString('bn-BD') + '</small><table>';
+        var n = 0; its.forEach(function (i) { if (i.na) return; n++; var a = lineAmt(i); h += '<tr><td>' + n + '. ' + esc(i.n) + '</td><td>' + (a > 0 ? esc(fmtMoney(a)) : '') + '</td></tr>'; });
+        var t = total(); if (t > 0) h += '<tfoot><tr><td>মোট</td><td>' + esc(fmtMoney(t)) + '</td></tr></tfoot>';
+        h += '</table></body></html>';
+        var fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
+        document.body.appendChild(fr);
+        try { fr.contentDocument.open(); fr.contentDocument.write(h); fr.contentDocument.close(); setTimeout(function () { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { msg.textContent = 'প্রিন্ট খোলেনি।'; } setTimeout(function () { if (fr.parentNode) fr.parentNode.removeChild(fr); }, 60000); }, 300); }
+        catch (e) { msg.textContent = 'প্রিন্ট খোলেনি।'; }
+      });
+      btn2('💬 WhatsApp', function () {
+        var ph = digits(o.phone), url = 'https://wa.me/' + ph + '?text=' + encodeURIComponent(shareText());
+        try { window.open(url, '_blank'); } catch (e) { location.href = url; }
+      });
+      var shBtn = btn2(o.shared ? '📲 অ্যাপে পাঠানো ✓' : '📲 কাস্টমারের অ্যাপে', function (b) {
+        b.disabled = true;
+        setOrder(o.id, { shared: true }).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ কাস্টমারের অ্যাপে গেছে — সে "Save as list" দিয়ে সেভ করে নিতে পারবে (দাম যাবে না)'; b.textContent = '📲 অ্যাপে পাঠানো ✓'; })
+          .catch(function () { b.disabled = false; msg.textContent = 'পাঠানো হয়নি।'; });
+      });
+      card.appendChild(row2); card.appendChild(msg);
     }
     function render() {
       var ae = document.activeElement;
@@ -800,6 +831,7 @@
           x.p = fmtMoney(r2(o.price)); x.tt = fmtMoney(r2(Number(o.price) * (Number(o.qty) || 1)));
         }
         if (ms(o.smAt)) x.sm = ms(o.smAt);
+        if (o.shared) x.sh = 1;
         if (o.shopNote && o.status !== 'priced') x.nt = String(o.shopNote).slice(0, 200);
         var its = itemsOf(o);
         if (its) {
