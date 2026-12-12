@@ -492,12 +492,60 @@
   }
   var SOFT_CHAT = 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;';
 
+  /* কাস্টমার দোকানে এলে দোকানদার নিজে তার নামে ফর্দ লিখে দেয় — কাস্টমারের অ্যাপে অর্ডার হয়ে দেখায় */
+  function writeForCustomer() {
+    var s = session(); if (!s || !s.shopId || typeof db === 'undefined') return;
+    var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100002;display:flex;align-items:center;justify-content:center;padding:16px;');
+    var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;display:flex;flex-direction:column;gap:8px;');
+    box.appendChild(el('h3', 'margin:0;', '✍️ কাস্টমারের ফর্দ লিখুন'));
+    box.appendChild(el('div', 'font-size:12px;color:#6b5a3a;', 'শুধু অ্যাপের সাথে যুক্ত কাস্টমার দেখাবে। প্রতি লাইনে একটা মাল লিখুন।'));
+    var sel = el('select', 'width:100%;box-sizing:border-box;padding:10px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;background:#fff;color:#3b2a0b;');
+    sel.appendChild(new Option('কাস্টমার লোড হচ্ছে…', ''));
+    var ta = el('textarea', 'width:100%;box-sizing:border-box;min-height:140px;padding:10px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;font-family:inherit;line-height:1.7;color:#3b2a0b;background:#fff;');
+    ta.placeholder = 'আটা ৫ কেজি\nময়দা ২ কেজি\nচিনি ১ কেজি';
+    var err = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;');
+    var row = el('div', 'display:flex;gap:8px;');
+    var no = el('button', SOFT_CHAT, 'বাতিল'); no.type = 'button';
+    var ok = el('button', 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', 'অর্ডার যোগ করুন'); ok.type = 'button';
+    row.appendChild(no); row.appendChild(ok);
+    [sel, ta, err, row].forEach(function (n) { box.appendChild(n); });
+    ov.appendChild(box); document.body.appendChild(ov);
+    function shut() { popBack(shut); if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    pushBack(shut); no.addEventListener('click', shut);
+    var recs = {};
+    db.collection('noteLinks').where('shopId', '==', s.shopId).get().then(function (qs) {
+      var rows = []; qs.forEach(function (d) { var v = d.data(); if (v.active === true) { recs[d.id] = v; rows.push({ id: d.id, v: v }); } });
+      rows.sort(function (a, b) { return String(a.v.customerName || '').localeCompare(String(b.v.customerName || '')); });
+      sel.textContent = '';
+      sel.appendChild(new Option(rows.length ? '— কাস্টমার বেছে নিন —' : 'কোনো যুক্ত কাস্টমার নেই', ''));
+      rows.forEach(function (r) { sel.appendChild(new Option((r.v.customerName || 'কাস্টমার') + (r.v.phone ? ' · ' + r.v.phone : ''), r.id)); });
+    }).catch(function () { sel.textContent = ''; sel.appendChild(new Option('লোড হয়নি', '')); });
+    ok.addEventListener('click', function () {
+      var code = sel.value, r = recs[code];
+      var lines = ta.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!r) { err.textContent = 'কাস্টমার বেছে নিন।'; return; }
+      if (!lines.length) { err.textContent = 'অন্তত একটা মাল লিখুন।'; return; }
+      var items = lines.slice(0, 40).map(function (n) { return { n: n.slice(0, 100) }; });
+      var json = JSON.stringify(items);
+      if (json.length > 7900) { err.textContent = 'ফর্দ অনেক লম্বা — কিছু মাল কমান।'; return; }
+      ok.disabled = true; err.textContent = '';
+      db.collection('noteOrders').add({
+        code: code, shopId: s.shopId, customerName: r.customerName || '', phone: r.phone || '',
+        text: lines.join(', ').slice(0, 200), qty: 1, status: 'new', createdAt: new Date(), itemsJson: json
+      }).then(function () { shut(); try { if (typeof toast === 'function') toast('✅ ' + (r.customerName || 'কাস্টমার') + '-এর ফর্দ যোগ হয়েছে'); } catch (e) {} })
+        .catch(function () { ok.disabled = false; err.textContent = 'যোগ হয়নি। আবার চেষ্টা করুন।'; });
+    });
+  }
+
   function openOrders() {
     if (ord.render) return; // আগে থেকেই খোলা
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
     box.appendChild(el('h3', 'margin:0 0 4px;', '🐝 HoneyBeeNote অর্ডার'));
     box.appendChild(el('p', 'margin:0 0 10px;font-size:13px;color:#6b5a3a;', 'আপনি নিজে দাম লিখে "দাম পাঠান" চাপুন (বাড়িয়ে-কমিয়ে), কাস্টমার তার অ্যাপে দাম দেখে রাজি বা বাতিল করবে। রাজি হলে কুইক সেল চালু হবে, ওই দামেই বসবে।'));
+    var addBtn = el('button', 'width:100%;padding:12px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin:0 0 10px;', '✍️ কাস্টমারের হয়ে ফর্দ লিখুন'); addBtn.type = 'button';
+    addBtn.addEventListener('click', function () { writeForCustomer(); });
+    box.appendChild(addBtn);
     var list = el('div', '');
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
     box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
@@ -604,6 +652,20 @@
       var olds = [], notes = []; /* সফল/বাতিল আর নোটে রাখা অর্ডার নিচে ড্রপডাউনে */
       ord.list.slice(0, 60).forEach(function (o) {
         var st = o.status, fin = st === 'done' || st === 'cancelled';
+        if (st === 'priced' && o.saved && itemsOf(o)) { /* নোট — কাস্টমারের নামে ছোট সারি, চাপলে খোলে */
+          var ni = itemsOf(o), open = ord.noteX === o.id, nw = ms(o.createdAt);
+          var nr = el('button', 'display:block;width:100%;text-align:left;border:1px solid #e3cf9f;border-radius:12px;padding:10px 12px;margin:0 0 8px;background:' + (open ? '#fff3cf' : '#fffdf5') + ';color:#3b2a0b;cursor:pointer;'); nr.type = 'button';
+          var h1 = el('div', 'display:flex;gap:8px;align-items:center;');
+          h1.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;', '📝 ' + (o.customerName || 'কাস্টমার')));
+          h1.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', nw ? new Date(nw).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
+          h1.appendChild(el('span', 'font-size:12px;', open ? '▴' : '▾'));
+          nr.appendChild(h1);
+          nr.appendChild(el('div', 'font-size:13px;color:#6b5a3a;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', ni.map(function (x) { return x.n; }).join(', ')));
+          nr.appendChild(el('div', 'font-size:13px;font-weight:700;color:#1d6b3a;margin-top:2px;', ni.length + 'টি মাল · ' + fmtMoney(Number(o.price) || 0)));
+          nr.addEventListener('click', function () { ord.noteX = open ? null : o.id; render(); });
+          notes.push(nr);
+          if (!open) return;
+        }
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
         var head = el('div', 'display:flex;gap:8px;align-items:center;margin:0 0 4px;');
         head.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
