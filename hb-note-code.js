@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ২০ — সহজ নোট)
+/* hb-note-code.js  (সংস্করণ ২২ — সব মাল তালিকায় যোগ)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -240,6 +240,55 @@
     setTimeout(loop, 40);
   }
 
+  /* ফর্দের সব মাল POS-এর কুইক সেলের "➕ আইটেমটি তালিকায় যোগ করুন"-এ একটা একটা করে বসায়।
+     শেষে দোকানদার "জমা দিয়েছে" লিখে সেভ করেন। */
+  function goMulti(o, items) {
+    var navDone = false, i = 0, tries = 0;
+    function addBtn() {
+      var bs = document.querySelectorAll('button');
+      for (var k = 0; k < bs.length; k++) if (/আইটেমটি\s*তালিকায়\s*যোগ/.test(bs[k].textContent || '')) return bs[k];
+      return null;
+    }
+    function ev(e) { try { e.dispatchEvent(new Event('input', { bubbles: true })); } catch (x) {} }
+    function say(m) { try { if (typeof toast === 'function') toast(m); else alert(m); } catch (e) {} }
+    function custOk() { try { return typeof qsCustPicker !== 'undefined' && !!(qsCustPicker.getSelected && qsCustPicker.getSelected()); } catch (e) { return false; } }
+    function step() {
+      var it = document.getElementById('qsItem'), q = document.getElementById('qsQty'), p = document.getElementById('qsPrice'), c = document.getElementById('qsCost');
+      if (!navDone) {
+        var tab = document.querySelector('.tab-btn[data-tab="add"]'); if (tab) tab.click();
+        var chip = document.querySelector('#customerModeGroup .status-chip[data-m="quick"]'); if (chip) chip.click();
+        navDone = true; setTimeout(step, 600); return;
+      }
+      var tg = document.querySelector('#qsTypeGroup .status-chip[data-s="বাকি"]');
+      if (tg && !(tg.classList && tg.classList.contains('active'))) tg.click();
+      try { if (!custOk() && typeof qsCustPicker !== 'undefined') qsCustPicker.setSelected({ name: o.customerName || '', phone: o.phone || '' }); } catch (e) {}
+      if (i >= items.length) {
+        try { if (it && it.scrollIntoView) it.scrollIntoView({ block: 'start' }); } catch (e) {}
+        say('✅ ' + items.length + 'টি মাল তালিকায় যোগ হয়েছে — "জমা দিয়েছে" লিখে সেভ করুন');
+        return;
+      }
+      if (!it || !p || !q) { if (++tries < 10) { setTimeout(step, 400); return; } say('কুইক সেল ফর্ম পাওয়া যায়নি — নিজে যোগ করুন'); return; }
+      it.value = items[i].text; try { delete it.dataset.productId; } catch (e) {}
+      if (c) { c.value = ''; ev(c); }
+      q.value = 1; p.value = items[i].price; ev(it); ev(q); ev(p);
+      try { updateTotalPreview('qsQty', 'qsPrice', 'qsTotalPreview'); } catch (e) {}
+      var b = addBtn();
+      if (!b) { say('"আইটেমটি তালিকায় যোগ করুন" বাটন পাওয়া যায়নি — বাকি মাল নিজে যোগ করুন: ' + items.slice(i).map(function (x) { return x.text; }).join(', ')); return; }
+      b.click();
+      setTimeout(function () {
+        var it2 = document.getElementById('qsItem'), p2 = document.getElementById('qsPrice');
+        var stuck = it2 && p2 && String(it2.value).trim() === items[i].text && Number(p2.value) === Number(items[i].price);
+        if (stuck) { say('যোগ হয়নি: ' + items[i].text + ' — ফর্ম দেখে নিজে চাপুন, বাকিগুলো: ' + items.slice(i + 1).map(function (x) { return x.text; }).join(', ')); return; }
+        i++; step();
+      }, 600);
+    }
+    ['program-bizmgmt', 'program-orders', 'program-monitor', 'program-ops'].forEach(function (id) {
+      var e = document.getElementById(id);
+      if (e && e.style.display !== 'none' && e.style.display !== '' && typeof closeMiniProgram === 'function') closeMiniProgram(id);
+    });
+    setTimeout(step, 40);
+  }
+
   /* কোন অর্ডারের সেল চলছে — মনে রাখি, আর সেল সত্যিই সেভ হলে অর্ডার "সফল" করি */
   function saveSale(x) { try { if (x) localStorage.setItem('hb-note-sale', JSON.stringify(x)); else localStorage.removeItem('hb-note-sale'); } catch (e) {} }
   function loadSale() {
@@ -263,13 +312,18 @@
     if (!x) return;
     if (Date.now() - x.since > 6 * 3600000) { ord.sale = null; saveSale(null); return; }
     var a = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
-    var hit = false;
+    var hit = false, found = {};
     for (var i = 0; i < a.length && i < 60 && !hit; i++) {
       var e = a[i], tm = Date.parse(e.date) || 0;
       if (tm && tm < x.since - 5000) continue;
       if (e.item === 'Deposit Received' || e.status === 'ফেরত') continue;
       var same = x.phone ? digits(e.phone) === x.phone : sameName(e.name, x.name);
-      if (same && Number(e.price) > 0 && sameItem(e.item, x.item)) hit = true;
+      if (same && Number(e.price) > 0) {
+        if (x.multi) { // তালিকার সব মাল খাতায় এসেছে কিনা
+          x.multi.forEach(function (nm, k) { if (sameItem(e.item, nm)) found[k] = true; });
+          if (x.multi.every(function (nm, k) { return found[k]; })) hit = true;
+        } else if (sameItem(e.item, x.item)) hit = true;
+      }
     }
     if (hit) {
       ord.sale = null; saveSale(null);
@@ -395,7 +449,15 @@
       if (accepted) {
         var need = []; its.forEach(function (i, k) { if (!i.na) need.push(k); });
         var next = -1; need.forEach(function (k) { if (next < 0 && sold.indexOf(k) < 0) next = k; });
-        if (next >= 0) btn('⚡ কুইক সেল: ' + its[next].n + ' (' + (sold.length + 1) + '/' + need.length + ')', GREEN2, function (b) {
+        var combined = need.length > 1 && !sold.length;
+        if (combined) btn('⚡ কুইক সেল — সব মাল তালিকায় (' + need.length + 'টি · ' + fmtMoney(total()) + ')', GREEN2, function (b) {
+          var names = need.map(function (k) { return its[k].n; });
+          b.disabled = true;
+          ord.sale = { id: o.id, name: o.customerName || '', phone: digits(o.phone), multi: names, since: Date.now() };
+          saveSale(ord.sale); shut();
+          goMulti(o, need.map(function (k) { return { text: its[k].n, price: Number(its[k].r) }; }));
+        });
+        if (next >= 0) btn((combined ? 'একটা একটা করে: ' : '⚡ কুইক সেল: ') + its[next].n + ' (' + (sold.length + 1) + '/' + need.length + ')', combined ? SOFT2 : GREEN2, function (b) {
           var i = its[next], q = Number(i.q) || 1; if (i.u === 'g') q = q / 1000;
           if (!(Number(i.r) > 0)) { msg.textContent = 'রেট পাওয়া যায়নি।'; return; }
           b.disabled = true;
