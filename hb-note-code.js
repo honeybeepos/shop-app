@@ -270,6 +270,20 @@
       if (!it || !p || !q) { if (++tries < 10) { setTimeout(step, 400); return; } say('কুইক সেল ফর্ম পাওয়া যায়নি — নিজে যোগ করুন'); return; }
       it.value = items[i].text; try { delete it.dataset.productId; } catch (e) {}
       if (c) { c.value = ''; ev(c); }
+      var noPrice = !(Number(items[i].price) > 0);
+      if (noPrice) { /* দাম পাঠানো হয়নি (সরাসরি সেল) — নাম বসিয়ে দোকানদারের দাম দেওয়ার অপেক্ষা */
+        q.value = 1; p.value = ''; ev(it); ev(q); ev(p);
+        say('✍️ ' + (i + 1) + '/' + items.length + ' — "' + items[i].text + '": দাম লিখে "➕ আইটেমটি তালিকায় যোগ করুন" চাপুন');
+        try { p.focus(); } catch (e) {}
+        var waited = 0, nm = items[i].text;
+        (function wait() {
+          var it3 = document.getElementById('qsItem');
+          if (!it3 || String(it3.value).trim() !== nm) { i++; step(); return; } /* যোগ হয়ে ফর্ম খালি হয়েছে */
+          if ((waited += 700) > 600000) { say('অপেক্ষা শেষ — বাকি মাল নিজে যোগ করুন'); return; }
+          setTimeout(wait, 700);
+        })();
+        return;
+      }
       q.value = 1; p.value = items[i].price; ev(it); ev(q); ev(p);
       try { updateTotalPreview('qsQty', 'qsPrice', 'qsTotalPreview'); } catch (e) {}
       var b = addBtn();
