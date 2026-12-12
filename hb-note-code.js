@@ -538,11 +538,56 @@
     });
   }
 
+  /* 💬 ইনবক্স — কে কে মেসেজ করেছে, নতুনগুলো ওপরে */
+  function openInbox() {
+    var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;');
+    var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
+    box.appendChild(el('h3', 'margin:0 0 8px;', '💬 মেসেজ'));
+    var list = el('div', '');
+    var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
+    box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
+    ov.appendChild(box); document.body.appendChild(ov);
+    var timer = null;
+    function shut() { popBack(shut); if (timer) clearInterval(timer); if (ov.parentNode) ov.parentNode.removeChild(ov); }
+    pushBack(shut); close.addEventListener('click', shut);
+    ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
+    function draw() {
+      var rows = ord.list.filter(function (o) { return ms(o.cmAt) || ms(o.smAt); });
+      rows.sort(function (a, b) {
+        var ua = chatUnread(a) ? 1 : 0, ub = chatUnread(b) ? 1 : 0;
+        return (ub - ua) || (Math.max(ms(b.cmAt), ms(b.smAt)) - Math.max(ms(a.cmAt), ms(a.smAt)));
+      });
+      list.textContent = '';
+      if (!rows.length) { list.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:8px 0;', 'এখনো কোনো মেসেজ নেই।')); return; }
+      rows.forEach(function (o) {
+        var un = chatUnread(o), its = itemsOf(o);
+        var r = el('button', 'display:block;width:100%;text-align:left;border:1px solid ' + (un ? '#e5484d' : '#e3cf9f') + ';border-radius:12px;padding:10px 12px;margin:0 0 8px;background:' + (un ? '#fff1f0' : '#fffdf5') + ';color:#3b2a0b;cursor:pointer;'); r.type = 'button';
+        var h = el('div', 'display:flex;gap:8px;align-items:center;');
+        h.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', (un ? '🔴 ' : '') + '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
+        var t = Math.max(ms(o.cmAt), ms(o.smAt));
+        h.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', t ? new Date(t).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
+        r.appendChild(h);
+        r.appendChild(el('div', 'font-size:13px;color:#6b5a3a;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', its ? its.map(function (x) { return x.n; }).join(', ') : (o.text || '')));
+        if (un) r.appendChild(el('div', 'font-size:12px;font-weight:700;color:#c62828;margin-top:2px;', 'নতুন মেসেজ'));
+        r.addEventListener('click', function () { openChat(o); });
+        list.appendChild(r);
+      });
+    }
+    draw(); timer = setInterval(draw, 1500);
+  }
+  function inboxUnread() { return ord.list.filter(chatUnread).length; }
+
   function openOrders() {
     if (ord.render) return; // আগে থেকেই খোলা
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
-    box.appendChild(el('h3', 'margin:0 0 4px;', '🐝 HoneyBeeNote অর্ডার'));
+    var hd = el('div', 'display:flex;align-items:center;gap:8px;margin:0 0 4px;');
+    hd.appendChild(el('h3', 'margin:0;flex:1;min-width:0;', '🐝 HoneyBeeNote অর্ডার'));
+    var inb = el('button', 'position:relative;flex:none;border:1px solid #e3cf9f;background:#fff7e6;border-radius:12px;width:44px;height:40px;font-size:20px;cursor:pointer;padding:0;', '💬'); inb.type = 'button'; inb.setAttribute('aria-label', 'মেসেজ');
+    var inbDot = el('span', 'position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;display:none;');
+    inb.appendChild(inbDot); inb.addEventListener('click', openInbox);
+    hd.appendChild(inb); box.appendChild(hd);
+    function inbSync() { var n = inboxUnread(); inbDot.textContent = n > 99 ? '99+' : String(n); inbDot.style.display = n ? 'block' : 'none'; }
     box.appendChild(el('p', 'margin:0 0 10px;font-size:13px;color:#6b5a3a;', 'আপনি নিজে দাম লিখে "দাম পাঠান" চাপুন (বাড়িয়ে-কমিয়ে), কাস্টমার তার অ্যাপে দাম দেখে রাজি বা বাতিল করবে। রাজি হলে কুইক সেল চালু হবে, ওই দামেই বসবে।'));
     var addBtn = el('button', 'width:100%;padding:12px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin:0 0 10px;', '✍️ কাস্টমারের হয়ে ফর্দ লিখুন'); addBtn.type = 'button';
     addBtn.addEventListener('click', function () { writeForCustomer(); });
@@ -676,6 +721,7 @@
       card.appendChild(row2); card.appendChild(msg);
     }
     function render() {
+      inbSync();
       var ae = document.activeElement;
       if (ae && ae.tagName === 'INPUT' && list.contains(ae)) return; // দাম টাইপ করার সময় আঁকা নতুন করে নয়
       list.textContent = '';
