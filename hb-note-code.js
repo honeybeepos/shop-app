@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ২২ — সব মাল তালিকায় যোগ)
+/* hb-note-code.js  (সংস্করণ ২৩ — চ্যাটে ভয়েস + ডিলিট)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -344,16 +344,44 @@
     chatSeen[id] = Math.max(chatSeen[id] || 0, cur ? ms(cur.cmAt) : 0);
     try { localStorage.setItem('hb-note-chatseen', JSON.stringify(chatSeen)); } catch (e) {}
   }
+  var curAud = null, curBtn = null;
+  function stopAud() { if (curAud) { try { curAud.pause(); } catch (e) {} curAud = null; } if (curBtn) { curBtn.textContent = '▶'; curBtn = null; } }
+  function togglePlay(url, btn) {
+    if (curBtn === btn) { stopAud(); return; }
+    stopAud(); var au = new Audio(url); curAud = au; curBtn = btn; btn.textContent = '⏸';
+    au.onended = function () { if (curAud === au) stopAud(); }; au.play().catch(function () { stopAud(); });
+  }
+  function holdPress(node, fn) { // চেপে ধরলে (প্রায় ০.৬৫ সেকেন্ড) fn চলে
+    var t = null, x0 = 0, y0 = 0, fired = false;
+    function c() { if (t) { clearTimeout(t); t = null; } }
+    node.style.userSelect = 'none'; node.style.webkitUserSelect = 'none'; node.style.webkitTouchCallout = 'none';
+    node.addEventListener('pointerdown', function (e) { fired = false; x0 = e.clientX || 0; y0 = e.clientY || 0; c(); t = setTimeout(function () { t = null; fired = true; try { if (navigator.vibrate) navigator.vibrate(40); } catch (x) {} fn(); }, 650); });
+    node.addEventListener('pointermove', function (e) { if (t && (Math.abs((e.clientX || 0) - x0) > 10 || Math.abs((e.clientY || 0) - y0) > 10)) c(); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { node.addEventListener(ev, c); });
+    node.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    node.addEventListener('click', function (e) { if (fired) { e.stopPropagation(); e.preventDefault(); fired = false; } }, true);
+  }
+  function mmss(n) { n = Math.max(0, Math.round(n || 0)); return Math.floor(n / 60) + ':' + ('0' + (n % 60)).slice(-2); }
+
   function openChat(o) {
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100001;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;display:flex;flex-direction:column;gap:8px;text-align:left;');
     box.appendChild(el('h3', 'margin:0;', '💬 ' + (o.customerName || 'কাস্টমার')));
     box.appendChild(el('div', 'font-size:13px;color:#6b5a3a;max-height:40px;overflow:hidden;', o.text || ''));
     var msgs = el('div', 'flex:1;min-height:160px;max-height:45vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 0;');
+    var hint = el('div', 'font-size:12px;color:#8b7f6c;', 'নিজের মেসেজ চেপে ধরলে ডিলিট করা যাবে।');
     var err = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;');
     var chips = el('div', 'display:flex;gap:6px;flex-wrap:wrap;');
-    var inp = el('input', 'width:100%;box-sizing:border-box;padding:10px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;');
+    var rec = el('div', 'display:none;align-items:center;gap:8px;padding:8px 10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff;');
+    var recT = el('span', 'flex:1;color:#c62828;font-weight:700;', '● 0:00');
+    var recX = el('button', SOFT_CHAT + 'flex:none;padding:6px 12px;', '✕'); recX.type = 'button';
+    var recOk = el('button', 'padding:8px 12px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', 'ভয়েস পাঠান'); recOk.type = 'button';
+    rec.appendChild(recT); rec.appendChild(recX); rec.appendChild(recOk);
+    var row = el('div', 'display:flex;gap:8px;');
+    var inp = el('input', 'flex:1;min-width:0;box-sizing:border-box;padding:10px;border:1px solid #e3cf9f;border-radius:10px;font-size:16px;');
     inp.type = 'text'; inp.maxLength = 500; inp.placeholder = 'মেসেজ লিখুন';
+    var mic = el('button', SOFT_CHAT + 'flex:none;font-size:18px;padding:8px 14px;', '🎤'); mic.type = 'button'; mic.setAttribute('aria-label', 'ভয়েস রেকর্ড');
+    row.appendChild(inp); row.appendChild(mic);
     var acts = el('div', 'display:flex;gap:8px;');
     var close = el('button', SOFT_CHAT, 'বন্ধ করুন'); close.type = 'button';
     var send = el('button', 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', 'পাঠান'); send.type = 'button';
@@ -362,35 +390,92 @@
       var c = el('button', 'padding:6px 10px;border:1px solid #e3cf9f;border-radius:16px;background:#fff7e6;font-size:13px;cursor:pointer;', t); c.type = 'button';
       c.addEventListener('click', function () { inp.value = t.replace(/^\S+\s/, ''); inp.focus(); }); chips.appendChild(c);
     });
-    [msgs, err, chips, inp, acts].forEach(function (n) { box.appendChild(n); });
+    [msgs, hint, err, chips, rec, row, acts].forEach(function (n) { box.appendChild(n); });
     ov.appendChild(box); document.body.appendChild(ov);
-    var unsub = null;
-    function shut() { popBack(shut); if (unsub) { try { unsub(); } catch (e) {} unsub = null; } if (ov.parentNode) ov.parentNode.removeChild(ov); markSeen(o.id); if (ord.render) ord.render(); updateBadge(); }
+
+    var unsub = null, mr = null, chunks = [], recStart = 0, recTimer = null, recCancelled = false;
+    function cancelRec() { recCancelled = true; if (mr && mr.state !== 'inactive') { try { mr.stop(); } catch (e) {} } clearInterval(recTimer); rec.style.display = 'none'; }
+    function shut() {
+      popBack(shut); cancelRec(); stopAud();
+      if (unsub) { try { unsub(); } catch (e) {} unsub = null; }
+      if (ov.parentNode) ov.parentNode.removeChild(ov); markSeen(o.id); if (ord.render) ord.render(); updateBadge();
+    }
     pushBack(shut);
     close.addEventListener('click', shut);
     ov.addEventListener('click', function (e) { if (e.target === ov) shut(); });
-    unsub = db.collection('noteOrders').doc(o.id).collection('msgs').orderBy('at').onSnapshot(function (qs) {
-      msgs.textContent = '';
+
+    var coll = db.collection('noteOrders').doc(o.id).collection('msgs');
+    unsub = coll.orderBy('at').onSnapshot(function (qs) {
+      stopAud(); msgs.textContent = '';
       var n = 0;
       qs.forEach(function (d) {
-        var m = d.data(), mine = m.from === 's'; n++;
-        var b = el('div', 'max-width:80%;padding:8px 12px;border-radius:14px;overflow-wrap:anywhere;align-self:' + (mine ? 'flex-end' : 'flex-start') + ';background:' + (mine ? '#d9f2df' : '#fff') + ';border:1px solid #eadfc4;', m.text || '');
+        var m = d.data(), mine = m.from === 's', b; n++;
+        var css = 'max-width:80%;padding:8px 12px;border-radius:14px;overflow-wrap:anywhere;align-self:' + (mine ? 'flex-end' : 'flex-start') + ';background:' + (mine ? '#d9f2df' : '#fff') + ';border:1px solid #eadfc4;';
+        if (m.del) b = el('div', css + 'opacity:.6;font-style:italic;font-size:14px;', '🚫 মেসেজ মোছা হয়েছে');
+        else if (m.audio) {
+          b = el('div', css); var vr = el('div', 'display:flex;align-items:center;gap:8px;');
+          var pb = el('button', 'flex:none;border:0;border-radius:50%;width:36px;height:36px;background:rgba(0,0,0,.12);cursor:pointer;', '▶'); pb.type = 'button';
+          pb.addEventListener('click', function () { togglePlay(m.audio, pb); });
+          vr.appendChild(pb); vr.appendChild(el('span', '', 'ভয়েস · ' + mmss(m.audioSec))); b.appendChild(vr);
+        } else b = el('div', css, m.text || '');
         var t = ms(m.at); if (t) b.appendChild(el('div', 'font-size:11px;color:#8b7f6c;margin-top:2px;', new Date(t).toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit' })));
+        if (mine && !m.del) holdPress(b, function () {
+          b.textContent = ''; b.style.background = '#fdecec';
+          b.appendChild(el('div', 'font-weight:700;color:#8a2c2c;margin-bottom:6px;', 'এই মেসেজ ডিলিট করবেন?'));
+          var r = el('div', 'display:flex;gap:8px;');
+          var y = el('button', 'flex:1;padding:8px;border:0;border-radius:10px;background:#c62828;color:#fff;font-weight:700;cursor:pointer;', 'ডিলিট'); y.type = 'button';
+          var no = el('button', SOFT_CHAT + 'padding:8px;', 'থাক'); no.type = 'button';
+          y.addEventListener('click', function () { y.disabled = true; d.ref.update({ del: true, text: '', audio: '' }).catch(function () { err.textContent = 'ডিলিট হয়নি।'; }); });
+          no.addEventListener('click', function () { b.style.background = '#d9f2df'; b.textContent = m.text || (m.audio ? '🎤 ভয়েস' : ''); });
+          r.appendChild(y); r.appendChild(no); b.appendChild(r);
+        });
         msgs.appendChild(b);
       });
       if (!n) msgs.appendChild(el('div', 'color:#8b7f6c;font-size:13px;text-align:center;margin:auto;', 'এখনো কোনো মেসেজ নেই।'));
       msgs.scrollTop = msgs.scrollHeight; markSeen(o.id);
     }, function () { err.textContent = 'চ্যাট খোলেনি। Firestore rules নতুনটা deploy করুন।'; });
+
+    function post(data, done) {
+      data.from = 's'; data.at = new Date();
+      coll.add(data).then(function () {
+        if (done) done();
+        return db.collection('noteOrders').doc(o.id).update({ smAt: new Date(), updatedAt: stamp() });
+      }).catch(function () { err.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; if (done) done(1); });
+    }
     function doSend() {
       var t = inp.value.trim(); if (!t) return;
       send.disabled = true; err.textContent = '';
-      db.collection('noteOrders').doc(o.id).collection('msgs').add({ from: 's', text: t.slice(0, 500), at: new Date() }).then(function () {
-        inp.value = ''; send.disabled = false; inp.focus();
-        return db.collection('noteOrders').doc(o.id).update({ smAt: new Date(), updatedAt: stamp() });
-      }).catch(function () { err.textContent = 'পাঠানো হয়নি। আবার চেষ্টা করুন।'; send.disabled = false; });
+      post({ text: t.slice(0, 500) }, function (bad) { send.disabled = false; if (!bad) { inp.value = ''; inp.focus(); } });
     }
     send.addEventListener('click', doSend);
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') doSend(); });
+
+    mic.addEventListener('click', function () {
+      err.textContent = '';
+      if (mr && mr.state === 'recording') return;
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) { err.textContent = 'এই ব্রাউজারে ভয়েস রেকর্ড চলে না।'; return; }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+        var mt = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0];
+        var op = { audioBitsPerSecond: 16000 }; if (mt) op.mimeType = mt;
+        mr = new MediaRecorder(st, op); chunks = []; recCancelled = false;
+        mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        mr.onstop = function () {
+          st.getTracks().forEach(function (t) { t.stop(); }); clearInterval(recTimer); rec.style.display = 'none';
+          if (recCancelled || !chunks.length) return;
+          var sec = Math.round((Date.now() - recStart) / 1000), blob = new Blob(chunks, { type: (mr && mr.mimeType) || mt || 'audio/webm' }), fr = new FileReader();
+          fr.onload = function () {
+            var url = String(fr.result);
+            if (url.length > 390000) { err.textContent = 'ভয়েস অনেক লম্বা — ৯০ সেকেন্ডের মধ্যে রাখুন।'; return; }
+            post({ text: '', audio: url, audioSec: sec });
+          };
+          fr.readAsDataURL(blob);
+        };
+        mr.start(); recStart = Date.now(); rec.style.display = 'flex'; recT.textContent = '● 0:00';
+        recTimer = setInterval(function () { var n = (Date.now() - recStart) / 1000; recT.textContent = '● ' + mmss(n); if (n >= 90 && mr.state === 'recording') mr.stop(); }, 500);
+      }).catch(function () { err.textContent = 'মাইক্রোফোনের অনুমতি দিন।'; });
+    });
+    recX.addEventListener('click', cancelRec);
+    recOk.addEventListener('click', function () { if (mr && mr.state !== 'inactive') mr.stop(); });
   }
   var SOFT_CHAT = 'flex:1;padding:10px;border:1px solid #e3cf9f;border-radius:10px;background:#fff7e6;color:#5b3f12;font-weight:600;cursor:pointer;';
 
