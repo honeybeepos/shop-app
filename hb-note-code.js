@@ -118,7 +118,7 @@
   function updateBadge() {
     var b = document.getElementById('hbNoteOrdBadge');
     if (!b) return;
-    var n = ord.list.filter(function (o) { return o.status === 'new' || o.status === 'accepted'; }).length;
+    var n = ord.list.filter(function (o) { return (o.status === 'new' || o.status === 'accepted') && !isChatOnly(o); }).length;
     if (n > 0) { b.textContent = n > 99 ? '99+' : String(n); b.style.display = 'flex'; b.style.alignItems = 'center'; b.style.justifyContent = 'center'; }
     else b.style.display = 'none';
   }
@@ -148,6 +148,8 @@
       if (d && d.type === 'hb-note-order') openFromPush();
     });
   } catch (e) {}
+  var CHATTXT = '💬 Chat with shop'; /* অর্ডার ছাড়া সাধারণ চ্যাটের লুকানো রেকর্ড */
+  function isChatOnly(o) { return o && o.text === CHATTXT; }
   function startOrders() {
     var s = session();
     if (ord.off || !s || !s.shopId || typeof db === 'undefined') return;
@@ -165,7 +167,7 @@
       if (ord.seen && qs.docChanges) { // অ্যাপ খোলা থাকলে: ভাইব্রেশন + বার্তা (প্রথম লোডে নয়)
         qs.docChanges().forEach(function (ch) {
           var x = ch.doc.data();
-          if (ch.type === 'added' && x.status === 'new') alertOrder('🐝 নতুন অর্ডার: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
+          if (ch.type === 'added' && x.status === 'new' && x.text !== CHATTXT) alertOrder('🐝 নতুন অর্ডার: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
           else if (ch.type === 'modified' && x.status === 'accepted' && x.ack && oldSt[ch.doc.id] !== 'accepted') alertOrder('✅ কাস্টমার রাজি: ' + (x.customerName || '') + ' — ' + (x.text || '') + ' (কুইক সেল করুন)');
           else if (ch.type === 'modified' && x.status === 'cancelled' && x.ack && oldSt[ch.doc.id] !== 'cancelled') alertOrder('🚫 কাস্টমার বাতিল করেছেন: ' + (x.customerName || '') + ' — ' + (x.text || ''));
           else if (ch.type === 'modified' && ms(x.cmAt) > (oldCm[ch.doc.id] || 0)) alertOrder('💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
@@ -728,6 +730,7 @@
       if (!ord.list.length) { list.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:8px 0;', 'এখনো কোনো অর্ডার আসেনি।')); return; }
       var olds = [], notes = []; /* সফল/বাতিল আর নোটে রাখা অর্ডার নিচে ড্রপডাউনে */
       ord.list.slice(0, 60).forEach(function (o) {
+        if (isChatOnly(o)) return;
         var st = o.status, fin = st === 'done' || st === 'cancelled';
         if (st === 'priced' && o.saved && itemsOf(o)) { /* নোট — কাস্টমারের নামে ছোট সারি, চাপলে খোলে */
           var ni = itemsOf(o), open = ord.noteX === o.id, nw = ms(o.createdAt);
@@ -863,7 +866,7 @@
     var retTotal = rets.reduce(function (s, e) { return s + (Number(e.returnValue) || 0); }, 0);
     var payTotal = pays.reduce(function (s, e) { return s + (Number(e.depositAmount) || 0); }, 0);
     var mine = ord.list.filter(function (o) { return o.code === codeId; });
-    var cnt = function (a) { return mine.filter(function (o) { return a.indexOf(o.status) >= 0; }).length; };
+    var cnt = function (a) { return mine.filter(function (o) { return a.indexOf(o.status) >= 0 && !isChatOnly(o); }).length; };
     var due = r2(getCustomerTotalDue(c.name, c.phone));
     // POS-এর getCustomerTotalDue-এর হুবহু নিয়ম: প্রতিটা এন্ট্রির (দাম − দেওয়া) যদি ০-এর বেশি হয়
     var dues = es.filter(function (e) { return Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0) > 0; }).sort(byDateDesc);
