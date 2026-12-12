@@ -1,4 +1,4 @@
-/* hb-note-code.js  (সংস্করণ ২৩ — চ্যাটে ভয়েস + ডিলিট)
+/* hb-note-code.js  (সংস্করণ ২৪ — সাধারণ চ্যাট অর্ডার থেকে আলাদা)
    HoneyBeeNote সংযোগ কোড — নতুন, আলাদা ফাইল। POS-এর আগের কোডে কিছু বদলায় না।
    নিয়ম:
    • কাস্টমার লিস্ট থেকে নাম+নাম্বার সেভ থাকা কাস্টমার বেছে এক ক্লিকে কোড তৈরি + WhatsApp খোলে
@@ -597,6 +597,7 @@
     var list = el('div', '');
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
     box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
+    box.appendChild(el('div', 'text-align:center;font-size:11px;color:#b3a688;margin-top:6px;', 'সংস্করণ ২৪'));
     ov.appendChild(box); document.body.appendChild(ov);
     function shut() { popBack(shut); ord.render = null; if (ov.parentNode) ov.parentNode.removeChild(ov); }
     pushBack(shut);
