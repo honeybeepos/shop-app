@@ -601,6 +601,7 @@
       if (ae && ae.tagName === 'INPUT' && list.contains(ae)) return; // দাম টাইপ করার সময় আঁকা নতুন করে নয়
       list.textContent = '';
       if (!ord.list.length) { list.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:8px 0;', 'এখনো কোনো অর্ডার আসেনি।')); return; }
+      var olds = []; /* সফল/বাতিল অর্ডার নিচে ড্রপডাউনে */
       ord.list.slice(0, 60).forEach(function (o) {
         var st = o.status, fin = st === 'done' || st === 'cancelled';
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
@@ -616,8 +617,8 @@
         function note(txt, color) { card.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + color + ';margin:0 0 6px;', txt)); }
         var its = itemsOf(o);
         if (its && st !== 'done' && st !== 'cancelled') { renderListCard(card, o, its, st); list.appendChild(card); return; }
-        if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); list.appendChild(card); return; }
-        if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); list.appendChild(card); return; }
+        if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); olds.push(card); return; }
+        if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); olds.push(card); return; }
         var msg = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;margin-top:4px;');
         var row = el('div', 'display:flex;gap:6px;');
         var GREEN = 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;';
@@ -684,6 +685,12 @@
         card.appendChild(row); card.appendChild(msg);
         list.appendChild(card);
       });
+      if (olds.length) {
+        var tg = el('button', 'width:100%;padding:10px;border:1px solid #e3cf9f;border-radius:12px;background:#fff7e6;color:#3b2a0b;font-weight:700;font-size:14px;cursor:pointer;margin:0 0 10px;', '📁 সফল / বাতিল অর্ডার (' + olds.length + ') ' + (ord.oldOpen ? '▴' : '▾')); tg.type = 'button';
+        tg.addEventListener('click', function () { ord.oldOpen = !ord.oldOpen; render(); });
+        list.appendChild(tg);
+        if (ord.oldOpen) olds.forEach(function (c) { list.appendChild(c); });
+      }
     }
     ord.render = render;
     render();
