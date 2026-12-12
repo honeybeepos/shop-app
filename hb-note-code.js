@@ -270,31 +270,30 @@
       if (!it || !p || !q) { if (++tries < 10) { setTimeout(step, 400); return; } say('কুইক সেল ফর্ম পাওয়া যায়নি — নিজে যোগ করুন'); return; }
       it.value = items[i].text; try { delete it.dataset.productId; } catch (e) {}
       if (c) { c.value = ''; ev(c); }
-      var noPrice = !(Number(items[i].price) > 0);
-      if (noPrice) { /* দাম পাঠানো হয়নি (সরাসরি সেল) — নাম বসিয়ে দোকানদারের দাম দেওয়ার অপেক্ষা */
-        q.value = 1; p.value = ''; ev(it); ev(q); ev(p);
-        say('✍️ ' + (i + 1) + '/' + items.length + ' — "' + items[i].text + '": দাম লিখে "➕ আইটেমটি তালিকায় যোগ করুন" চাপুন');
-        try { p.focus(); } catch (e) {}
-        var waited = 0, nm = items[i].text;
-        (function wait() {
-          var it3 = document.getElementById('qsItem');
-          if (!it3 || String(it3.value).trim() !== nm) { i++; step(); return; } /* যোগ হয়ে ফর্ম খালি হয়েছে */
-          if ((waited += 700) > 600000) { say('অপেক্ষা শেষ — বাকি মাল নিজে যোগ করুন'); return; }
-          setTimeout(wait, 700);
-        })();
-        return;
-      }
-      q.value = 1; p.value = items[i].price; ev(it); ev(q); ev(p);
+      var nm = items[i].text, noPrice = !(Number(items[i].price) > 0);
+      q.value = 1; p.value = noPrice ? '' : items[i].price; ev(it); ev(q); ev(p);
       try { updateTotalPreview('qsQty', 'qsPrice', 'qsTotalPreview'); } catch (e) {}
+      /* ফর্ম খালি/বদলে গেলে বুঝি মালটা যোগ হয়েছে → পরেরটা */
+      function added() { var x = document.getElementById('qsItem'); return !x || String(x.value).trim() !== nm; }
+      function waitManual(msg) { /* দোকানদার নিজে "যোগ করুন" চাপলে নিজেই পরের মালে যাবে */
+        say(msg); try { (noPrice ? p : it).focus(); } catch (e) {}
+        var waited = 0;
+        (function w() {
+          if (added()) { i++; setTimeout(step, 300); return; }
+          if ((waited += 600) > 600000) { say('অপেক্ষা শেষ — বাকি মাল নিজে যোগ করুন'); return; }
+          setTimeout(w, 600);
+        })();
+      }
+      if (noPrice) { waitManual('✍️ ' + (i + 1) + '/' + items.length + ' — "' + nm + '": দাম লিখে "➕ আইটেমটি তালিকায় যোগ করুন" চাপুন'); return; }
       var b = addBtn();
-      if (!b) { say('"আইটেমটি তালিকায় যোগ করুন" বাটন পাওয়া যায়নি — বাকি মাল নিজে যোগ করুন: ' + items.slice(i).map(function (x) { return x.text; }).join(', ')); return; }
+      if (!b) { waitManual('"' + nm + '" — "➕ আইটেমটি তালিকায় যোগ করুন" চাপুন (' + (i + 1) + '/' + items.length + ')'); return; }
       b.click();
-      setTimeout(function () {
-        var it2 = document.getElementById('qsItem'), p2 = document.getElementById('qsPrice');
-        var stuck = it2 && p2 && String(it2.value).trim() === items[i].text && Number(p2.value) === Number(items[i].price);
-        if (stuck) { say('যোগ হয়নি: ' + items[i].text + ' — ফর্ম দেখে নিজে চাপুন, বাকিগুলো: ' + items.slice(i + 1).map(function (x) { return x.text; }).join(', ')); return; }
-        i++; step();
-      }, 600);
+      var chk = 0;
+      (function after() { /* যোগ হতে সময় লাগলে ২.৫ সেকেন্ড পর্যন্ত দেখি */
+        if (added()) { i++; setTimeout(step, 300); return; }
+        if ((chk += 300) < 2500) { setTimeout(after, 300); return; }
+        waitManual('"' + nm + '" নিজে যোগ হয়নি — ফর্ম দেখে "➕ আইটেমটি তালিকায় যোগ করুন" চাপুন (' + (i + 1) + '/' + items.length + ')');
+      })();
     }
     ['program-bizmgmt', 'program-orders', 'program-monitor', 'program-ops'].forEach(function (id) {
       var e = document.getElementById(id);
