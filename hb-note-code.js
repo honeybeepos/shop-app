@@ -516,7 +516,7 @@
       function total() { var t = 0; its.forEach(function (i) { if (!i.na) t += lineAmt(i); }); return r2(t); }
       function recalc() { totEl.textContent = 'মোট: ' + fmtMoney(total()); }
       card.appendChild(el('div', 'font-size:13px;font-weight:600;margin:0 0 4px;color:' + (accepted ? '#1d6b3a' : st === 'quoted' ? '#0b6b8a' : '#9a6b00') + ';',
-        accepted ? '✅ কাস্টমার রাজি — একটা একটা মাল কুইক সেল করুন' : st === 'quoted' ? '💰 দাম পাঠানো হয়েছে — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '⏳ দাম সেভ করা আছে (কাস্টমারকে পাঠানো হয়নি)' : '🟡 নতুন ফর্দ — প্রতি লাইনে দাম বসান, না থাকলে "নাই" টিক দিন'));
+        accepted ? '✅ কাস্টমার রাজি — একটা একটা মাল কুইক সেল করুন' : st === 'quoted' ? '💰 দাম পাঠানো হয়েছে — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '📝 নোটে রাখা — মাল রেডি হলে সেল করুন (কাস্টমারকে দাম পাঠানো হয়নি)' : '🟡 নতুন ফর্দ — প্রতি লাইনে দাম বসান, না থাকলে "নাই" টিক দিন'));
       its.forEach(function (i, idx) {
         var r = el('div', 'border-top:1px solid #eadfc4;padding:8px 0;');
         var top = el('div', 'display:flex;justify-content:space-between;gap:8px;font-weight:600;');
@@ -584,9 +584,9 @@
           var p = pack(); p.priceText = fmtMoney(p.price); p.status = 'accepted'; p.direct = true;
           setOrder(o.id, p).catch(function () { msg.textContent = 'হয়নি। আবার চেষ্টা করুন।'; b.disabled = false; });
         });
-        if (st !== 'quoted') btn('💾 সেভ', SOFT2, function () {
-          var p = pack(); p.status = 'priced';
-          setOrder(o.id, p).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ সেভ হয়েছে (কাস্টমারকে পাঠানো হয়নি)'; }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
+        if (st !== 'quoted') btn('📝 নোটে রাখুন', SOFT2, function () {
+          var p = pack(); p.status = 'priced'; p.saved = true; /* মাল রেডি হলে নিচের "নোট" থেকে খুলে সেল */
+          setOrder(o.id, p).then(function () { msg.style.color = '#1d6b3a'; msg.textContent = '✓ নোটে রাখা হয়েছে — নিচের "নোট" ড্রপডাউনে পাবেন'; }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
         });
       }
       var armed = false;
@@ -601,7 +601,7 @@
       if (ae && ae.tagName === 'INPUT' && list.contains(ae)) return; // দাম টাইপ করার সময় আঁকা নতুন করে নয়
       list.textContent = '';
       if (!ord.list.length) { list.appendChild(el('p', 'font-size:13px;color:#8b7f6c;margin:8px 0;', 'এখনো কোনো অর্ডার আসেনি।')); return; }
-      var olds = []; /* সফল/বাতিল অর্ডার নিচে ড্রপডাউনে */
+      var olds = [], notes = []; /* সফল/বাতিল আর নোটে রাখা অর্ডার নিচে ড্রপডাউনে */
       ord.list.slice(0, 60).forEach(function (o) {
         var st = o.status, fin = st === 'done' || st === 'cancelled';
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
@@ -616,7 +616,7 @@
         card.appendChild(el('div', 'font-size:16px;font-weight:700;margin:0 0 6px;', (o.text || '') + (Number(o.qty) > 1 ? ' × ' + o.qty : '')));
         function note(txt, color) { card.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + color + ';margin:0 0 6px;', txt)); }
         var its = itemsOf(o);
-        if (its && st !== 'done' && st !== 'cancelled') { renderListCard(card, o, its, st); list.appendChild(card); return; }
+        if (its && st !== 'done' && st !== 'cancelled') { renderListCard(card, o, its, st); if (st === 'priced' && o.saved) notes.push(card); else list.appendChild(card); return; }
         if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); olds.push(card); return; }
         if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); olds.push(card); return; }
         var msg = el('div', 'font-size:12px;color:#8a2c2c;min-height:14px;margin-top:4px;');
@@ -685,6 +685,12 @@
         card.appendChild(row); card.appendChild(msg);
         list.appendChild(card);
       });
+      if (notes.length) {
+        var tn = el('button', 'width:100%;padding:10px;border:1px solid #e3cf9f;border-radius:12px;background:#fff3cf;color:#3b2a0b;font-weight:700;font-size:14px;cursor:pointer;margin:0 0 10px;', '📝 নোট — মাল রেডি হলে সেল (' + notes.length + ') ' + (ord.noteOpen ? '▴' : '▾')); tn.type = 'button';
+        tn.addEventListener('click', function () { ord.noteOpen = !ord.noteOpen; render(); });
+        list.appendChild(tn);
+        if (ord.noteOpen) notes.forEach(function (c) { list.appendChild(c); });
+      }
       if (olds.length) {
         var tg = el('button', 'width:100%;padding:10px;border:1px solid #e3cf9f;border-radius:12px;background:#fff7e6;color:#3b2a0b;font-weight:700;font-size:14px;cursor:pointer;margin:0 0 10px;', '📁 সফল / বাতিল অর্ডার (' + olds.length + ') ' + (ord.oldOpen ? '▴' : '▾')); tg.type = 'button';
         tg.addEventListener('click', function () { ord.oldOpen = !ord.oldOpen; render(); });
