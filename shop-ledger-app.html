@@ -19686,6 +19686,7 @@ let detailCtx = null;
 let custDetailReturnTo = null;
 let permCustLastQuery = '';
 
+function stmtStatusLabel(st){ return st === 'বাকি' ? 'Due' : st; }
 function openCustDetail(name, phone, mode){
   let list = retailEntries.filter(e => phone ? e.phone === phone : e.name === name);
   if(mode === 'sales'){
@@ -19743,8 +19744,8 @@ function openCustDetail(name, phone, mode){
         shareSub = displaySub;
       }
 
-      shareLines.push(`${e.item} — ${shareAmount}${shareCatLine}${shareQtyLine}\n${e.status} · ${dateStr}\n${shareSub}${shareNoteLine}`);
-      return `<div class="stmt-row"><div><div>${escapeHtml(e.item)}</div>${catLine}${qtyLine}<div class="meta">${e.status} · ${dateStr}</div>${noteLine}</div><div style="text-align:right;"><div>${displayAmount}</div><div class="meta">${displaySub}</div></div></div>`;
+      shareLines.push(`${e.item} — ${shareAmount}${shareCatLine}${shareQtyLine}\n${stmtStatusLabel(e.status)} · ${dateStr}\n${shareSub}${shareNoteLine}`);
+      return `<div class="stmt-row"><div><div>${escapeHtml(e.item)}</div>${catLine}${qtyLine}<div class="meta">${stmtStatusLabel(e.status)} · ${dateStr}</div>${noteLine}</div><div style="text-align:right;"><div>${displayAmount}</div><div class="meta">${displaySub}</div></div></div>`;
     }).join('');
 
     document.getElementById('cdTotals').innerHTML = `<div><span>Total Price</span><span>${fmt(totalPrice)}</span></div><div><span>Total Received</span><span>${fmt(totalPaid)}</span></div><div class="grand"><span>Total Due</span><span>${fmt(totalDue)}</span></div>` + (mode==='sales' ? '<p class="pin-desc" style="margin-top:8px;">* শুধু বিক্রি/বদলি এন্ট্রি দেখানো হচ্ছে। ফেরত/জমা সহ সম্পূর্ণ হিসাবের জন্য Full Account দেখুন।</p>' : '');
@@ -19803,7 +19804,7 @@ document.getElementById('cdPrint').addEventListener('click', ()=>{
     let priceCell = fmt(e.price), paidCell = fmt(e.paid);
     if(e.status === 'নগদ'){ priceCell = fmt(e.depositAmount||0); paidCell = 'জমা'; }
     else if(e.status === 'ফেরত'){ priceCell = fmt(e.returnValue||0); paidCell = e.cashBack === 'yes' ? 'নগদ ফেরত' : 'বাকি কর্তন'; }
-    return `<tr><td style="border:1px solid #ccc; padding:8px;">${i+1}</td><td style="border:1px solid #ccc; padding:8px;">${escapeHtml(e.item)}</td><td style="border:1px solid #ccc; padding:8px;">${e.status}</td><td style="border:1px solid #ccc; padding:8px;">${priceCell}</td><td style="border:1px solid #ccc; padding:8px;">${paidCell}</td><td style="border:1px solid #ccc; padding:8px;">${d}</td><td style="border:1px solid #ccc; padding:8px;">${escapeHtml(noteText)}</td></tr>`;
+    return `<tr><td style="border:1px solid #ccc; padding:8px;">${i+1}</td><td style="border:1px solid #ccc; padding:8px;">${escapeHtml(e.item)}</td><td style="border:1px solid #ccc; padding:8px;">${stmtStatusLabel(e.status)}</td><td style="border:1px solid #ccc; padding:8px;">${priceCell}</td><td style="border:1px solid #ccc; padding:8px;">${paidCell}</td><td style="border:1px solid #ccc; padding:8px;">${d}</td><td style="border:1px solid #ccc; padding:8px;">${escapeHtml(noteText)}</td></tr>`;
   }).join('');
   const printArea = document.getElementById('cdPrintArea');
   printArea.innerHTML = `
