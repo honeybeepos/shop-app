@@ -2684,6 +2684,25 @@ window.hbLoadLib = function(name){
 </div>
 <div id="permCustPrintArea"></div>
 
+<div class="modal-overlay" id="dueTodayModal">
+  <div class="modal-box" style="max-width:400px; text-align:left; max-height:85vh; display:flex; flex-direction:column;">
+    <h3 style="margin:0 0 4px;" id="dueTodayTitle"></h3>
+    <p class="pin-desc" style="margin:0 0 10px;" id="dueTodaySub"></p>
+    <div id="dueTodayRows" style="overflow-y:auto; flex:1; min-height:60px;"></div>
+    <button class="mini-btn" id="dueTodayCloseBtn" style="width:100%; margin-top:12px;">বন্ধ করুন</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="dueCustModal">
+  <div class="modal-box" style="max-width:400px; text-align:left; max-height:85vh; display:flex; flex-direction:column;">
+    <h3 style="margin:0 0 4px;">💳 বাকি কাস্টমারের তালিকা</h3>
+    <p class="pin-desc" style="margin:0 0 8px;"><b id="dueCustCount">0</b> জন কাস্টমারের কাছে মোট বাকি <b id="dueCustTotal" style="color:#c0392b;">0</b></p>
+    <input type="text" id="dueCustSearch" placeholder="🔍 নাম বা নাম্বার দিয়ে খুঁজুন..." style="width:100%; box-sizing:border-box; padding:9px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; margin-bottom:10px;">
+    <div id="dueCustListRows" style="overflow-y:auto; flex:1; min-height:60px;"></div>
+    <button class="mini-btn" id="dueCustCloseBtn" style="width:100%; margin-top:12px;">বন্ধ করুন</button>
+  </div>
+</div>
+
 <div class="modal-overlay" id="inactiveCustModal">
   <div class="modal-box" style="max-width:400px; text-align:left; max-height:85vh; display:flex; flex-direction:column;">
     <h3 style="margin:0 0 4px;">⏳ নিষ্ক্রিয় কাস্টমার (৭+ দিন)</h3>
@@ -4410,8 +4429,9 @@ window.hbLoadLib = function(name){
         <div class="glassCard alert" id="monReturnsCard2" style="cursor:pointer;"><div class="ic">↩️</div><div class="lbl">ফেরত মাল</div><div class="val" id="monReturnsCount2">0</div></div>
         <div class="glassCard" id="monTotalCustomerCard" style="cursor:pointer;" title="লং প্রেস করে ৭ দিন বা তার বেশি কেনাকাটা না করা কাস্টমার দেখুন"><div class="ic">👥</div><div class="lbl">Total Customer</div><div class="val" id="monTotalCustomer">0</div></div>
         <div class="glassCard"><div class="ic">💵</div><div class="lbl">Total Paid</div><div class="val small" id="monTotalPaid">৳ 0</div></div>
-        <div class="glassCard"><div class="ic">💳</div><div class="lbl">Total Due</div><div class="val small" id="monTotalDue">৳ 0</div></div>
-        <div class="glassCard"><div class="ic">💰</div><div class="lbl">আজকের মোট বাকি আদায়</div><div class="val small" id="monTodayDueCollected">৳ 0</div></div>
+        <div class="glassCard" id="monTotalDueCard" style="cursor:pointer;" title="চাপ দিলে সব বাকি কাস্টমারের তালিকা দেখাবে"><div class="ic">💳</div><div class="lbl">Total Due</div><div class="val small" id="monTotalDue">৳ 0</div></div>
+        <div class="glassCard" id="monTodayDueCollectedCard" style="cursor:pointer;"><div class="ic">💰</div><div class="lbl">আজকের মোট বাকি আদায়</div><div class="val small" id="monTodayDueCollected">৳ 0</div></div>
+        <div class="glassCard alert" id="monTodayNotPaidCard" style="cursor:pointer;"><div class="ic">🚫</div><div class="lbl">আজ বাকি দেয়নি</div><div class="val" id="monTodayNotPaidCount">0</div></div>
       </div>
       <div class="monSectionTitle">💳 Payment Report</div>
       <div class="glassList" id="monPaymentReport"></div>
@@ -18834,6 +18854,9 @@ document.getElementById('cdBackBtn').addEventListener('click', ()=>{
   if(custDetailReturnTo === 'permCustList'){
     renderPermCustList(permCustLastQuery);
     permCustListModal.classList.add('show');
+  } else if(custDetailReturnTo === 'dueCustList'){
+    renderDueCustList(document.getElementById('dueCustSearch').value);
+    document.getElementById('dueCustModal').classList.add('show');
   }
 });
 custDetailModal.addEventListener('click', (ev)=>{
@@ -19069,6 +19092,119 @@ function getLastPurchaseDate(name, phone){
   }
   return last;
 }
+
+/* ================= 💳 বাকি কাস্টমার লিস্ট (Monitoring > Total Due) ================= */
+function getDueCustomers(query){
+  const q = (query||'').trim().toLowerCase();
+  const map = {};
+  retailEntries.forEach(e=>{
+    const due = Math.max((e.price||0)-(e.paid||0),0);
+    if(due <= 0) return;
+    const key = e.phone ? 'p:'+e.phone : 'n:'+e.name;
+    if(!map[key]) map[key] = { name: e.name || '', phone: e.phone || '', due: 0, last: null };
+    map[key].due += due;
+    const d = new Date(e.date);
+    if(!isNaN(d) && (!map[key].last || d > map[key].last)) map[key].last = d;
+  });
+  let list = Object.values(map);
+  if(q) list = list.filter(c => c.name.toLowerCase().includes(q) || c.phone.includes(q));
+  list.sort((a,b)=> b.due - a.due);
+  return list;
+}
+function renderDueCustList(query){
+  const list = getDueCustomers(query);
+  const total = list.reduce((s,c)=> s + c.due, 0);
+  document.getElementById('dueCustCount').textContent = list.length;
+  document.getElementById('dueCustTotal').textContent = fmt(total);
+  document.getElementById('dueCustListRows').innerHTML = list.length ? list.map(c=>`
+    <div class="due-cust-row" data-name="${escapeHtml(c.name)}" data-phone="${escapeHtml(c.phone)}" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line); cursor:pointer;">
+      <div style="min-width:0;">
+        <div style="font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</div>
+        <div style="font-size:11.5px; color:#7a6f63;">${escapeHtml(c.phone||'নাম্বার নেই')}</div>
+      </div>
+      <div style="font-size:12.5px; font-weight:700; white-space:nowrap; color:#c0392b;">বাকি ${fmt(c.due)}</div>
+    </div>`).join('') : '<div class="empty">কোনো বাকি নেই 🎉</div>';
+}
+document.getElementById('monTotalDueCard').addEventListener('click', ()=>{
+  document.getElementById('dueCustSearch').value = '';
+  renderDueCustList('');
+  document.getElementById('dueCustModal').classList.add('show');
+});
+document.getElementById('dueCustSearch').addEventListener('input', (e)=> renderDueCustList(e.target.value));
+document.getElementById('dueCustListRows').addEventListener('click', (ev)=>{
+  const row = ev.target.closest('.due-cust-row');
+  if(!row) return;
+  document.getElementById('dueCustModal').classList.remove('show');
+  custDetailReturnTo = 'dueCustList';
+  openCustDetail(row.dataset.name, row.dataset.phone, 'full');
+});
+document.getElementById('dueCustCloseBtn').addEventListener('click', ()=> document.getElementById('dueCustModal').classList.remove('show'));
+document.getElementById('dueCustModal').addEventListener('click', (ev)=>{
+  if(ev.target.id === 'dueCustModal') ev.target.classList.remove('show');
+});
+
+/* ================= 💰 আজকের বাকি আদায় / 🚫 আজ বাকি দেয়নি ================= */
+function getTodayCollectors(){
+  const today = new Date().toDateString();
+  const map = {};
+  bccLoadDueLog().forEach(l=>{
+    if(new Date(l.date).toDateString() !== today) return;
+    const nm = l.name || '';
+    if(!map[nm]) map[nm] = { name: nm, amount: 0, times: 0, last: null };
+    map[nm].amount += Number(l.amount)||0;
+    map[nm].times++;
+    const d = new Date(l.date);
+    if(!map[nm].last || d > map[nm].last) map[nm].last = d;
+  });
+  return Object.values(map).sort((a,b)=> b.amount - a.amount);
+}
+function getTodayNotPaid(){
+  const paidNames = new Set(getTodayCollectors().map(c=>c.name));
+  return getDueCustomers('').filter(c => !paidNames.has(c.name));
+}
+function dueTodayUpdateCount(){
+  const el = document.getElementById('monTodayNotPaidCount');
+  if(el) el.textContent = getTodayNotPaid().length;
+}
+function openDueTodayModal(kind){
+  const rowsEl = document.getElementById('dueTodayRows');
+  const titleEl = document.getElementById('dueTodayTitle');
+  const subEl = document.getElementById('dueTodaySub');
+  if(kind === 'paid'){
+    const list = getTodayCollectors();
+    const total = list.reduce((s,c)=>s+c.amount,0);
+    titleEl.textContent = '💰 আজ যারা বাকি দিয়েছে';
+    subEl.innerHTML = `${list.length} জন · মোট আদায় <b style="color:#2e7d32;">${fmt(total)}</b>`;
+    rowsEl.innerHTML = list.length ? list.map(c=>`
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line);">
+        <div style="min-width:0;">
+          <div style="font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</div>
+          <div style="font-size:11.5px; color:#7a6f63;">🕒 ${c.last.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}${c.times>1 ? ' · '+c.times+' বার' : ''}</div>
+        </div>
+        <div style="font-size:12.5px; font-weight:700; white-space:nowrap; color:#2e7d32;">${fmt(c.amount)}</div>
+      </div>`).join('') : '<div class="empty">আজ এখনো কেউ বাকি দেয়নি</div>';
+  } else {
+    const list = getTodayNotPaid();
+    const total = list.reduce((s,c)=>s+c.due,0);
+    titleEl.textContent = '🚫 আজ যারা বাকি দেয়নি';
+    subEl.innerHTML = `${list.length} জন · তাদের কাছে মোট বাকি <b style="color:#c0392b;">${fmt(total)}</b>`;
+    rowsEl.innerHTML = list.length ? list.map(c=>`
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line);">
+        <div style="min-width:0;">
+          <div style="font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</div>
+          <div style="font-size:11.5px; color:#7a6f63;">${escapeHtml(c.phone||'নাম্বার নেই')}</div>
+        </div>
+        <div style="font-size:12.5px; font-weight:700; white-space:nowrap; color:#c0392b;">বাকি ${fmt(c.due)}</div>
+      </div>`).join('') : '<div class="empty">সবাই আজ বাকি দিয়েছে 🎉</div>';
+  }
+  document.getElementById('dueTodayModal').classList.add('show');
+}
+document.getElementById('monTodayDueCollectedCard').addEventListener('click', ()=> openDueTodayModal('paid'));
+document.getElementById('monTodayNotPaidCard').addEventListener('click', ()=> openDueTodayModal('unpaid'));
+document.getElementById('dueTodayCloseBtn').addEventListener('click', ()=> document.getElementById('dueTodayModal').classList.remove('show'));
+document.getElementById('dueTodayModal').addEventListener('click', (ev)=>{
+  if(ev.target.id === 'dueTodayModal') ev.target.classList.remove('show');
+});
 
 function getInactiveCustomers(minDays){
   const now = new Date();
@@ -19570,7 +19706,7 @@ function openCustDetail(name, phone, mode){
   detailCtx = { name, phone, mode, totalPrice, totalPaid, totalDue, shareLines, list };
 
   const backBtn = document.getElementById('cdBackBtn');
-  backBtn.style.display = custDetailReturnTo === 'permCustList' ? 'block' : 'none';
+  backBtn.style.display = (custDetailReturnTo === 'permCustList' || custDetailReturnTo === 'dueCustList') ? 'block' : 'none';
 
   const waBtn = document.getElementById('cdWhatsapp');
   const smsBtn = document.getElementById('cdSms');
@@ -20122,6 +20258,7 @@ function monRenderAll(){
   const dueLog = bccLoadDueLog();
   const todayCollected = dueLog.filter(l=> new Date(l.date).toDateString()===todayStr).reduce((s,l)=>s+l.amount,0);
   document.getElementById('monTodayDueCollected').textContent = fmt(todayCollected);
+  if(typeof dueTodayUpdateCount==='function') dueTodayUpdateCount();
 
   const recentPayments = retailEntries.filter(e=> (e.paid||0)>0).slice().sort((a,b)=> new Date(b.date)-new Date(a.date)).slice(0,8);
   document.getElementById('monPaymentReport').innerHTML = recentPayments.length ? recentPayments.map(e=>`
