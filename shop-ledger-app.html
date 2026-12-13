@@ -26046,8 +26046,107 @@ function hbThermalPrint(area){
     }catch(e){ return null; }
   }
 
+  // ================= 🛠️ মৌ এখন শুধু উত্তর না — কাজও করে দেয় =================
+  // ১) "mahi কে বাকির মেসেজ পাঠাও" → WhatsApp/SMS মেসেজ তৈরি (এক ট্যাপে পাঠানো/কপি)
+  // ২) "mahi এর ১৩০ টাকা জমা নিলাম" → জমা-এন্ট্রি ফর্ম আগে থেকে ভরে খুলে দেয়
+  // ৩) "mahi কে আটা বাকি লিখো" → বাকি-এন্ট্রি ফর্ম খুলে দেয় (কাস্টমার + আইটেম ভরা)
+  // মৌ নিজে কিছু সেভ করে না — ফর্ম খুলে দেয়, সেভ করেন দোকানদার নিজে।
+  function dueMessageFor(c){
+    const E = (typeof retailEntries !== "undefined" ? retailEntries : []);
+    const mine = E.filter((e)=> (c.phone && e.phone === c.phone) || (!c.phone && e.name === c.name) || (c.phone && !e.phone && e.name === c.name));
+    const items = mine.map((e)=> ({ e, due: Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0) })).filter((x)=> x.due > 0).sort((a,b)=> new Date(a.e.date) - new Date(b.e.date));
+    const total = items.reduce((s,x)=> s + x.due, 0);
+    if(!total) return null;
+    const cur = (typeof HB_CUR !== "undefined" ? HB_CUR : "৳");
+    const shop = (typeof hbShopNameSafe === "function") ? hbShopNameSafe() : "Our Shop";
+    const lines = items.slice(0, 6).map((x)=> `• ${x.e.item} — ${cur} ${Math.round(x.due)} (${fmtD(new Date(x.e.date))})`).join("\n");
+    const text = `Dear ${c.name},\nYour balance due is ${cur} ${Math.round(total)}:\n${lines}${items.length > 6 ? "\n…and " + (items.length - 6) + " more" : ""}\nPlease clear the balance at your earliest convenience.\nThank you — ${shop}.`;
+    return { text, total, count: items.length };
+  }
+  function copyText(txt){
+    try{ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt); if(typeof toast === "function") toast("কপি হয়েছে ✅"); return; } }catch(e){}
+    const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); if(typeof toast === "function") toast("কপি হয়েছে ✅"); }catch(e){} ta.remove();
+  }
+  function reminderActions(c, msg){
+    const digits = String(c.phone || "").replace(/\D/g, "");
+    return [
+      { label: "💬 WhatsApp", fn: ()=> window.open(`https://wa.me/${digits}?text=${encodeURIComponent(msg.text)}`, "_blank") },
+      { label: "✉️ SMS", fn: ()=> { window.location.href = `sms:${c.phone || ""}?body=${encodeURIComponent(msg.text)}`; } },
+      { label: "📋 কপি", fn: ()=> copyText(msg.text) }
+    ];
+  }
+  function openEntryFor(c, mode, opts){
+    opts = opts || {};
+    try{ closeMiniProgram("program-mou"); }catch(e){}
+    const tab = document.querySelector('.tab-btn[data-tab="add"]'); if(tab) tab.click();
+    const old = document.querySelector('#customerModeGroup .status-chip[data-m="old"]'); if(old) old.click();
+    if(typeof selectOldCustomer === "function") selectOldCustomer(c.name, c.phone || "");
+    const chip = document.querySelector('#statusGroup .status-chip[data-s="' + (mode === "deposit" ? "নগদ" : "বাকি") + '"]');
+    if(chip && !chip.classList.contains("active")) chip.click();
+    setTimeout(()=>{
+      const set = (id, v)=>{ const el = $m(id); if(el && v != null && v !== ""){ el.value = v; el.dispatchEvent(new Event("input", { bubbles:true })); } };
+      if(mode === "deposit"){ set("dpAmount", opts.amount); const a = $m("dpAmount"); if(a){ a.focus(); try{ a.scrollIntoView({ block:"center" }); }catch(e){} } }
+      else { set("fItem", opts.item); const a = $m(opts.item ? "fPrice" : "fItem"); if(a){ a.focus(); try{ a.scrollIntoView({ block:"center" }); }catch(e){} } }
+      if(typeof toast === "function") toast(`${c.name} সিলেক্ট করা হয়েছে — ${mode === "deposit" ? "টাকা দেখে সেভ করুন" : "দাম লিখে আইটেম যোগ করুন"}`);
+    }, 120);
+  }
+
+  function pickCustomer(q){
+    const found = findCustomers(q);
+    if(!found.length) return { none:true };
+    if(found.length > 1) return { many:found };
+    return { c: found[0] };
+  }
+  function mouActions(q){
+    const t = toEn(q).toLowerCase();
+    const has = (...w)=> w.some((x)=> t.indexOf(x) > -1);
+    const doVerb = has("পাঠা","লিখ","বানা","তৈরি","দাও","দিন","করো","কর ","করে দাও","খোল","খুল","এন্ট্রি");
+
+    // ---- মেসেজ / তাগাদা ----
+    if(has("মেসেজ","মেসেজ","sms","এসএমএস","হোয়াটসঅ্যাপ","হোয়াটসএপ","whatsapp","তাগাদা","রিমাইন্ডার","reminder","মনে করিয়ে") && (doVerb || has("তাগাদা","রিমাইন্ডার","reminder"))){
+      if(has("সবাইকে","সবার","সব কাস্টমার","সকল")){
+        const list = (typeof getDueCustomers === "function") ? getDueCustomers("").slice(0, 6) : [];
+        if(!list.length) return "কারো কাছে বাকি নেই 🎉 — মেসেজ পাঠানোর কেউ নেই।";
+        return { text: `সবচেয়ে বেশি বাকি ${bn(list.length)} জনের জন্য মেসেজ তৈরি। যার নামে চাপবেন তার WhatsApp খুলবে (এক এক করে পাঠাতে হবে):`,
+          actions: list.map((c)=>{ const m = dueMessageFor(c); return { label: `💬 ${c.name} — ${tk(c.due)}`, fn: ()=> window.open(`https://wa.me/${String(c.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(m ? m.text : "")}`, "_blank") }; }) };
+      }
+      const p = pickCustomer(q);
+      if(p.none) return "কার কাছে মেসেজ পাঠাব? নামটা লিখুন — যেমন: \"mahi কে বাকির মেসেজ পাঠাও\" 🐝";
+      if(p.many) return "কোন কাস্টমার? আরেকটু পুরো নাম লিখুন:\n" + p.many.map((c)=> "• " + c.name + (c.phone ? " (" + c.phone + ")" : "")).join("\n");
+      const msg = dueMessageFor(p.c);
+      if(!msg) return `${p.c.name}-এর কাছে এখন কোনো বাকি নেই ✅ — তাই তাগাদার মেসেজ লাগবে না।`;
+      return { text: `✉️ ${p.c.name}-কে পাঠানোর মেসেজ (বাকি ${tk(msg.total)}):\n\n${msg.text}${p.c.phone ? "" : "\n\n⚠️ এই কাস্টমারের নাম্বার সেভ করা নেই — WhatsApp খুললে নাম্বার নিজে বসাতে হবে।"}`, actions: reminderActions(p.c, msg), src: "🐝 তৈরি — পাঠাবেন আপনি" };
+    }
+    // ---- জমা নিলাম → জমা ফর্ম ----
+    if(has("জমা") && has("নিলাম","নিচ্ছি","নেব","নিব","নিতে","লিখ","এন্ট্রি","খোল","খুল") && !has("কে কে","কত")){
+      const p = pickCustomer(q);
+      if(p.none) return "কার জমা নেবেন? নাম আর টাকা লিখুন — যেমন: \"mahi এর ১৩০ টাকা জমা নিলাম\" 🐝";
+      if(p.many) return "কোন কাস্টমার? আরেকটু পুরো নাম লিখুন:\n" + p.many.map((c)=> "• " + c.name + (c.phone ? " (" + c.phone + ")" : "")).join("\n");
+      const digitsPhone = String(p.c.phone || "").replace(/\D/g, "");
+      const nums = (t.replace(/\d{7,}/g, " ").match(/\d+(?:\.\d+)?/g) || []).filter((x)=> !digitsPhone || x !== digitsPhone);
+      const amount = nums.length ? Number(nums[0]) : 0;
+      const due = (typeof getCustomerTotalDue === "function") ? getCustomerTotalDue(p.c.name, p.c.phone || "") : 0;
+      return { text: `💰 ${p.c.name}${amount ? " থেকে " + tk(amount) + " জমা" : "-এর জমা"} — এন্ট্রি ফর্ম আগে থেকে ভরে দিচ্ছি।\nএখনকার বাকি ${tk(due)}। ফর্মে টাকা দেখে "সেভ" করুন।`,
+        actions: [{ label: "📝 জমা ফর্ম খুলুন", fn: ()=> openEntryFor(p.c, "deposit", { amount: amount || "" }) }], src: "🐝 ফর্ম খুলে দেব — সেভ আপনি করবেন" };
+    }
+    // ---- বাকি লিখো → বাকি ফর্ম ----
+    if(has("বাকি") && has("লিখ","এন্ট্রি","দিলাম","দিয়েছি","দিচ্ছি","দেব","দিব","বাকিতে") && !has("কত","কে কে","মেসেজ","তাগাদা")){
+      const p = pickCustomer(q);
+      if(p.none) return "কাকে বাকি দিচ্ছেন? নামসহ লিখুন — যেমন: \"mahi কে আটা বাকি লিখো\" 🐝";
+      if(p.many) return "কোন কাস্টমার? আরেকটু পুরো নাম লিখুন:\n" + p.many.map((c)=> "• " + c.name + (c.phone ? " (" + c.phone + ")" : "")).join("\n");
+      // কাস্টমারের নামের শব্দ আর সাধারণ শব্দ বাদ দিয়ে যা থাকে সেটাই আইটেমের নাম ধরা হয়
+      const drop = new Set(toEn(p.c.name).toLowerCase().split(/[\s,.\-_/()]+/).filter(Boolean).concat("বাকি বাকিতে লিখো লিখুন লিখে রাখো এন্ট্রি দিলাম দিয়েছি দিচ্ছি দেব দিব কে কেও এর র কাছে একটা টা মৌ please".split(" ")));
+      const item = t.split(/[\s,।?!]+/).filter((w)=> w && !drop.has(w) && !/^\d+$/.test(w) && !(p.c.phone && w.replace(/\D/g, "") === String(p.c.phone).replace(/\D/g, ""))).join(" ").trim();
+      return { text: `📝 ${p.c.name}-কে বাকি এন্ট্রি${item ? " — আইটেম: " + item : ""}।\nফর্ম খুলে দিচ্ছি, দাম লিখে "আইটেম যোগ করুন" চাপলেই হবে।`,
+        actions: [{ label: "📝 বাকি ফর্ম খুলুন", fn: ()=> openEntryFor(p.c, "due", { item }) }], src: "🐝 ফর্ম খুলে দেব — সেভ আপনি করবেন" };
+    }
+    return null;
+  }
+
   // ---- ফোনেই উত্তর (সাধারণ প্রশ্ন) ----
   function localAnswer(q, f){
+    try{ const act = mouActions(q); if(act) return act; }catch(err){ console.error('mouActions', err); }
     try{ const ma = monitoringAnswer(q); if(ma) return ma; }catch(err){ console.error('monitoringAnswer', err); }
     // সাধারণ প্রশ্ন (বাকি, লাভ, খরচ, স্টক কম, বেশি বিক্রি) আগে — নাহলে "কারি পাউডার"-এর মতো নাম "কার কাছে"-তে মিলে যেত
     const generic = /বাকি|পাওনা|লাভ|মুনাফা|খরচ|ফুরিয়ে|কম আছে|মাল কম|বেশি বিক্রি|বেশি চলে|জনপ্রিয়|কোন পণ্য|কার কাছে|কত বিক্রি|কত টাকা/.test(q);
@@ -26102,7 +26201,23 @@ function hbThermalPrint(area){
     bubble("me", q);
     const f = facts();
     const local = localAnswer(q, f);
-    if(local){ bubble("mou", local, "📒 এই ফোনের হিসাব থেকে"); return; }
+    if(local){
+      if(typeof local === "string"){ bubble("mou", local, "📒 এই ফোনের হিসাব থেকে"); return; }
+      const el = bubble("mou", local.text, local.src || "📒 এই ফোনের হিসাব থেকে");
+      if(local.actions && local.actions.length){
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex; flex-wrap:wrap; gap:7px; margin-top:9px;";
+        local.actions.forEach((a)=>{
+          const b = document.createElement("button"); b.type = "button"; b.textContent = a.label;
+          b.style.cssText = "border:1px solid rgba(255,183,3,.55); background:rgba(255,183,3,.16); color:#ffd166; font-weight:800; font-size:12.5px; padding:8px 12px; border-radius:11px; cursor:pointer; font-family:inherit;";
+          b.addEventListener("click", ()=>{ try{ a.fn(); }catch(e){ console.error(e); } });
+          row.appendChild(b);
+        });
+        el.appendChild(row);
+        $m("mouOwnChat").scrollTop = $m("mouOwnChat").scrollHeight;
+      }
+      return;
+    }
     const wait = bubble("mou", "⏳ ভাবছি…");
     try{
       if(typeof firebase === "undefined" || !firebase.functions) throw new Error("no-functions");
@@ -26115,7 +26230,7 @@ function hbThermalPrint(area){
       bubble("mou", "এই প্রশ্নটা এখন বুঝতে পারলাম না 🐝\nআমি বলতে পারি: আজ/গতকাল/সপ্তাহ/মাসের বিক্রি ও লাভ, শুরু থেকে মোট হিসাব, কার কাছে কত বাকি (নাম লিখলে তার বাকির তালিকা), আজ কে কে বাকি দিয়েছে/দেয়নি, ক্যাশ-ব্যাংক, স্টক ও ফুরিয়ে আসা পণ্য, কম বিক্রির পণ্য, ফেরত/নষ্ট মাল, এমপ্লয়ীর সেল, অ্যালার্ট, অনলাইন অর্ডার — আর পণ্যের নাম লিখলে (যেমন \"আলু\") তার দাম, স্টক আর বিক্রি।\n(এই নামে কোনো পণ্য আপনার তালিকায় পাইনি।)");
     }
   }
-  const CHIPS = ["আজ কত বিক্রি?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "আজ কে কে বাকি দিয়েছে?", "আজ কে বাকি দেয়নি?", "ক্যাশ ব্যাংকে কত আছে?", "শুরু থেকে মোট লাভ কত?", "কোন পণ্য কম বিক্রি হচ্ছে?", "ফেরত মাল কত?", "আজকের সারাংশ দাও", "এই মাসে লাভ কত?", "আজ খরচ কত?"];
+  const CHIPS = ["আজ কত বিক্রি?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "সবাইকে বাকির মেসেজ পাঠাও", "আজ কে কে বাকি দিয়েছে?", "আজ কে বাকি দেয়নি?", "ক্যাশ ব্যাংকে কত আছে?", "শুরু থেকে মোট লাভ কত?", "কোন পণ্য কম বিক্রি হচ্ছে?", "ফেরত মাল কত?", "আজকের সারাংশ দাও", "এই মাসে লাভ কত?", "আজ খরচ কত?"];
   function open(){
     if(!$m("mouOwnChat").children.length){
       bubble("mou", "আসসালামু আলাইকুম! আমি মৌ 🐝\nআপনার দোকানের হিসাব দেখে উত্তর দিই। নিচের যেকোনো প্রশ্নে চাপ দিন, বা নিজে লিখুন।");
