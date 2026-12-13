@@ -2688,12 +2688,9 @@ window.hbLoadLib = function(name){
   <div class="modal-box" style="max-width:400px; text-align:left; max-height:85vh; display:flex; flex-direction:column;">
     <h3 style="margin:0 0 4px;" id="dueTodayTitle"></h3>
     <p class="pin-desc" style="margin:0 0 8px;" id="dueTodaySub"></p>
-    <div id="dueTodayRange" style="display:none; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px;">
-      <button class="mini-btn due-range-chip" data-days="1">আজ</button>
-      <button class="mini-btn due-range-chip" data-days="7">৭ দিন</button>
-      <button class="mini-btn due-range-chip" data-days="20">২০ দিন</button>
-      <button class="mini-btn due-range-chip" data-days="30">১ মাস</button>
-      <input type="number" id="dueRangeCustom" min="1" max="365" placeholder="অন্য দিন" style="width:80px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:13px;">
+    <div id="dueTodayRange" style="display:none; gap:8px; align-items:flex-end; margin-bottom:10px;">
+      <label style="flex:1; font-size:11.5px; color:#7a6f63;">কবে থেকে<input type="date" id="dueFromDate" style="width:100%; box-sizing:border-box; padding:7px 6px; border:1px solid var(--line); border-radius:8px; font-size:13px; margin-top:2px;"></label>
+      <label style="flex:1; font-size:11.5px; color:#7a6f63;">কবে পর্যন্ত<input type="date" id="dueToDate" style="width:100%; box-sizing:border-box; padding:7px 6px; border:1px solid var(--line); border-radius:8px; font-size:13px; margin-top:2px;"></label>
     </div>
     <div id="dueTodayRows" style="overflow-y:auto; flex:1; min-height:60px;"></div>
     <button class="mini-btn" id="dueTodayCloseBtn" style="width:100%; margin-top:12px;">বন্ধ করুন</button>
@@ -19151,7 +19148,7 @@ document.getElementById('dueCustModal').addEventListener('click', (ev)=>{
 });
 
 /* ================= 💰 আজকের বাকি আদায় / 🚫 আজ বাকি দেয়নি ================= */
-let dueRangeDays = 1;
+function dueIsoLocal(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function getTodayCollectors(days){
   days = days || 1;
   const from = new Date(); from.setHours(0,0,0,0); from.setDate(from.getDate() - (days-1));
@@ -19182,25 +19179,29 @@ function openDueTodayModal(kind){
   const rangeEl = document.getElementById('dueTodayRange');
   rangeEl.style.display = kind === 'paid' ? 'flex' : 'none';
   if(kind === 'paid'){
-    const days = dueRangeDays;
-    const list = getTodayCollectors(days);
-    const total = list.reduce((s,c)=>s+c.amount,0);
-    const rangeLabel = days === 1 ? 'আজ' : (days === 30 ? 'গত ১ মাস' : `গত ${days} দিন`);
-    titleEl.textContent = days === 1 ? '💰 আজ যারা বাকি দিয়েছে' : `💰 ${rangeLabel} যারা বাকি দিয়েছে`;
-    subEl.innerHTML = `${list.length} জন · মোট আদায় <b style="color:#2e7d32;">${fmt(total)}</b>`;
-    document.querySelectorAll('.due-range-chip').forEach(b=>{
-      const on = Number(b.dataset.days) === days;
-      b.style.background = on ? '#a8812b' : ''; b.style.color = on ? '#fff' : '';
-    });
-    const fmtD = d => `${d.getDate()} ${d.toLocaleDateString('en-GB',{month:'short'})}`;
-    rowsEl.innerHTML = list.length ? list.map(c=>`
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line);">
+    const fromEl = document.getElementById('dueFromDate'), toEl = document.getElementById('dueToDate');
+    if(!fromEl.value || !toEl.value){ fromEl.value = toEl.value = dueIsoLocal(new Date()); }
+    let fromStr = fromEl.value, toStr = toEl.value;
+    if(fromStr > toStr){ const t = fromStr; fromStr = toStr; toStr = t; }
+    const from = new Date(fromStr + 'T00:00:00'), to = new Date(toStr + 'T23:59:59.999');
+    const items = bccLoadDueLog()
+      .filter(l => { const d = new Date(l.date); return d >= from && d <= to; })
+      .sort((a,b)=> new Date(b.date) - new Date(a.date));
+    const total = items.reduce((s,l)=> s + (Number(l.amount)||0), 0);
+    const persons = new Set(items.map(l=>l.name)).size;
+    const fmtD = d => `${d.getDate()} ${d.toLocaleDateString('en-GB',{month:'short'})}, ${d.getFullYear()}`;
+    titleEl.textContent = '💰 বাকি আদায়';
+    subEl.innerHTML = `${fmtD(from)}${fromStr!==toStr ? ' → '+fmtD(to) : ''}<br>${persons} জন · ${items.length}টি পেমেন্ট · মোট <b style="color:#2e7d32;">${fmt(total)}</b>`;
+    rowsEl.innerHTML = items.length ? items.map(l=>{
+      const d = new Date(l.date);
+      return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 4px; border-bottom:1px solid var(--line);">
         <div style="min-width:0;">
-          <div style="font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</div>
-          <div style="font-size:11.5px; color:#7a6f63;">🕒 ${days>1 ? fmtD(c.last)+', ' : ''}${c.last.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}${c.times>1 ? ' · '+c.times+' বার' : ''}</div>
+          <div style="font-weight:700; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(l.name)}</div>
+          <div style="font-size:11.5px; color:#7a6f63;">📅 ${fmtD(d)} · 🕒 ${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</div>
         </div>
-        <div style="font-size:12.5px; font-weight:700; white-space:nowrap; color:#2e7d32;">${fmt(c.amount)}</div>
-      </div>`).join('') : `<div class="empty">${days===1 ? 'আজ এখনো কেউ বাকি দেয়নি' : 'এই সময়ে কেউ বাকি দেয়নি'}</div>`;
+        <div style="font-size:12.5px; font-weight:700; white-space:nowrap; color:#2e7d32;">${fmt(Number(l.amount)||0)}</div>
+      </div>`;
+    }).join('') : '<div class="empty">এই সময়ে কেউ বাকি দেয়নি</div>';
   } else {
     const list = getTodayNotPaid();
     const total = list.reduce((s,c)=>s+c.due,0);
@@ -19218,17 +19219,11 @@ function openDueTodayModal(kind){
   document.getElementById('dueTodayModal').classList.add('show');
 }
 document.getElementById('monTodayDueCollectedCard').addEventListener('click', ()=>{
-  dueRangeDays = 1; document.getElementById('dueRangeCustom').value = '';
+  const t = dueIsoLocal(new Date());
+  document.getElementById('dueFromDate').value = t; document.getElementById('dueToDate').value = t;
   openDueTodayModal('paid');
 });
-document.querySelectorAll('.due-range-chip').forEach(b=> b.addEventListener('click', ()=>{
-  dueRangeDays = Number(b.dataset.days) || 1; document.getElementById('dueRangeCustom').value = '';
-  openDueTodayModal('paid');
-}));
-document.getElementById('dueRangeCustom').addEventListener('input', (e)=>{
-  const n = parseInt(e.target.value, 10);
-  if(n >= 1 && n <= 365){ dueRangeDays = n; openDueTodayModal('paid'); }
-});
+['dueFromDate','dueToDate'].forEach(id=> document.getElementById(id).addEventListener('change', ()=> openDueTodayModal('paid')));
 document.getElementById('monTodayNotPaidCard').addEventListener('click', ()=> openDueTodayModal('unpaid'));
 document.getElementById('dueTodayCloseBtn').addEventListener('click', ()=> document.getElementById('dueTodayModal').classList.remove('show'));
 document.getElementById('dueTodayModal').addEventListener('click', (ev)=>{
