@@ -25798,7 +25798,8 @@ function hbThermalPrint(area){
       sales: r, topToday: top(itemsToday), topWeek: top(itemsWeek), topMonth: top(itemsMonth),
       dueTotal: dues.reduce((a,x)=> a + x.due, 0), dueCount: dues.length, dueTop: dues.slice(0, 10),
       products: prods.length, lowStock: low.slice(0, 25), lowCount: low.length, outCount: low.filter((p)=> p.qty <= 0).length,
-      expenseToday: expSum(today0), expenseMonth: expSum(month0)
+      expenseToday: expSum(today0), expenseMonth: expSum(month0),
+      monitoring: monAiSummary()
     };
   }
 
@@ -25827,8 +25828,227 @@ function hbThermalPrint(area){
     }).join("\n") + (hits.length >= 8 ? "\n…আরও আছে, নামটা আরেকটু পুরো লিখুন।" : "");
   }
 
+  // ================= 📊 Monitoring-এর সব হিসাব মৌ-কে শেখানো =================
+  // সংখ্যাগুলো monRenderAll()-এর সাথে হুবহু একই নিয়মে গোনা (ফেরত বাদ, বাকি-আদায়সহ Cash/Bank ইত্যাদি)।
+  const toEn = (s)=> String(s || "").replace(/[০-৯]/g, (d)=> "০১২৩৪৫৬৭৮৯".indexOf(d));
+  const fmtD = (d)=> d.getDate() + " " + d.toLocaleDateString("en-GB", { month:"short" }) + (d.getFullYear() !== new Date().getFullYear() ? ", " + d.getFullYear() : "");
+  const fmtT = (d)=> d.toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" });
+
+  function monFacts(){
+    const E = (typeof retailEntries !== "undefined" ? retailEntries : []);
+    const now = new Date(), todayStr = now.toDateString();
+    const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 6); weekAgo.setHours(0,0,0,0);
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const prods = (typeof bccLoadProducts === "function") ? bccLoadProducts() : [];
+    const M = { todaySales:0, weeklySales:0, monthlySales:0, allTimeSales:0, soldQty:0, paidAll:0, dueAll:0, profitAll:0,
+      todayCash:0, todayBank:0, weeklyCash:0, weeklyBank:0, allCash:0, allBank:0, returns:[], damaged:0 };
+    const sold = {}, soldToday = {}, soldWeek = {};
+    E.forEach((e)=>{
+      const d = new Date(e.date), isToday = d.toDateString() === todayStr, isWeek = d >= weekAgo, isMonth = d >= monthStart;
+      M.paidAll += Number(e.paid) || 0;
+      M.dueAll += Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0);
+      if(e.status !== "ফেরত") M.profitAll += (Number(e.price) || 0) - (Number(e.cost) || 0);
+      if(e.status === "ফেরত"){
+        M.returns.push(e);
+        if(e.condition === "bad") M.damaged++;
+        const rq = Number(e.qty) || 0, rv = Number(e.returnValue) || 0;
+        M.soldQty -= rq; sold[e.item] = (sold[e.item] || 0) - rq;
+        if(isToday) soldToday[e.item] = (soldToday[e.item] || 0) - rq;
+        if(isWeek) soldWeek[e.item] = (soldWeek[e.item] || 0) - rq;
+        M.allTimeSales -= rv; if(isToday) M.todaySales -= rv; if(isWeek) M.weeklySales -= rv; if(isMonth) M.monthlySales -= rv;
+        if(e.cashBack === "yes"){ M.allCash -= rv; if(isToday) M.todayCash -= rv; if(isWeek) M.weeklyCash -= rv; }
+        const pr = prods.find((pp)=> (e.productId && pp.id === e.productId) || pp.name === e.item);
+        if(pr) M.profitAll -= (rv - (Number(pr.buy) || 0) * rq);
+      }
+      if(SALE.includes(e.status)){
+        const q = Number(e.qty) || 0, pr = Number(e.price) || 0, pd = Number(e.paid) || 0;
+        M.soldQty += q; sold[e.item] = (sold[e.item] || 0) + q;
+        if(isToday) soldToday[e.item] = (soldToday[e.item] || 0) + q;
+        if(isWeek) soldWeek[e.item] = (soldWeek[e.item] || 0) + q;
+        M.allTimeSales += pr; if(isToday) M.todaySales += pr; if(isWeek) M.weeklySales += pr; if(isMonth) M.monthlySales += pr;
+        if((e.paymentMethod || "cash") === "cash"){ M.allCash += pd; if(isToday) M.todayCash += pd; if(isWeek) M.weeklyCash += pd; }
+        else { M.allBank += pd; if(isToday) M.todayBank += pd; if(isWeek) M.weeklyBank += pd; }
+      }
+      if(e.status === "নগদ"){
+        const amt = Number(e.depositAmount) || 0;
+        if((e.paymentMethod || "cash") === "cash"){ M.allCash += amt; if(isToday) M.todayCash += amt; if(isWeek) M.weeklyCash += amt; }
+        else { M.allBank += amt; if(isToday) M.todayBank += amt; if(isWeek) M.weeklyBank += amt; }
+      }
+    });
+    try{ if(typeof getCashBankTransferAdjustment === "function"){ const a = getCashBankTransferAdjustment(); M.allCash += a.cash || 0; M.allBank += a.bank || 0; } }catch(e){}
+    [sold, soldToday, soldWeek].forEach((mp)=> Object.keys(mp).forEach((k)=>{ if(mp[k] <= 0) delete mp[k]; }));
+    if(M.soldQty < 0) M.soldQty = 0;
+    M.todayQty = Object.values(soldToday).reduce((a,b)=> a + b, 0);
+    M.weekQty = Object.values(soldWeek).reduce((a,b)=> a + b, 0);
+    M.topAll = Object.entries(sold).sort((a,b)=> b[1] - a[1]).slice(0, 5);
+    M.slow = prods.map((p)=> ({ name:p.name, sold: sold[p.name] || 0 })).sort((a,b)=> a.sold - b.sold).slice(0, 5);
+    M.totalStock = prods.reduce((s,p)=> s + (Number(p.qty) || 0), 0);
+    M.productCount = prods.length;
+    M.outList = prods.filter((p)=> (Number(p.qty) || 0) <= 0).map((p)=> p.name);
+    M.customers = (typeof shopCustomers !== "undefined" ? shopCustomers : []).length;
+    M.dueLog = (typeof bccLoadDueLog === "function") ? bccLoadDueLog() : [];
+    M.emps = []; try{ if(typeof monGetEmployeeSalesStats === "function") M.emps = monGetEmployeeSalesStats(); }catch(e){}
+    return M;
+  }
+
+  // কাস্টমারের নাম প্রশ্নে আছে কিনা — নামের শব্দ ধরে মেলানো ("shop" ইত্যাদি সাধারণ শব্দ বাদ)
+  const NAME_STOP = new Set("shop store mart bazar bazaar দোকান ষ্টোর স্টোর ভাই আপা কাস্টমার customer".split(" "));
+  function findCustomers(q){
+    const tq = toEn(q).toLowerCase();
+    const names = new Map();
+    (typeof shopCustomers !== "undefined" ? shopCustomers : []).forEach((c)=>{ if(c && c.name) names.set(c.name, c.phone || ""); });
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{ if(e.name && !names.has(e.name)) names.set(e.name, e.phone || ""); });
+    let best = [], bestScore = 0;
+    names.forEach((phone, name)=>{
+      const toks = toEn(name).toLowerCase().split(/[\s,.\-_/()]+/).filter((w)=> w.length >= 2 && !NAME_STOP.has(w) && !/^\d+$/.test(w));
+      let score = 0;
+      toks.forEach((w)=>{ if(tq.indexOf(w) > -1) score += w.length; });
+      if(phone && tq.replace(/\D/g, "").indexOf(String(phone).replace(/\D/g, "")) > -1 && String(phone).replace(/\D/g, "").length >= 6) score += 20;
+      if(score > bestScore){ bestScore = score; best = [{ name, phone }]; } else if(score === bestScore && score > 0){ best.push({ name, phone }); }
+    });
+    return bestScore >= 3 ? best.slice(0, 3) : [];
+  }
+  function customerDueAnswer(c){
+    const E = (typeof retailEntries !== "undefined" ? retailEntries : []);
+    const mine = E.filter((e)=> (c.phone && e.phone === c.phone) || (!c.phone && e.name === c.name) || (c.phone && !e.phone && e.name === c.name));
+    const dueItems = mine.map((e)=> ({ e, due: Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0) })).filter((x)=> x.due > 0).sort((a,b)=> new Date(b.e.date) - new Date(a.e.date));
+    const total = dueItems.reduce((s,x)=> s + x.due, 0);
+    const log = ((typeof bccLoadDueLog === "function") ? bccLoadDueLog() : []).filter((l)=> l.name === c.name).sort((a,b)=> new Date(b.date) - new Date(a.date));
+    let a = `👤 ${c.name}${c.phone ? " (" + c.phone + ")" : ""}\n`;
+    a += total > 0 ? `বাকি ${tk(total)} — ${bn(dueItems.length)}টা আইটেমে।` : "কোনো বাকি নেই ✅";
+    if(dueItems.length) a += "\n" + dueItems.slice(0, 6).map((x)=> `• ${x.e.item} — ${tk(x.due)} (${fmtD(new Date(x.e.date))})`).join("\n") + (dueItems.length > 6 ? `\n…আরও ${bn(dueItems.length - 6)}টা` : "");
+    if(log.length){ const l = log[0]; a += `\nশেষ বাকি দিয়েছে ${fmtD(new Date(l.date))}, ${fmtT(new Date(l.date))} — ${tk(l.amount)}।`; }
+    else a += "\nএখনো কোনো বাকি আদায়ের রেকর্ড নেই।";
+    return a;
+  }
+
+  function monitoringAnswer(q){
+    const t = toEn(q).toLowerCase();
+    const has = (...w)=> w.some((x)=> t.indexOf(x) > -1);
+    const M = monFacts();
+    const numDays = (()=>{ const m = t.match(/(\d+)\s*(দিন|din|day)/); return m ? Math.min(Math.max(parseInt(m[1], 10), 1), 365) : 0; })();
+    const rangeDays = numDays || (has("সপ্তাহ","হপ্তা","week") ? 7 : has("মাস","month") ? 30 : has("গতকাল") ? -1 : 1);
+    const rangeLabel = rangeDays === 1 ? "আজ" : rangeDays === -1 ? "গতকাল" : rangeDays === 7 ? "গত ৭ দিনে" : rangeDays === 30 ? "গত ৩০ দিনে" : `গত ${bn(rangeDays)} দিনে`;
+
+    // 🚫 কে কে আজ বাকি দেয়নি
+    if(has("দেয়নি","দেয় নি","দেন নি","দেননি","দিই নি","দিইনি","দেই নাই","দেয় নাই") && has("বাকি","আদায়","টাকা")){
+      const list = (typeof getTodayNotPaid === "function") ? getTodayNotPaid() : [];
+      if(!list.length) return "আজ সব বাকিওয়ালাই কিছু না কিছু দিয়েছে 🎉 (বা কারো বাকি নেই)।";
+      const tot = list.reduce((s,c)=> s + c.due, 0);
+      return `🚫 আজ ${bn(list.length)} জন বাকি দেয়নি — তাদের কাছে মোট ${tk(tot)}:\n` + list.slice(0, 10).map((c,i)=> `${bn(i+1)}. ${c.name}${c.phone ? " (" + c.phone + ")" : ""} — ${tk(c.due)}`).join("\n") + (list.length > 10 ? `\n…আরও ${bn(list.length - 10)} জন। পুরো তালিকা: Monitoring → Customer → 🚫 আজ বাকি দেয়নি` : "");
+    }
+    // 💰 বাকি আদায় — কে কখন কত দিল
+    if(has("আদায়") || (has("বাকি") && has("দিয়েছে","দিল","দিলো","জমা দিয়েছে","শোধ","পরিশোধ")) ){
+      const from = new Date(); from.setHours(0,0,0,0);
+      let to = new Date(); to.setHours(23,59,59,999);
+      if(rangeDays === -1){ from.setDate(from.getDate() - 1); to = new Date(from); to.setHours(23,59,59,999); }
+      else if(rangeDays > 1) from.setDate(from.getDate() - (rangeDays - 1));
+      const items = M.dueLog.filter((l)=>{ const d = new Date(l.date); return d >= from && d <= to; }).sort((a,b)=> new Date(b.date) - new Date(a.date));
+      if(!items.length) return `${rangeLabel} কেউ বাকি দেয়নি।`;
+      const tot = items.reduce((s,l)=> s + (Number(l.amount) || 0), 0);
+      const persons = new Set(items.map((l)=> l.name)).size;
+      return `💰 ${rangeLabel} বাকি আদায় ${tk(tot)} — ${bn(persons)} জন, ${bn(items.length)}টা পেমেন্ট:\n` +
+        items.slice(0, 10).map((l)=>{ const d = new Date(l.date); return `• ${l.name} — ${tk(l.amount)} (${rangeDays === 1 ? "" : fmtD(d) + ", "}${fmtT(d)})`; }).join("\n") +
+        (items.length > 10 ? `\n…আরও ${bn(items.length - 10)}টা। তারিখ ধরে দেখতে: Monitoring → Customer → 💰 আজকের মোট বাকি আদায়` : "");
+    }
+    // 👤 নির্দিষ্ট কাস্টমারের বাকি
+    if(has("বাকি","due","পাওনা","কত টাকা","হিসাব","কত")){
+      const found = findCustomers(q);
+      if(found.length) return found.map(customerDueAnswer).join("\n\n");
+    }
+    // 👥 কাস্টমার সংখ্যা / মোট পেইড
+    if(has("কাস্টমার","customer","ক্রেতা") && has("কতজন","কয়জন","কত জন","মোট","সংখ্যা","total","কয়টা")){
+      const dueN = (typeof getDueCustomers === "function") ? getDueCustomers("").length : 0;
+      return `👥 মোট কাস্টমার ${bn(M.customers)} জন। এর মধ্যে ${bn(dueN)} জনের কাছে বাকি আছে।\nমোট জমা/পেইড ${tk(M.paidAll)}, মোট বাকি ${tk(M.dueAll)}।`;
+    }
+    if(has("মোট পেইড","total paid","মোট জমা","এ পর্যন্ত কত পেয়েছি","মোট পেয়েছি")) return `💵 মোট পেইড (হাতে পাওয়া) ${tk(M.paidAll)}, মোট বাকি ${tk(M.dueAll)}।`;
+    // ↩️ ফেরত / নষ্ট মাল
+    if(has("নষ্ট","damaged","ড্যামেজ")) return `🗑️ নষ্ট মাল ${bn(M.damaged)}টা (ফেরত আসা মালের মধ্যে যেগুলো খারাপ অবস্থায়)।`;
+    if(has("ফেরত","রিটার্ন","return","refund","রিফান্ড")){
+      if(!M.returns.length) return "এখনো কোনো ফেরত মাল নেই।";
+      return `↩️ মোট ${bn(M.returns.length)}টা ফেরত${M.damaged ? " (নষ্ট " + bn(M.damaged) + "টা)" : ""}। সর্বশেষ:\n` +
+        M.returns.slice().sort((a,b)=> new Date(b.date) - new Date(a.date)).slice(0, 6).map((e)=> `• ${e.name} — ${e.item}${e.qty ? " × " + bn(e.qty) : ""} (${fmtD(new Date(e.date))})`).join("\n");
+    }
+    // 🏦 ক্যাশ / ব্যাংক
+    if(has("ক্যাশ","cash","ব্যাংক","bank","ব্যালান্স","বিকাশ")){
+      return `🏦 Cash / Bank:\nআজ — ক্যাশ ${tk(M.todayCash)}, ব্যাংক ${tk(M.todayBank)}\nগত ৭ দিন — ক্যাশ ${tk(M.weeklyCash)}, ব্যাংক ${tk(M.weeklyBank)}\nমোট — ক্যাশ ${tk(M.allCash)}, ব্যাংক ${tk(M.allBank)} (সব মিলিয়ে ${tk(M.allCash + M.allBank)})`;
+    }
+    // 🧑‍💼 এমপ্লয়ী / স্টাফ
+    if(has("এমপ্লয়","কর্মচারী","স্টাফ","সেলসম্যান","employee","কে বেশি বিক্রি","কে বিক্রি")){
+      const emps = M.emps.filter((x)=> x && x.count > 0 || (x && x.allTime > 0));
+      if(!emps.length) return "এখনো কোনো এমপ্লয়ীর সেল নেই।";
+      const named = emps.filter((x)=> t.indexOf(String(x.name).toLowerCase()) > -1);
+      const show = (named.length ? named : emps.slice().sort((a,b)=> b.allTime - a.allTime)).slice(0, 6);
+      return `🧑‍💼 এমপ্লয়ী সেল:\n` + show.map((x)=> `• ${x.name} — মোট ${tk(x.allTime)} (${bn(x.count)} সেল)\n   আজ ${tk(x.daily)}, এই সপ্তাহ ${tk(x.weekly)}, এই মাস ${tk(x.monthly)}`).join("\n");
+    }
+    // 📉 ধীরগতির পণ্য
+    if(has("স্লো","slow","কম বিক্রি","বিক্রি হচ্ছে না","বিক্রি হয় না","চলছে না","চলে না","পড়ে আছে")){
+      if(!M.slow.length) return "কোনো প্রোডাক্ট নেই।";
+      return `📉 সবচেয়ে কম বিক্রি হওয়া পণ্য:\n` + M.slow.map((p,i)=> `${bn(i+1)}. ${p.name} — ${bn(p.sold)}টা বিক্রি${p.sold === 0 ? " (একটাও না)" : ""}`).join("\n");
+    }
+    // 📦 মোট স্টক
+    if(has("মোট স্টক","total stock","মোট মাল","স্টকে কত","কত পণ্য আছে","কয়টা পণ্য আছে","স্টক ওভারভিউ")){
+      return `📦 মোট ${bn(M.productCount)}টা প্রোডাক্ট, সব মিলিয়ে স্টকে ${bn(M.totalStock)}টা।\n❌ একদম শেষ ${bn(M.outList.length)}টা${M.outList.length ? ": " + M.outList.slice(0, 8).join(", ") + (M.outList.length > 8 ? " …" : "") : ""}।`;
+    }
+    // 🛒 মোট কত পণ্য বিক্রি
+    if(has("কয়টা পণ্য বিক্রি","কত পিস","মোট পণ্য বিক্রি","product sold","কত পণ্য বিক্রি")){
+      return `🛒 এ পর্যন্ত মোট ${bn(M.soldQty)}টা পণ্য বিক্রি। আজ ${bn(M.todayQty)}টা, গত ৭ দিনে ${bn(M.weekQty)}টা।`;
+    }
+    // 📊 শুরু থেকে / সর্বমোট
+    if(has("শুরু থেকে","সর্বমোট","সব সময়","সবসময়","আজ পর্যন্ত","all time","অল টাইম","মোট লাভ","মোট বিক্রি")  && !has("আজ কত","গতকাল","এই মাসে","গত মাস")){
+      let a = `📊 দোকান শুরু থেকে:\nবিক্রি ${tk(M.allTimeSales)} · লাভ ${tk(M.profitAll)}\nপণ্য বিক্রি ${bn(M.soldQty)}টা · মোট বাকি ${tk(M.dueAll)}`;
+      if(M.topAll.length) a += `\n🏆 সবচেয়ে বেশি চলেছে: ` + M.topAll.slice(0, 3).map(([n,qq])=> `${n} (${bn(qq)}টা)`).join(", ");
+      return a;
+    }
+    // 📦 অনলাইন অর্ডার / ভিজিটর (শুধু বাংলাদেশ)
+    if(has("অর্ডার","order","ভিজিটর","visitor","ইনভয়েস")){
+      if(typeof hbShopCountry === "function" && hbShopCountry() !== "BD") return "অনলাইন অর্ডার ও ভিজিটর শুধু বাংলাদেশের দোকানের জন্য — এই দোকানে এটা চালু নেই।";
+      const g = (id)=> { const el = $m(id); return el ? el.textContent.trim() : null; };
+      const o = { p:g("monOrdPendingCount"), pr:g("monOrdPreparingCount"), s:g("monOrdShippedCount"), d:g("monOrdDeliveredCount"), c:g("monOrdCancelledCount"), inv:g("monOrdInvoiceCount"), v:g("monVisitorsCount"), pv:g("monProductViewsCount") };
+      if(has("ভিজিটর","visitor","দেখেছে","দেখা")) return `👥 সাম্প্রতিক ইউনিক ভিজিটর ${o.v == null ? "—" : bn(o.v)} জন, বেশি দেখা প্রোডাক্ট ${o.pv == null ? "—" : bn(o.pv)}টা।`;
+      return `📦 অনলাইন অর্ডার:\n⏳ পেন্ডিং ${bn(o.p || 0)} · 🛠️ প্রস্তুত হচ্ছে ${bn(o.pr || 0)} · 🚚 পথে ${bn(o.s || 0)}\n✅ ডেলিভারি সফল ${bn(o.d || 0)} · ❌ বাতিল ${bn(o.c || 0)} · 🧾 মোট ইনভয়েস ${bn(o.inv || 0)}\n(Monitoring → অর্ডার ট্যাবের সংখ্যা)`;
+    }
+    // 🔔 অ্যালার্ট
+    if(has("অ্যালার্ট","এলার্ট","alert","সতর্ক","নোটিফিকেশন","notification","জরুরি","গুরুত্বপূর্ণ")){
+      const dues = (typeof getDueCustomers === "function") ? getDueCustomers("") : [];
+      let a = "🔔 গুরুত্বপূর্ণ বিষয়:\n";
+      a += M.outList.length ? `❌ স্টক শেষ ${bn(M.outList.length)}টা: ${M.outList.slice(0, 5).join(", ")}${M.outList.length > 5 ? " …" : ""}\n` : "✅ কোনো পণ্যের স্টক শেষ না\n";
+      a += dues.length ? `💳 সবচেয়ে বেশি বাকি: ` + dues.slice(0, 3).map((c)=> `${c.name} ${tk(c.due)}`).join(", ") + "\n" : "✅ কারো বাকি নেই\n";
+      a += M.returns.length ? `🔄 ফেরত মাল ${bn(M.returns.length)}টা (সর্বশেষ: ${M.returns.slice().sort((x,y)=> new Date(y.date) - new Date(x.date))[0].name})` : "✅ কোনো ফেরত নেই";
+      return a;
+    }
+    // 🧭 পুরো Monitoring-এর সারাংশ
+    if(has("সারাংশ","ওভারভিউ","overview","কেমন চলছে","monitoring","মনিটরিং","আজকের হিসাব","পুরো হিসাব","সব হিসাব","ড্যাশবোর্ড","dashboard")){
+      const notPaid = (typeof getTodayNotPaid === "function") ? getTodayNotPaid().length : 0;
+      const collected = M.dueLog.filter((l)=> new Date(l.date).toDateString() === new Date().toDateString()).reduce((s,l)=> s + (Number(l.amount) || 0), 0);
+      return `🧭 আজকের সারাংশ:\n💰 আজ বিক্রি ${tk(M.todaySales)} · সপ্তাহে ${tk(M.weeklySales)} · মাসে ${tk(M.monthlySales)}\n💳 মোট বাকি ${tk(M.dueAll)} · আজ আদায় ${tk(collected)} · আজ দেয়নি ${bn(notPaid)} জন\n🏦 ক্যাশ ${tk(M.allCash)} · ব্যাংক ${tk(M.allBank)}\n📦 স্টক ${bn(M.totalStock)}টা, শেষ ${bn(M.outList.length)}টা · ↩️ ফেরত ${bn(M.returns.length)}টা\n📈 শুরু থেকে মোট লাভ ${tk(M.profitAll)}`;
+    }
+    return null;
+  }
+
+  // ✅ AI-এর (Gemini) জন্য ছোট সারাংশ — যেন অন্য রকম প্রশ্নেও Monitoring-এর হিসাব দেখে উত্তর দিতে পারে
+  function monAiSummary(){
+    try{
+      const M = monFacts();
+      const todayStr = new Date().toDateString();
+      const collected = M.dueLog.filter((l)=> new Date(l.date).toDateString() === todayStr);
+      return {
+        allTimeSales: Math.round(M.allTimeSales), allTimeProfit: Math.round(M.profitAll), soldQty: M.soldQty,
+        cash: Math.round(M.allCash), bank: Math.round(M.allBank), paidAll: Math.round(M.paidAll),
+        customers: M.customers, totalStock: M.totalStock, outOfStock: M.outList.slice(0, 8),
+        returns: M.returns.length, damaged: M.damaged,
+        dueCollectedToday: Math.round(collected.reduce((s,l)=> s + (Number(l.amount) || 0), 0)),
+        collectedTodayBy: collected.slice(0, 6).map((l)=> l.name + " " + Math.round(Number(l.amount) || 0)),
+        notPaidToday: (typeof getTodayNotPaid === "function") ? getTodayNotPaid().slice(0, 6).map((c)=> c.name + " " + Math.round(c.due)) : [],
+        slow: M.slow.map((p)=> p.name + ":" + p.sold),
+        employees: M.emps.slice(0, 5).map((x)=> x.name + " " + Math.round(x.allTime))
+      };
+    }catch(e){ return null; }
+  }
+
   // ---- ফোনেই উত্তর (সাধারণ প্রশ্ন) ----
   function localAnswer(q, f){
+    try{ const ma = monitoringAnswer(q); if(ma) return ma; }catch(err){ console.error('monitoringAnswer', err); }
     // সাধারণ প্রশ্ন (বাকি, লাভ, খরচ, স্টক কম, বেশি বিক্রি) আগে — নাহলে "কারি পাউডার"-এর মতো নাম "কার কাছে"-তে মিলে যেত
     const generic = /বাকি|পাওনা|লাভ|মুনাফা|খরচ|ফুরিয়ে|কম আছে|মাল কম|বেশি বিক্রি|বেশি চলে|জনপ্রিয়|কোন পণ্য|কার কাছে|কত বিক্রি|কত টাকা/.test(q);
     if(!generic){ const pa = productAnswer(q); if(pa) return pa; }
@@ -25892,10 +26112,10 @@ function hbThermalPrint(area){
       bubble("mou", (res.data && res.data.reply) || "দুঃখিত, এখন উত্তর দিতে পারলাম না।", "🐝 মৌ (দোকানের হিসাব দেখে)");
     }catch(e){
       wait.remove();
-      bubble("mou", "এই প্রশ্নটা এখন বুঝতে পারলাম না 🐝\nআমি বলতে পারি: আজ/গতকাল/সপ্তাহ/মাসের বিক্রি, লাভ, কার কাছে কত বাকি, কোন পণ্য ফুরিয়ে আসছে, খরচ, কোনটা বেশি বিক্রি হলো — আর পণ্যের নাম লিখলে (যেমন \"আলু\") তার দাম, স্টক আর বিক্রি।\n(এই নামে কোনো পণ্য আপনার তালিকায় পাইনি।)");
+      bubble("mou", "এই প্রশ্নটা এখন বুঝতে পারলাম না 🐝\nআমি বলতে পারি: আজ/গতকাল/সপ্তাহ/মাসের বিক্রি ও লাভ, শুরু থেকে মোট হিসাব, কার কাছে কত বাকি (নাম লিখলে তার বাকির তালিকা), আজ কে কে বাকি দিয়েছে/দেয়নি, ক্যাশ-ব্যাংক, স্টক ও ফুরিয়ে আসা পণ্য, কম বিক্রির পণ্য, ফেরত/নষ্ট মাল, এমপ্লয়ীর সেল, অ্যালার্ট, অনলাইন অর্ডার — আর পণ্যের নাম লিখলে (যেমন \"আলু\") তার দাম, স্টক আর বিক্রি।\n(এই নামে কোনো পণ্য আপনার তালিকায় পাইনি।)");
     }
   }
-  const CHIPS = ["আজ কত বিক্রি?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "এই মাসে লাভ কত?", "এই সপ্তাহে কোনটা বেশি বিক্রি?", "আজ খরচ কত?", "গতকাল কত বিক্রি?"];
+  const CHIPS = ["আজ কত বিক্রি?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "আজ কে কে বাকি দিয়েছে?", "আজ কে বাকি দেয়নি?", "ক্যাশ ব্যাংকে কত আছে?", "শুরু থেকে মোট লাভ কত?", "কোন পণ্য কম বিক্রি হচ্ছে?", "ফেরত মাল কত?", "আজকের সারাংশ দাও", "এই মাসে লাভ কত?", "আজ খরচ কত?"];
   function open(){
     if(!$m("mouOwnChat").children.length){
       bubble("mou", "আসসালামু আলাইকুম! আমি মৌ 🐝\nআপনার দোকানের হিসাব দেখে উত্তর দিই। নিচের যেকোনো প্রশ্নে চাপ দিন, বা নিজে লিখুন।");
