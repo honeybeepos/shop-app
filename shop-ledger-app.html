@@ -19136,7 +19136,7 @@ document.getElementById('dueCustListRows').addEventListener('click', (ev)=>{
   if(!row) return;
   document.getElementById('dueCustModal').classList.remove('show');
   custDetailReturnTo = 'dueCustList';
-  openCustDetail(row.dataset.name, row.dataset.phone, 'full');
+  openCustDetail(row.dataset.name, row.dataset.phone, 'due');
 });
 document.getElementById('dueCustCloseBtn').addEventListener('click', ()=> document.getElementById('dueCustModal').classList.remove('show'));
 document.getElementById('dueCustModal').addEventListener('click', (ev)=>{
@@ -19650,10 +19650,13 @@ function openCustDetail(name, phone, mode){
   } else if(mode === 'today'){
     const todayStr = new Date().toDateString();
     list = list.filter(e => new Date(e.date).toDateString() === todayStr);
+  } else if(mode === 'due'){
+    // 💳 শুধু যে আইটেমের টাকা এখনো বাকি — পুরো পরিশোধ হওয়া, জমা ও ফেরত এন্ট্রি বাদ
+    list = list.filter(e => Math.max((e.price||0)-(e.paid||0),0) > 0);
   }
   list = list.slice().sort((a,b)=> new Date(b.date) - new Date(a.date));
 
-  const titleMap = { sales: '📦 Sales — ', today: '📅 আজকের সব সেল — ' };
+  const titleMap = { sales: '📦 Sales — ', today: '📅 আজকের সব সেল — ', due: '💳 বাকি হিসাব — ' };
   document.getElementById('cdTitle').textContent = (titleMap[mode] || '📋 Full Account — ') + name;
   document.getElementById('cdSub').textContent = phone ? phone : '';
 
