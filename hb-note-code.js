@@ -565,7 +565,7 @@
         var un = chatUnread(o), its = itemsOf(o);
         var r = el('button', 'display:block;width:100%;text-align:left;border:1px solid ' + (un ? '#e5484d' : '#e3cf9f') + ';border-radius:12px;padding:10px 12px;margin:0 0 8px;background:' + (un ? '#fff1f0' : '#fffdf5') + ';color:#3b2a0b;cursor:pointer;'); r.type = 'button';
         var h = el('div', 'display:flex;gap:8px;align-items:center;');
-        h.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', (un ? '🔴 ' : '') + '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
+        h.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;', (un ? '🔴 ' : '') + '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
         var t = Math.max(ms(o.cmAt), ms(o.smAt));
         h.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', t ? new Date(t).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
         r.appendChild(h);
@@ -737,7 +737,7 @@
           var ni = itemsOf(o), open = ord.noteX === o.id, nw = ms(o.createdAt);
           var nr = el('button', 'display:block;width:100%;text-align:left;border:1px solid #e3cf9f;border-radius:12px;padding:10px 12px;margin:0 0 8px;background:' + (open ? '#fff3cf' : '#fffdf5') + ';color:#3b2a0b;cursor:pointer;'); nr.type = 'button';
           var h1 = el('div', 'display:flex;gap:8px;align-items:center;');
-          h1.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;', '📝 ' + (o.customerName || 'কাস্টমার')));
+          h1.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;font-size:15px;', '📝 ' + (o.customerName || 'কাস্টমার')));
           h1.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', nw ? new Date(nw).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
           h1.appendChild(el('span', 'font-size:12px;', open ? '▴' : '▾'));
           nr.appendChild(h1);
@@ -749,7 +749,7 @@
         }
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
         var head = el('div', 'display:flex;gap:8px;align-items:center;margin:0 0 4px;');
-        head.appendChild(el('b', 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
+        head.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
         var when = ms(o.createdAt);
         head.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', when ? new Date(when).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
         var cb = el('button', 'border:0;background:#fff7e6;border-radius:8px;padding:4px 8px;font-size:13px;cursor:pointer;', '💬' + (chatUnread(o) ? ' 🔴' : '')); cb.type = 'button';
