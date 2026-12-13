@@ -26098,6 +26098,167 @@ function hbThermalPrint(area){
     if(found.length > 1) return { many:found };
     return { c: found[0] };
   }
+  // ---- কাকে আগে তাগাদা — বাকির পরিমাণ আর বয়স দুটো মিলিয়ে সাজানো ----
+  function chaseList(){
+    const map = {};
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+      const due = Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0);
+      if(!due) return;
+      const k = e.phone ? "p:" + e.phone : "n:" + e.name;
+      const c = map[k] || (map[k] = { name: e.name || "", phone: e.phone || "", due: 0, since: null });
+      c.due += due;
+      const d = new Date(e.date);
+      if(!isNaN(d) && (!c.since || d < c.since)) c.since = d;
+    });
+    const list = Object.values(map);
+    const today = new Date(); today.setHours(0,0,0,0);
+    list.forEach((c)=>{
+      if(!c.since){ c.days = 0; return; }
+      const d = new Date(c.since); d.setHours(0,0,0,0);
+      c.days = Math.max(Math.round((today - d) / 86400000), 0);
+    });
+    const maxDue = Math.max(1, ...list.map((c)=> c.due));
+    const maxDays = Math.max(1, ...list.map((c)=> c.days));
+    const score = (c)=> c.due / maxDue + c.days / maxDays;
+    return list.sort((a,b)=> score(b) - score(a));
+  }
+  function chaseAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    const topic = /তাগাদা|তাগিদ|আদা[য\u09df]|tagada|(পুরনো|পুরানো|পুরোনো) বাকি/.test(t);
+    const asks = /কাকে|কার কাছ|কার কার|কাদের|আগে|তালিকা|লিস্ট|লিষ্ট|kake/.test(t) || (/(পুরনো|পুরানো|পুরোনো) বাকি/.test(t) && !findCustomers(q).length);
+    if(!topic || !asks) return null;
+    const all = chaseList();
+    if(!all.length) return "কারো কাছে বাকি নেই 🎉 — তাগাদা দেওয়ার কেউ নেই।";
+    const top = all.slice(0, 7);
+    const age = (c)=> !c.since ? "তারিখ নেই" : c.days === 0 ? "আজকের বাকি" : bn(c.days) + " দিন ধরে";
+    return {
+      text: "📋 আগে তাগাদা দিন (বেশি পুরনো আর বেশি বাকি মিলিয়ে):\n" +
+        top.map((c,i)=> `${bn(i+1)}. ${c.name} — ${tk(c.due)}, ${age(c)}`).join("\n") +
+        (all.length > 7 ? `\n…আরও ${bn(all.length - 7)} জন` : "") +
+        "\n\nনামে চাপলে WhatsApp-এ মেসেজ তৈরি হবে।",
+      actions: top.map((c)=>{ const m = dueMessageFor(c); return { label: `💬 ${c.name} — ${tk(c.due)}`, fn: ()=> window.open(`https://wa.me/${String(c.phone || "").replace(/\D/g, "")}?text=${encodeURIComponent(m ? m.text : "")}`, "_blank") }; })
+    };
+  }
+  // ---- কী মাল আনতে হবে — স্টক আর গত ৩০ দিনের বিক্রি মিলিয়ে ----
+  function buyAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    if(!/(কী|কি|কোন)[ ]?(কী |কি )?(মাল|পণ্য|জিনিস)?[ ]?(আনতে|আনব|আনবো|কিনতে হবে|কিনব|তুলতে|তুলব)|(কেনার|মালের|বাজারের) (তালিকা|লিস্ট|লিষ্ট|ফর্দ)|মাল আনতে/.test(t)) return null;
+    const prods = (typeof bccLoadProducts === "function") ? bccLoadProducts() : [];
+    if(!prods.length) return "স্টকে কোনো পণ্য যোগ করা নেই, তাই কেনার তালিকা বানাতে পারছি না।";
+    const key = (n)=> String(n || "").trim().toLowerCase();
+    const from = new Date(); from.setHours(0,0,0,0); from.setDate(from.getDate() - 29);
+    const sold = {};
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+      if(!SALE.includes(e.status) || !(new Date(e.date) >= from)) return;
+      sold[key(e.item)] = (sold[key(e.item)] || 0) + (Number(e.qty) || 0);
+    });
+    const limit = (typeof BCC_LOW_STOCK_THRESHOLD !== "undefined") ? BCC_LOW_STOCK_THRESHOLD : 2;
+    const buy = [], slow = [];
+    prods.forEach((p)=>{
+      const qty = Number(p.qty) || 0, n = sold[key(p.name)] || 0;
+      const daysLeft = n ? Math.max(qty, 0) * 30 / n : Infinity;
+      if(qty > limit && daysLeft > 7) return;
+      if(!n){ slow.push(p.name); return; }
+      // ১৪ দিন চলার মতো পরিমাণ
+      buy.push({ name: p.name, qty, n, daysLeft, need: Math.max(Math.ceil(n * 14 / 30 - qty), 1) });
+    });
+    buy.sort((a,b)=> a.daysLeft - b.daysLeft || b.n - a.n);
+    if(!buy.length && !slow.length) return "এখন কিছু আনতে হবে না 🎉 — স্টক ঠিক আছে।";
+    const lines = buy.slice(0, 12).map((x,i)=> `${bn(i+1)}. ${x.name} — আনুন ${bn(x.need)}টা (আছে ${bn(x.qty)}, ৩০ দিনে বিক্রি ${bn(x.n)})`);
+    let text = buy.length ? "🛒 কেনার তালিকা (যেটা আগে ফুরাবে সেটা আগে):\n" + lines.join("\n") +
+      (buy.length > 12 ? `\n…আরও ${bn(buy.length - 12)}টা` : "") : "বিক্রি হচ্ছে এমন কোনো পণ্য এখন আনতে হবে না।";
+    if(slow.length) text += `\n\n⚠️ স্টক কম, তবে ৩০ দিনে বিক্রি নেই (ভেবে আনুন): ${slow.slice(0, 8).join(", ")}${slow.length > 8 ? " …" : ""}`;
+    return { text, actions: buy.length ? [{ label: "📋 তালিকা কপি", fn: ()=> copyText(lines.join("\n")) }] : [] };
+  }
+  // ---- তুলনা — আজ/গতকাল, ৭ দিন/আগের ৭ দিন, এই মাস/গত মাস ----
+  function compareAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    const rx = (p)=> new RegExp(p.normalize("NFC")).test(t);
+    if(!rx("চেয়ে|তুলনা|তুলনায়|(বেশি|বেশী) ?(না|নাকি|কি|কী|বা) ?কম|বেড়েছে|কমেছে|বাড়ছে|কমছে|compare")) return null;
+    if(rx("বাকি|খরচ|পণ্য|কাস্টমার")) return null;
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const day = (back)=> new Date(y, m, d - back);
+    let a, b, na, nb, note = "", full = null;
+    if(rx("মাস|month")){
+      const len = new Date(y, m, 0).getDate();
+      a = [new Date(y, m, 1), day(-1)]; na = "এই মাস";
+      b = [new Date(y, m - 1, 1), new Date(y, m - 1, Math.min(d, len) + 1)]; nb = "গত মাস";
+      note = `দুই মাসেরই ১ থেকে ${bn(Math.min(d, len))} তারিখ পর্যন্ত ধরা হয়েছে।`;
+      full = [new Date(y, m - 1, 1), new Date(y, m, 1)];
+    } else if(rx("সপ্তাহ|হপ্তা|week|৭ দিন")){
+      a = [day(6), day(-1)]; na = "গত ৭ দিন";
+      b = [day(13), day(6)]; nb = "তার আগের ৭ দিন";
+    } else if(rx("আজ|কাল|today")){
+      a = [day(0), day(-1)]; na = "আজ";
+      b = [day(1), day(0)]; nb = "গতকাল";
+      note = "আজকের দিন এখনো শেষ হয়নি।";
+    } else return null;
+    const sum = (range)=>{
+      const o = { sales:0, profit:0 };
+      (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+        const x = new Date(e.date);
+        if(!SALE.includes(e.status) || !(x >= range[0] && x < range[1])) return;
+        o.sales += Number(e.price) || 0;
+        o.profit += (Number(e.price) || 0) - (Number(e.cost) || 0);
+      });
+      return o;
+    };
+    const A = sum(a), B = sum(b);
+    const line = (label, v, w)=>{
+      const diff = Math.round(v - w);
+      const pct = w > 0 ? ` (${bn(Math.round(Math.abs(diff) * 100 / w))}%)` : "";
+      const res = !diff ? "➖ সমান" : diff > 0 ? `📈 ${tk(diff)} বেশি${pct}` : `📉 ${tk(-diff)} কম${pct}`;
+      return `${label}: ${na} ${tk(v)}, ${nb} ${tk(w)}\n${res}`;
+    };
+    let text = line("বিক্রি", A.sales, B.sales) + "\n\n" + line("লাভ", A.profit, B.profit);
+    if(note) text += "\n\n" + note;
+    if(full) text += `\nগত মাসের পুরো বিক্রি ছিল ${tk(sum(full).sales)}।`;
+    return text;
+  }
+  // ---- সেরা কাস্টমার — কেনা, বাকি, পরিশোধের অভ্যাস, আর যাঁরা আসছেন না ----
+  function custAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    const rx = (p)=> new RegExp(p.normalize("NFC")).test(t);
+    const who = rx("কাস্টমার|ক্রেতা|খদ্দের|(^|\\s)(কে|কার|কারা)(\\s|$)");
+    if(!who) return null;
+    const gone = rx("আর আসে না|আসছে না|আসছেন না|হারিয়ে");
+    const payer = rx("পরিশোধ|শোধ.*(ভালো|ভাল)|অভ্যাস|সময়মতো|সময় মতো");
+    const owes = rx("বেশি বাকি (রাখে|রাখেন|নেয়|নেন)");
+    const buys = rx("বেশি (কেনে|কিনে|কেনেন|কিনেন|কিনেছে|কেনাকাটা)");
+    const all = rx("(সেরা|ভালো|ভাল) (কাস্টমার|ক্রেতা|খদ্দের)");
+    if(!(gone || payer || owes || buys || all)) return null;
+    const map = {};
+    const thisMonth = rx("এই মাস");
+    const month0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+      const name = String(e.name || "").trim();
+      if(!name || /^(নগদ কাস্টমার|খুচরা|walk[- ]?in|cash customer)/i.test(name)) return;
+      const k = e.phone ? "p:" + e.phone : "n:" + name;
+      const c = map[k] || (map[k] = { name, bought:0, profit:0, due:0, paidBack:0, times:0, days:new Set(), last:null, since:null });
+      const d = new Date(e.date), due = Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0);
+      c.due += due;
+      if(due && !isNaN(d) && (!c.since || d < c.since)) c.since = d;
+      if(Number(e.depositAmount) > 0){ c.paidBack += Number(e.depositAmount); c.times++; }
+      if(!SALE.includes(e.status) || isNaN(d)) return;
+      c.days.add(d.toDateString());
+      if(!c.last || d > c.last) c.last = d;
+      if(thisMonth && d < month0) return;
+      c.bought += Number(e.price) || 0;
+      c.profit += (Number(e.price) || 0) - (Number(e.cost) || 0);
+    });
+    const list = Object.values(map);
+    const age = (d)=> d ? Math.floor((Date.now() - d) / 86400000) : 0;
+    const ratio = (c)=> c.paidBack / (c.paidBack + c.due);
+    const block = (title, rows, fmtRow, n)=> title + "\n" + (rows.length ? rows.slice(0, n).map((c,i)=> `${bn(i+1)}. ${c.name} — ${fmtRow(c)}`).join("\n") : "এখনো কেউ নেই");
+    const sec = {
+      buys: (n)=> block(`🛍️ সবচেয়ে বেশি কেনেন${thisMonth ? " (এই মাসে)" : ""}:`, list.filter((c)=> c.bought > 0).sort((a,b)=> b.bought - a.bought), (c)=> `${tk(c.bought)} (লাভ ${tk(c.profit)})`, n),
+      owes: (n)=> block("📕 সবচেয়ে বেশি বাকি:", list.filter((c)=> c.due > 0).sort((a,b)=> b.due - a.due), (c)=> tk(c.due), n),
+      payer: (n)=> block("✅ বাকি শোধে ভালো:", list.filter((c)=> c.times > 0 && ratio(c) >= 0.7 && age(c.since) <= 30).sort((a,b)=> ratio(b) - ratio(a) || b.times - a.times), (c)=> `${bn(Math.round(ratio(c) * 100))}% শোধ, ${bn(c.times)} বার জমা`, n),
+      gone: (n)=> block("💤 ৩০ দিন ধরে আসেননি (আগে অন্তত ২ দিন কিনেছেন):", list.filter((c)=> c.days.size >= 2 && age(c.last) > 30).sort((a,b)=> b.days.size - a.days.size), (c)=> `${bn(age(c.last))} দিন`, n)
+    };
+    const pick = gone ? ["gone"] : payer ? ["payer"] : owes ? ["owes"] : buys ? ["buys"] : ["buys","owes","payer","gone"];
+    return pick.map((k)=> sec[k](pick.length > 1 ? 3 : 7)).join("\n\n");
+  }
   function mouActions(q){
     const t = toEn(q).toLowerCase();
     const has = (...w)=> w.some((x)=> t.indexOf(x) > -1);
@@ -26146,6 +26307,10 @@ function hbThermalPrint(area){
 
   // ---- ফোনেই উত্তর (সাধারণ প্রশ্ন) ----
   function localAnswer(q, f){
+    try{ const ch = chaseAnswer(q); if(ch) return ch; }catch(err){ console.error('chaseAnswer', err); }
+    try{ const by = buyAnswer(q); if(by) return by; }catch(err){ console.error('buyAnswer', err); }
+    try{ const cm = compareAnswer(q); if(cm) return cm; }catch(err){ console.error('compareAnswer', err); }
+    try{ const cu = custAnswer(q); if(cu) return cu; }catch(err){ console.error('custAnswer', err); }
     try{ const act = mouActions(q); if(act) return act; }catch(err){ console.error('mouActions', err); }
     try{ const ma = monitoringAnswer(q); if(ma) return ma; }catch(err){ console.error('monitoringAnswer', err); }
     // সাধারণ প্রশ্ন (বাকি, লাভ, খরচ, স্টক কম, বেশি বিক্রি) আগে — নাহলে "কারি পাউডার"-এর মতো নাম "কার কাছে"-তে মিলে যেত
@@ -26187,6 +26352,155 @@ function hbThermalPrint(area){
     return productAnswer(q);
   }
 
+  // ---- কোন পণ্যে কত লাভ / লস ----
+  function profitAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    if(!/(কোন|কোনটা|কোনটায়|কোনটাতে|পণ্য|মালে).*(লাভ|লস|ক্ষতি)|(লাভ|লস).*(পণ্য|কোনটা)/.test(t)) return null;
+    const month = /মাস/.test(t), now = new Date(), from = new Date(now.getFullYear(), now.getMonth(), 1);
+    const map = {};
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+      if(!SALE.includes(e.status) || !e.item || (month && !(new Date(e.date) >= from))) return;
+      const x = map[e.item] || (map[e.item] = { name:e.item, qty:0, profit:0, noCost:false });
+      x.qty += Number(e.qty) || 0;
+      if(!Number(e.cost)){ x.noCost = true; return; }
+      x.profit += (Number(e.price) || 0) - Number(e.cost);
+    });
+    const all = Object.values(map), known = all.filter((x)=> !x.noCost);
+    if(!all.length) return "এই সময়ে কোনো পণ্য বিক্রি হয়নি।";
+    const rows = (l)=> l.slice(0, 7).map((x,i)=> `${bn(i+1)}. ${x.name} — ${x.profit < 0 ? "লস " + tk(-x.profit) : "লাভ " + tk(x.profit)} (${bn(x.qty)}টা)`).join("\n");
+    const good = known.filter((x)=> x.profit > 0).sort((a,b)=> b.profit - a.profit);
+    const bad = known.filter((x)=> x.profit <= 0).sort((a,b)=> a.profit - b.profit);
+    const noCost = all.filter((x)=> x.noCost).map((x)=> x.name);
+    let text = `${month ? "এই মাসে" : "শুরু থেকে"} সবচেয়ে বেশি লাভ:\n${good.length ? rows(good) : "কোনোটাতে নেই"}`;
+    text += bad.length ? `\n\n⚠️ লাভ নেই বা লস:\n${rows(bad)}` : "\n\nহিসাব করা যায় এমন কোনো পণ্যে লস নেই ✅";
+    if(noCost.length) text += `\n\n❓ কেনা দাম লেখা নেই, তাই লাভ ধরিনি: ${noCost.slice(0, 8).join(", ")}${noCost.length > 8 ? " …" : ""}`;
+    return text;
+  }
+  // ---- বানান ভুল / ইংরেজি হরফে লেখা শুধরে নেওয়া ----
+  const ROMAN = { baki:"বাকি", bikri:"বিক্রি", lav:"লাভ", labh:"লাভ", aj:"আজ", ajke:"আজ", gotokal:"গতকাল", mas:"মাস", mash:"মাস", mase:"মাসে", koto:"কত", khoroch:"খরচ", mal:"মাল", ager:"আগের", tar:"তার", ar:"আর", ki:"কী", kake:"কাকে", tagada:"তাগাদা" };
+  const VOCAB = "বাকি বিক্রি লাভ খরচ কত আজ গতকাল মাস মাসে সপ্তাহ সপ্তাহে আগের তাগাদা কাস্টমার পণ্য স্টক তুলনা আনতে কিনতে সবচেয়ে পরিশোধ অভ্যাস তালিকা".split(" ");
+  const fold = (w)=> w.normalize("NFD").replace(/\u09bc/g, "").replace(/ী/g, "ি").replace(/ূ/g, "ু").replace(/[শষ]/g, "স").replace(/ণ/g, "ন").replace(/[ৎ]/g, "ত").replace(/ঁ/g, "");
+  function oneOff(a, b){
+    if(Math.abs(a.length - b.length) > 1) return false;
+    let i = 0; while(i < a.length && a[i] === b[i]) i++;
+    let j = 0; while(j < a.length - i && j < b.length - i && a[a.length-1-j] === b[b.length-1-j]) j++;
+    return Math.max(a.length, b.length) - i - j <= 1;
+  }
+  function fixSpelling(q){
+    const names = [];
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=> names.push(e.name || "", e.item || ""));
+    const keep = new Set(names.join(" ").toLowerCase().split(/\s+/));
+    return String(q).split(/(\s+|[?,।!])/).map((w)=>{
+      const low = w.toLowerCase();
+      if(!w.trim() || keep.has(low)) return w;
+      if(ROMAN.hasOwnProperty(low)) return ROMAN[low];
+      const f = fold(low);
+      return VOCAB.find((v)=> fold(v) === f) || (f.length >= 4 && VOCAB.find((v)=> fold(v).length >= 4 && oneOff(fold(v), f))) || w;
+    }).join("");
+  }
+  // ---- আগের প্রশ্নের সূত্র ধরে পরের প্রশ্ন ----
+  let ctx = {};
+  function readQ(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    const topic = /বাকি|পাওনা/.test(t) ? "due" : /লাভ|মুনাফা/.test(t) ? "profit" : /খরচ/.test(t) ? "expense" : /বিক্রি|কিনেছে|কেনা/.test(t) ? "sales" : null;
+    const found = findCustomers(q);
+    const earlier = /(তার|ওর) আগের|আরো আগের|আরও আগের/.test(t);
+    const unit = /মাস/.test(t) ? "month" : /সপ্তাহ|হপ্তা/.test(t) ? "week" : /আজ|কাল|দিন|পরশু/.test(t) ? "day" : null;
+    let period = null;
+    if(unit){
+      const prev = ctx.period && ctx.period.unit === unit ? ctx.period.back : 0;
+      const back = earlier ? prev + 1 : /পরশু/.test(t) ? 2 : /গত|আগের/.test(t) || (/কাল/.test(t) && !/আজ/.test(t)) ? 1 : 0;
+      period = { unit, back };
+    }
+    return { t, topic, name: found.length === 1 ? found[0] : null, period };
+  }
+  function followUp(q){
+    const r = readQ(q);
+    const marked = /^(আর|তাহলে)(\s|$)|আগের|(^|\s)(তার|ওর|উনার|তাঁর)(\s|$)/.test(r.t);
+    const short = r.t.trim().split(/\s+/).length <= 6;
+    const bare = !r.topic && (r.name || r.period);
+    if(!ctx.topic || !short || !(marked || bare) || /চেয়ে|তুলনা|তাগাদা|মেসেজ|লিখ|জমা নি/.test(r.t)){
+      ctx = { topic: r.topic, name: r.name, period: r.period };
+      return null;
+    }
+    ctx = { topic: r.topic || ctx.topic, name: r.name || ctx.name, period: r.period || ctx.period };
+    return periodAnswer(ctx);
+  }
+  function periodAnswer(c){
+    const now = new Date(), y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const p = c.period;
+    let from = new Date(0), to = new Date(y, m, d + 1), label = "মোট";
+    if(p && p.unit === "month"){
+      from = new Date(y, m - p.back, 1); to = new Date(y, m - p.back + 1, 1);
+      label = from.toLocaleDateString("bn-BD", { month:"long", year:"numeric" }) + "-এ";
+    } else if(p && p.unit === "week"){
+      from = new Date(y, m, d - 6 - 7 * p.back); to = new Date(y, m, d + 1 - 7 * p.back);
+      label = p.back ? `${bn(p.back)} সপ্তাহ আগের ৭ দিনে` : "গত ৭ দিনে";
+    } else if(p){
+      from = new Date(y, m, d - p.back); to = new Date(y, m, d - p.back + 1);
+      label = p.back === 0 ? "আজ" : p.back === 1 ? "গতকাল" : `${bn(p.back)} দিন আগে`;
+    }
+    const inRange = (x)=> new Date(x.date) >= from && new Date(x.date) < to;
+    if(c.topic === "expense"){
+      const ex = (typeof opsLoadExpenses === "function") ? opsLoadExpenses() : [];
+      return `${label} খরচ ${tk(ex.filter(inRange).reduce((a,x)=> a + (Number(x.amount) || 0), 0))}।`;
+    }
+    let sales = 0, profit = 0, due = 0, dep = 0;
+    (typeof retailEntries !== "undefined" ? retailEntries : []).forEach((e)=>{
+      if(!inRange(e)) return;
+      if(c.name && !(c.name.phone ? e.phone === c.name.phone : e.name === c.name.name)) return;
+      due += Math.max((Number(e.price) || 0) - (Number(e.paid) || 0), 0);
+      dep += Number(e.depositAmount) || 0;
+      if(!SALE.includes(e.status)) return;
+      sales += Number(e.price) || 0; profit += (Number(e.price) || 0) - (Number(e.cost) || 0);
+    });
+    const who = c.name ? c.name.name + " — " : "";
+    if(c.topic === "due") return p ? `${who}${label} কেনাকাটার মধ্যে এখনো বাকি ${tk(due)}।` + (c.name ? `\nতখন কিনেছেন ${tk(sales)}, জমা দিয়েছেন ${tk(dep)}।` : "") : `${who}মোট বাকি ${tk(due)}।`;
+    if(c.topic === "profit") return `${who}${label} লাভ ${tk(profit)} (বিক্রি ${tk(sales)})।`;
+    return `${who}${label} ${c.name ? "কেনাকাটা" : "বিক্রি"} ${tk(sales)}।`;
+  }
+  function smartAnswer(q, f){
+    let c = q;
+    try{ c = fixSpelling(q); const net = netAnswer(c); if(net){ ctx = {}; return net; } const fu = followUp(c); if(fu) return fu; const pr = profitAnswer(c); if(pr) return pr; }
+    catch(err){ console.error('smartAnswer', err); }
+    return localAnswer(c, f);
+  }
+  // ---- নেট লাভ = বিক্রির লাভ − অন্য খরচ − স্টাফের বেতন ----
+  function netAnswer(q){
+    const t = String(q).normalize("NFC").toLowerCase();
+    if(!/নেট|আসল লাভ|হাতে কত (থাকল|থাকলো|থাকে|রইল|রইলো)|খরচ.*বাদ|বেতন.*বাদ|net profit/.test(t)) return null;
+    const now = new Date(), back = /গত মাস|আগের মাস/.test(t) ? 1 : 0;
+    const from = new Date(now.getFullYear(), now.getMonth() - back, 1), to = new Date(now.getFullYear(), now.getMonth() - back + 1, 1);
+    const inRange = (x)=> new Date(x.date) >= from && new Date(x.date) < to;
+    const total = (l)=> l.reduce((a,x)=> a + (Number(x.amount) || 0), 0);
+    const gross = (typeof retailEntries !== "undefined" ? retailEntries : []).filter((e)=> SALE.includes(e.status) && inRange(e))
+      .reduce((a,e)=> a + (Number(e.price) || 0) - (Number(e.cost) || 0), 0);
+    const ex = ((typeof opsLoadExpenses === "function") ? opsLoadExpenses() : []).filter((x)=> !x.refunded && inRange(x));
+    const staff = ["স্টাফ বেতন", "স্টাফ অগ্রিম"];
+    // সাপ্লায়ার পেমেন্ট বাদ — মালের কেনা দাম লাভের হিসাবে আগেই ধরা হয়েছে
+    const other = total(ex.filter((x)=> x.category !== "সাপ্লায়ার পেমেন্ট" && !staff.includes(x.category)));
+    const accrued = total(((typeof opsLoadEmployeeTxns === "function") ? opsLoadEmployeeTxns() : []).filter((x)=> x.type === "due" && inRange(x)));
+    const salary = accrued || total(ex.filter((x)=> staff.includes(x.category)));
+    const net = gross - other - salary;
+    return `💼 ${from.toLocaleDateString("bn-BD", { month:"long", year:"numeric" })}${back ? "" : " (আজ পর্যন্ত)"}\n` +
+      `বিক্রি থেকে লাভ: ${tk(gross)}\n− অন্য খরচ: ${tk(other)}\n− স্টাফ বেতন${accrued ? "" : " (যা দিয়েছেন)"}: ${tk(salary)}\n` +
+      `= ${net < 0 ? "📉 নেট লস " + tk(-net) : "✅ নেট লাভ " + tk(net)}\n\nএটা লাভের হিসাব, ক্যাশে থাকা টাকা নয় (বাকি বিক্রির লাভও ধরা আছে)।`;
+  }
+  // ---- মৌ খুললেই ছোট নোটিশ ----
+  let lastNotice = "";
+  function notice(){
+    const lines = [];
+    const old = chaseList().filter((c)=> c.since && c.days >= 7);
+    if(old.length) lines.push(`• ${bn(old.length)} জনের বাকি ৭ দিন বা বেশি পুরনো (${tk(old.reduce((a,c)=> a + c.due, 0))})`);
+    const prods = (typeof bccLoadProducts === "function") ? bccLoadProducts() : [];
+    const limit = (typeof BCC_LOW_STOCK_THRESHOLD !== "undefined") ? BCC_LOW_STOCK_THRESHOLD : 2;
+    const out = prods.filter((p)=> (Number(p.qty) || 0) <= 0).length;
+    const low = prods.filter((p)=> (Number(p.qty) || 0) > 0 && Number(p.qty) <= limit).length;
+    if(out) lines.push(`• ${bn(out)}টা পণ্যের স্টক শেষ`);
+    if(low) lines.push(`• ${bn(low)}টা পণ্যের স্টক কম`);
+    const text = lines.length ? "🔔 আজকের খেয়াল:\n" + lines.join("\n") : "";
+    if(text && text !== lastNotice){ lastNotice = text; bubble("mou", text, "📒 এই ফোনের হিসাব থেকে"); }
+  }
   function bubble(cls, text, src){
     const el = document.createElement("div");
     el.className = "mb " + cls; el.textContent = text;
@@ -26200,7 +26514,7 @@ function hbThermalPrint(area){
     $m("mouOwnInput").value = "";
     bubble("me", q);
     const f = facts();
-    const local = localAnswer(q, f);
+    const local = smartAnswer(q, f);
     if(local){
       if(typeof local === "string"){ bubble("mou", local, "📒 এই ফোনের হিসাব থেকে"); return; }
       const el = bubble("mou", local.text, local.src || "📒 এই ফোনের হিসাব থেকে");
@@ -26230,13 +26544,14 @@ function hbThermalPrint(area){
       bubble("mou", "এই প্রশ্নটা এখন বুঝতে পারলাম না 🐝\nআমি বলতে পারি: আজ/গতকাল/সপ্তাহ/মাসের বিক্রি ও লাভ, শুরু থেকে মোট হিসাব, কার কাছে কত বাকি (নাম লিখলে তার বাকির তালিকা), আজ কে কে বাকি দিয়েছে/দেয়নি, ক্যাশ-ব্যাংক, স্টক ও ফুরিয়ে আসা পণ্য, কম বিক্রির পণ্য, ফেরত/নষ্ট মাল, এমপ্লয়ীর সেল, অ্যালার্ট, অনলাইন অর্ডার — আর পণ্যের নাম লিখলে (যেমন \"আলু\") তার দাম, স্টক আর বিক্রি।\n(এই নামে কোনো পণ্য আপনার তালিকায় পাইনি।)");
     }
   }
-  const CHIPS = ["আজ কত বিক্রি?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "সবাইকে বাকির মেসেজ পাঠাও", "আজ কে কে বাকি দিয়েছে?", "আজ কে বাকি দেয়নি?", "ক্যাশ ব্যাংকে কত আছে?", "শুরু থেকে মোট লাভ কত?", "কোন পণ্য কম বিক্রি হচ্ছে?", "ফেরত মাল কত?", "আজকের সারাংশ দাও", "এই মাসে লাভ কত?", "আজ খরচ কত?"];
+  const CHIPS = ["আজ কত বিক্রি?", "এই মাসে নেট লাভ কত?", "কোন পণ্যে কত লাভ?", "সেরা কাস্টমার কারা?", "গত মাসের চেয়ে এই মাসে কেমন?", "কী মাল আনতে হবে?", "কাকে আগে তাগাদা দেব?", "কোন পণ্য ফুরিয়ে আসছে?", "কার কাছে কত বাকি?", "সবাইকে বাকির মেসেজ পাঠাও", "আজ কে কে বাকি দিয়েছে?", "আজ কে বাকি দেয়নি?", "ক্যাশ ব্যাংকে কত আছে?", "শুরু থেকে মোট লাভ কত?", "কোন পণ্য কম বিক্রি হচ্ছে?", "ফেরত মাল কত?", "আজকের সারাংশ দাও", "এই মাসে লাভ কত?", "আজ খরচ কত?"];
   function open(){
     if(!$m("mouOwnChat").children.length){
       bubble("mou", "আসসালামু আলাইকুম! আমি মৌ 🐝\nআপনার দোকানের হিসাব দেখে উত্তর দিই। নিচের যেকোনো প্রশ্নে চাপ দিন, বা নিজে লিখুন।");
       $m("mouOwnChips").innerHTML = CHIPS.map((c)=> `<button type="button">${c}</button>`).join("");
       $m("mouOwnChips").querySelectorAll("button").forEach((b)=> b.onclick = ()=> ask(b.textContent));
     }
+    try{ notice(); }catch(err){ console.error('notice', err); }
     setTimeout(()=>{ try{ $m("mouOwnInput").focus(); }catch(e){} }, 200);
   }
   function wire(){
