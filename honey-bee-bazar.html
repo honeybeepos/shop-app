@@ -1526,6 +1526,7 @@
     <div class="hbPanTabPane" id="hbPanTabFestival" style="display:none;">
       <div style="display:flex; gap:6px; margin-bottom:14px; overflow-x:auto;">
         <button class="hbPanFestFilterBtn" data-festfilter="all" style="flex-shrink:0; border:none; font-family:inherit; font-weight:800; font-size:11.5px; padding:7px 14px; border-radius:20px; cursor:pointer;">আগামী ৩০ দিন</button>
+        <button class="hbPanFestFilterBtn" data-festfilter="puja" style="flex-shrink:0; border:none; font-family:inherit; font-weight:800; font-size:11.5px; padding:7px 14px; border-radius:20px; cursor:pointer;">🛕 পূজা — সারা বছর</button>
         <button class="hbPanFestFilterBtn" data-festfilter="religious" style="flex-shrink:0; border:none; font-family:inherit; font-weight:800; font-size:11.5px; padding:7px 14px; border-radius:20px; cursor:pointer;">ধর্মীয় উৎসব</button>
         <button class="hbPanFestFilterBtn" data-festfilter="national" style="flex-shrink:0; border:none; font-family:inherit; font-weight:800; font-size:11.5px; padding:7px 14px; border-radius:20px; cursor:pointer;">জাতীয় দিন</button>
       </div>
@@ -7804,6 +7805,18 @@ function hbPanBuildFestivalList(filter){
   const today = new Date(); today.setHours(0,0,0,0);
   const items = [];
 
+  if(filter === "puja"){
+    // 🛕 শুধু বড় পূজা/উৎসব — আগামী ১৩ মাস (৪০০ দিন) জুড়ে, যেন কোন পূজা কবে সেটা আগেভাগেই দেখা যায়
+    for(let i = 0; i < 400; i++){
+      const d = new Date(today); d.setDate(today.getDate() + i);
+      const names = hbFestivalsOn(d);
+      if(!names.length) continue;
+      const pan = hbGetPanchang(d);
+      names.forEach((fname)=> items.push({ date: new Date(d), icon: "🛕", name: fname, sub: pan.hinduMonthName, type: "religious" }));
+    }
+    return items;
+  }
+
   for(let i = 0; i < 30; i++){
     const d = new Date(today); d.setDate(today.getDate() + i);
     const pan = hbGetPanchang(d);
@@ -7850,12 +7863,18 @@ function hbPanRenderFestivalList(){
     return;
   }
 
+  const _today0 = new Date(); _today0.setHours(0,0,0,0);
+  const _bn = (n)=> (typeof hbBn === "function" ? hbBn(n) : String(n));
   listEl.innerHTML = items.map((it)=>{
-    const dateLabel = it.date.toLocaleDateString("bn-BD", { day:"numeric", month:"long" });
+    const dateLabel = it.date.toLocaleDateString("bn-BD", it.date.getFullYear() !== _today0.getFullYear() ? { day:"numeric", month:"long", year:"numeric" } : { day:"numeric", month:"long" });
+    const left = Math.round((it.date - _today0) / 86400000);
+    const leftLabel = left <= 0 ? "আজ" : (left === 1 ? "কাল" : "আর " + _bn(left) + " দিন");
+    const leftColor = left <= 1 ? "#7ee7ac" : "#ffd166";
     return "<button type='button' class='hbPanFestItem' data-date='" + hbPanIsoDate(it.date) + "' style='width:100%; text-align:left; display:flex; align-items:center; gap:12px; background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:14px; padding:12px 14px; margin-bottom:8px; cursor:pointer; font-family:inherit;'>" +
       "<span style='font-size:22px; flex-shrink:0;'>" + it.icon + "</span>" +
       "<div><div style='font-size:11px; color:var(--muted);'>" + dateLabel + "</div><div style='font-size:14px; font-weight:800; color:#fff8e8; margin-top:2px;'>" + it.name + "</div>" +
-      (it.sub ? "<div style='font-size:11px; color:#c9b3ff; margin-top:1px;'>" + it.sub + "</div>" : "") + "</div></button>";
+      (it.sub ? "<div style='font-size:11px; color:#c9b3ff; margin-top:1px;'>" + it.sub + "</div>" : "") + "</div>" +
+      "<span style='margin-left:auto; flex-shrink:0; font-size:11.5px; font-weight:800; color:" + leftColor + "; background:rgba(255,255,255,0.07); padding:4px 10px; border-radius:12px; white-space:nowrap;'>" + leftLabel + "</span></button>";
   }).join("");
 
   listEl.querySelectorAll(".hbPanFestItem").forEach((btn)=>{
