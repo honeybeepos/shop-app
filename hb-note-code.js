@@ -1213,8 +1213,15 @@
     var a = (typeof retailEntries !== 'undefined' && Array.isArray(retailEntries)) ? retailEntries : [];
     return a.filter(function (e) { return c.phone ? e.phone === c.phone : e.name === c.name; });
   }
-  function custProfit(c) { // POS-এর নিজের "মোট লাভ"-এর একই সূত্র: ফেরত বাদে সব এন্ট্রির (দাম − কেনা দাম)
-    return m2(custEntries(c).reduce(function (s, e) { return e.status === 'ফেরত' ? s : s + ((Number(e.price) || 0) - (Number(e.cost) || 0)); }, 0));
+  function custProfit(c, sinceTs) { // POS-এর নিজের "মোট লাভ"-এর একই সূত্র: ফেরত বাদে সব এন্ট্রির (দাম − কেনা দাম); sinceTs দিলে শুধু তার পরের এন্ট্রি
+    return m2(custEntries(c).reduce(function (s, e) {
+      if (e.status === 'ফেরত') return s;
+      if (sinceTs && !(new Date(e.date).getTime() > sinceTs)) return s;
+      return s + ((Number(e.price) || 0) - (Number(e.cost) || 0));
+    }, 0));
+  }
+  function lastDiscountTs(c) { // এই কাস্টমারকে শেষ কবে ছাড় দেওয়া হয়েছে (০ = কখনো না / পুরনো ডাটায় সময় লেখা নেই)
+    return custEntries(c).reduce(function (mx, e) { var t = e.discountAt ? new Date(e.discountAt).getTime() : 0; return t > mx ? t : mx; }, 0);
   }
   function discNow() { var i = document.getElementById('hbDiscAmt'); return m2(Math.max(Number(i && i.value) || 0, 0)); }
   function depAmt() { var i = document.getElementById('dpAmount'); return m2(Math.max(Number(i && i.value) || 0, 0)); }
@@ -1228,13 +1235,14 @@
     if (ckey(c) !== discKey) { discKey = ckey(c); if (inp) inp.value = ''; } // কাস্টমার বদলালে আগের ছাড় মুছে যায়
     box.textContent = '';
     if (!c) { box.appendChild(el('div', 'color:#8b7f6c;font-size:13px;', 'আগে কাস্টমার বেছে নিন।')); return; }
-    var due = m2(getCustomerTotalDue(c.name, c.phone)), profit = custProfit(c), dep = depAmt(), x = discNow();
+    var due = m2(getCustomerTotalDue(c.name, c.phone)), lastDisc = lastDiscountTs(c), profit = custProfit(c, lastDisc), oldProfit = lastDisc ? m2(custProfit(c) - profit) : 0, dep = depAmt(), x = discNow();
     var mx = Math.max(m2(due - dep), 0), eff = Math.min(x, mx), left = Math.max(m2(due - dep - eff), 0), after = m2(profit - eff);
     function row(label, val, color) {
       var r = el('div', 'display:flex;justify-content:space-between;gap:8px;margin:2px 0;');
       r.appendChild(el('span', '', label)); r.appendChild(el('b', 'color:' + color + ';', val)); box.appendChild(r);
     }
-    row('📈 এই কাস্টমার থেকে মোট লাভ', money(profit), profit < 0 ? '#c62828' : '#16803c');
+    row(lastDisc ? '📈 শেষ ছাড়ের পর নতুন সেলের লাভ' : '📈 এই কাস্টমার থেকে মোট লাভ', money(profit), profit < 0 ? '#c62828' : '#16803c');
+    if (lastDisc) row('🗂️ ছাড়ের আগের হিসাবের লাভ', money(oldProfit), '#8b7f6c');
     row('📋 এখনকার বাকি', money(due), '#c62828');
     if (x > 0) {
       row('🏷️ ছাড়', money(eff), '#9a6b00');
@@ -1260,6 +1268,7 @@
       if (cut <= 0) return;
       if (e.priceBeforeDiscount == null) e.priceBeforeDiscount = e.price;
       e.discount = m2((e.discount || 0) + cut);
+      e.discountAt = new Date().toISOString();
       e.price = m2((e.price || 0) - cut);
       if (Number(e.qty) > 0) e.unitPrice = m2(e.price / Number(e.qty));
       left = m2(left - cut); cutTotal = m2(cutTotal + cut);
