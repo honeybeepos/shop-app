@@ -19,7 +19,7 @@ module.exports = function ({ db, onDocumentWritten, onSchedule, getMessaging }) 
       android: {
         priority: "high",
         ttl: 3600 * 1000,
-        notification: { title: d.title || "Honey Bee", body: d.body || "", channelId: "hb_default", tag: d.tag || undefined },
+        notification: { title: d.title || "Honey Bee", body: d.body || "", channelId: d.ring ? "hb_ring_v1" : "hb_default", tag: d.tag || undefined },
       },
     });
   }
@@ -51,6 +51,18 @@ module.exports = function ({ db, onDocumentWritten, onSchedule, getMessaging }) 
       const who = clip(after.customerName || "একজন কাস্টমার", 40);
       const what = clip((after.text || "") + (Number(after.qty) > 1 ? " × " + after.qty : ""), 80);
       const base = { type: "hb-note-order", link: APP_LINK, orderId: id };
+
+      const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+      if (before && ms(after.cmAt) > ms(before.cmAt)) { // নতুন মেসেজ: শুধু 🔔 Ring shop হলে পুশ
+        const q = await event.data.after.ref.collection("msgs").orderBy("at", "desc").limit(1).get();
+        const m = q.empty ? null : q.docs[0].data();
+        if (m && m.from === "c" && String(m.text || "").startsWith("🔔")) {
+          await pushToShop(after.shopId, Object.assign({}, base, {
+            ring: "1", tag: "hbno-" + id + "-ring", title: "🔔 কাস্টমার ডাকছেন", body: who + ": " + what,
+          }));
+        }
+        return;
+      }
 
       if (!before && after.status === "new") {
         await pushToShop(after.shopId, Object.assign({}, base, {
