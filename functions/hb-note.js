@@ -53,10 +53,22 @@ module.exports = function ({ db, onDocumentWritten, onSchedule, getMessaging }) 
       const base = { type: "hb-note-order", link: APP_LINK, orderId: id };
 
       const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+      // ⏰ দোকান "মনে করান" চাপলে কাস্টমারের ফোনে পুশ
+      if (before && ms(after.remindAt) > ms(before.remindAt)) {
+        if (after.status === "quoted" && after.ptoken) {
+          const d = { title: "⏰ দোকান আপনার উত্তরের অপেক্ষায়", body: what + " — দাম দেখে রাজি বা বাতিল করুন।", tag: "hbno-" + id + "-remind" };
+          await getMessaging().send({
+            token: after.ptoken, data: d, webpush: { headers: { Urgency: "high" } },
+            android: { priority: "high", notification: { title: d.title, body: d.body, tag: d.tag, channelId: "hb_default" } },
+          });
+        }
+        return;
+      }
+
       if (before && ms(after.cmAt) > ms(before.cmAt)) { // নতুন মেসেজ: শুধু 🔔 Ring shop হলে পুশ
         const q = await event.data.after.ref.collection("msgs").orderBy("at", "desc").limit(1).get();
         const m = q.empty ? null : q.docs[0].data();
-        if (m && m.from === "c" && String(m.text || "").startsWith("🔔")) {
+        if (!after.seenAt && m && m.from === "c" && String(m.text || "").startsWith("🔔")) {
           await pushToShop(after.shopId, Object.assign({}, base, {
             ring: "1", tag: "hbno-" + id + "-ring", title: "🔔 কাস্টমার ডাকছেন", body: who + ": " + what,
           }));
