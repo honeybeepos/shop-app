@@ -68,9 +68,9 @@ module.exports = function ({ db, onDocumentWritten, onSchedule, getMessaging }) 
       if (before && ms(after.cmAt) > ms(before.cmAt)) { // নতুন মেসেজ: শুধু 🔔 Ring shop হলে পুশ
         const q = await event.data.after.ref.collection("msgs").orderBy("at", "desc").limit(1).get();
         const m = q.empty ? null : q.docs[0].data();
-        if (!after.seenAt && m && m.from === "c" && String(m.text || "").startsWith("🔔")) {
+        if ((!after.seenAt || String(m && m.text).startsWith("📞")) && m && m.from === "c" && /^(🔔|📞)/u.test(String(m.text || ""))) {
           await pushToShop(after.shopId, Object.assign({}, base, {
-            ring: "1", tag: "hbno-" + id + "-ring", title: "🔔 কাস্টমার ডাকছেন", body: who + ": " + what,
+            ring: "1", tag: "hbno-" + id + "-ring", title: m.text.startsWith("📞") ? "📞 কাস্টমার কল করছেন" : "🔔 কাস্টমার ডাকছেন", body: who + ": " + what,
           }));
         }
         return;
