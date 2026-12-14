@@ -186,7 +186,12 @@
     function show(list) {
       box.textContent = '';
       list.forEach(function (t) { box.appendChild(el('div', 'font-size:16px;font-weight:700;line-height:1.4;', t)); });
-      box.appendChild(el('div', 'font-size:12px;color:#8b7f6c;', (chatUnread(o) ? '🔴 ' : '') + '💬 ' + (list.length ? 'উত্তর দিতে চাপুন' : 'চ্যাট করুন')));
+      var hint = el('div', 'font-size:12px;color:#8b7f6c;', (chatUnread(o) ? '🔴 ' : '') + '💬 ' + (list.length ? 'উত্তর দিতে চাপুন' : 'চ্যাট করুন'));
+      if (chatUnread(o)) { // না-দেখা পর্যন্ত নড়তে ও জ্বলতে থাকে
+        hint.className = 'hb-say-new';
+        hint.style.cssText = 'display:inline-block;margin-top:4px;padding:6px 12px;border-radius:999px;background:#c62828;color:#fff;font-size:13px;font-weight:700;';
+      }
+      box.appendChild(hint);
     }
     var key = ms(o.cmAt), c = said[o.id];
     show(c ? c.list : []);
@@ -197,7 +202,11 @@
       });
       said[o.id] = { key: key, list: list }; show(list);
     }).catch(function () {});
-    box.addEventListener('click', function () { openChat(o); });
+    if (!document.getElementById('hbSayCss')) {
+      var css = el('style', '', '@keyframes hbSay{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(198,40,40,.7)}50%{transform:scale(1.07);box-shadow:0 0 0 8px rgba(198,40,40,0)}}.hb-say-new{animation:hbSay 1.1s ease-in-out infinite}');
+      css.id = 'hbSayCss'; document.head.appendChild(css);
+    }
+    box.addEventListener('click', function () { openChat(o); show(said[o.id] ? said[o.id].list : []); });
     return box;
   }
   function updateBadge() {
