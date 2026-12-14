@@ -433,6 +433,13 @@ exports.onMessengerMessageCreated = onDocumentCreated(
   }
 );
 
+// 📞 Honey Messenger কল — অ্যাপ বন্ধ থাকলে প্রাপককে পুশ
+exports.onMessengerCallCreated = onDocumentCreated("messengerCalls/{callId}", async (event) => {
+  const c = event.data.data();
+  if (!c.toUid || c.state !== "ringing") return;
+  await sendFcmToMessengerUser(c.toUid, `📞 ${c.fromName || "কেউ একজন"}`, "আপনাকে কল করছেন", { chatId: c.chatId });
+});
+
 async function dispatchToNearestRider(shopId, callId, callData, excludeRiderIds) {
   const shopDoc = await db.collection("shops").doc(shopId).get();
   const shopData = shopDoc.exists ? shopDoc.data() : {};
