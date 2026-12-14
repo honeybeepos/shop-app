@@ -179,6 +179,27 @@
     });
     io.observe(card);
   }
+  /* 🗨️ অর্ডার কার্ডের ওপরে কাস্টমার কী বলছে (শেষ ৩টা) — চাপলে পুরো চ্যাট খোলে */
+  var said = {};
+  function customerSays(o) {
+    var box = el('div', 'background:#fff7e6;border:1px solid #e3cf9f;border-radius:10px;padding:8px 10px;margin:4px 0 8px;cursor:pointer;word-break:break-word;');
+    function show(list) {
+      box.textContent = '';
+      list.forEach(function (t) { box.appendChild(el('div', 'font-size:16px;font-weight:700;line-height:1.4;', t)); });
+      box.appendChild(el('div', 'font-size:12px;color:#8b7f6c;', (chatUnread(o) ? '🔴 ' : '') + '💬 ' + (list.length ? 'উত্তর দিতে চাপুন' : 'চ্যাট করুন')));
+    }
+    var key = ms(o.cmAt), c = said[o.id];
+    show(c ? c.list : []);
+    if (key && (!c || c.key !== key)) db.collection('noteOrders').doc(o.id).collection('msgs').orderBy('at', 'desc').limit(20).get().then(function (q) {
+      var list = q.docs.map(function (d) { return d.data(); }).filter(function (m) { return m.from === 'c' && !m.del; }).slice(0, 3).reverse().map(function (m) {
+        var t = String(m.text || '');
+        return m.audio ? '🎤 ভয়েস মেসেজ' : t.indexOf('🔔') === 0 ? '🔔 কাস্টমার রিং দিয়েছেন' : t;
+      });
+      said[o.id] = { key: key, list: list }; show(list);
+    }).catch(function () {});
+    box.addEventListener('click', function () { openChat(o); });
+    return box;
+  }
   function updateBadge() {
     var b = document.getElementById('hbNoteOrdBadge');
     if (!b) return;
@@ -676,7 +697,7 @@
       var totEl = el('div', 'font-weight:700;margin:8px 0;text-align:right;');
       function total() { var t = 0; its.forEach(function (i) { if (!i.na) t += lineAmt(i); }); return r2(t); }
       function recalc() { totEl.textContent = 'মোট: ' + fmtMoney(total()); }
-      card.appendChild(el('div', 'font-size:13px;font-weight:600;margin:0 0 4px;color:' + (accepted ? '#1d6b3a' : st === 'quoted' ? '#0b6b8a' : '#9a6b00') + ';',
+      if (st !== 'new') card.appendChild(el('div', 'font-size:13px;font-weight:600;margin:0 0 4px;color:' + (accepted ? '#1d6b3a' : st === 'quoted' ? '#0b6b8a' : '#9a6b00') + ';',
         accepted ? '✅ কাস্টমার রাজি — একটা একটা মাল কুইক সেল করুন' : st === 'quoted' ? '💰 দাম পাঠানো হয়েছে — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '📝 নোটে রাখা — মাল রেডি হলে সেল করুন (কাস্টমারকে দাম পাঠানো হয়নি)' : '🟡 নতুন ফর্দ — প্রতি লাইনে দাম বসান, না থাকলে "নাই" টিক দিন'));
       its.forEach(function (i, idx) {
         var r = el('div', 'border-top:1px solid #eadfc4;padding:8px 0;');
@@ -815,16 +836,12 @@
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
         watchSeen(card, o);
         var head = el('div', 'display:flex;gap:8px;align-items:center;margin:0 0 4px;');
-        head.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
-        var when = ms(o.createdAt);
-        head.appendChild(el('span', 'font-size:12px;color:#8b7f6c;', when ? new Date(when).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''));
-        var cb = el('button', 'border:0;background:#fff7e6;border-radius:8px;padding:4px 8px;font-size:13px;cursor:pointer;', '💬' + (chatUnread(o) ? ' 🔴' : '')); cb.type = 'button';
-        cb.addEventListener('click', function () { openChat(o); });
-        head.appendChild(cb);
+        head.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;', '👤 ' + (o.customerName || 'কাস্টমার')));
         card.appendChild(head);
-        card.appendChild(el('div', 'font-size:16px;font-weight:700;margin:0 0 6px;', (o.text || '') + (Number(o.qty) > 1 ? ' × ' + o.qty : '')));
+        card.appendChild(customerSays(o));
         function note(txt, color) { card.appendChild(el('div', 'font-size:13px;font-weight:600;color:' + color + ';margin:0 0 6px;', txt)); }
         var its = itemsOf(o);
+        if (!its || st === 'done' || st === 'cancelled') card.appendChild(el('div', 'font-size:16px;font-weight:700;margin:0 0 6px;', (o.text || '') + (Number(o.qty) > 1 ? ' × ' + o.qty : '')));
         if (its && st !== 'done' && st !== 'cancelled') { renderListCard(card, o, its, st); if (st === 'priced' && o.saved) notes.push(card); else list.appendChild(card); return; }
         if (st === 'done') { note('✅ সফল — বিক্রি হয়েছে' + (o.price ? ' (দাম ' + o.price + ')' : ''), '#1d6b3a'); olds.push(card); return; }
         if (st === 'cancelled') { note(o.ack ? '🚫 কাস্টমার বাতিল করেছে' : '🚫 বাতিল', '#8a2c2c'); olds.push(card); return; }
@@ -860,7 +877,7 @@
           });
           cancelBtn();
         } else {
-          note(st === 'quoted' ? '💰 দাম পাঠানো হয়েছে (' + (o.price || '') + ') — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '⏳ পেন্ডিং — দাম সেভ করা আছে (কাস্টমারকে পাঠানো হয়নি)' : '🟡 নতুন অর্ডার', st === 'quoted' ? '#0b6b8a' : '#9a6b00');
+          if (st !== 'new') note(st === 'quoted' ? '💰 দাম পাঠানো হয়েছে (' + (o.price || '') + ') — কাস্টমারের উত্তরের অপেক্ষা' : st === 'priced' ? '⏳ পেন্ডিং — দাম সেভ করা আছে (কাস্টমারকে পাঠানো হয়নি)' : '🟡 নতুন অর্ডার', st === 'quoted' ? '#0b6b8a' : '#9a6b00');
           var guess = o.price != null ? o.price : ((catalogMatch(o.text) || {}).sell || '');
           var pr = el('input', 'width:100%;box-sizing:border-box;padding:9px;border:1px solid #e3cf9f;border-radius:10px;margin:0 0 8px;font-size:16px;');
           pr.type = 'number'; pr.inputMode = 'decimal'; pr.min = '0'; pr.placeholder = 'আপনার দাম (প্রতি পিস)'; pr.value = guess === '' ? '' : String(guess);
