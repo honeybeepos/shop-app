@@ -496,9 +496,9 @@
     var close = el('button', SOFT_CHAT, 'বন্ধ করুন'); close.type = 'button';
     var send = el('button', 'flex:2;padding:10px;border:0;border-radius:10px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;', 'পাঠান'); send.type = 'button';
     acts.appendChild(close); acts.appendChild(send);
-    ['✅ জি আছে', '❌ নেই', '⏳ একটু অপেক্ষা করুন'].forEach(function (t) {
+    ['✅ জি আছে', '❌ নেই', '⏳ একটু অপেক্ষা করুন', '🙏 শেষ দাম'].forEach(function (t) {
       var c = el('button', 'padding:6px 10px;border:1px solid #e3cf9f;border-radius:16px;background:#fff7e6;font-size:13px;cursor:pointer;', t); c.type = 'button';
-      c.addEventListener('click', function () { inp.value = t.replace(/^\S+\s/, ''); inp.focus(); }); chips.appendChild(c);
+      c.addEventListener('click', function () { inp.value = t.indexOf('🙏') === 0 ? 'দুঃখিত, এটাই শেষ দাম। 🙏' : t.replace(/^\S+\s/, ''); inp.focus(); }); chips.appendChild(c);
     });
     [msgs, hint, err, chips, rec, row, acts].forEach(function (n) { box.appendChild(n); });
     ov.appendChild(box); document.body.appendChild(ov);
