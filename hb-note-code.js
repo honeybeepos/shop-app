@@ -154,9 +154,30 @@
     var plain = '💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || '');
     db.collection('noteOrders').doc(id).collection('msgs').orderBy('at', 'desc').limit(1).get().then(function (q) {
       var m = q.docs[0] && q.docs[0].data();
-      if (m && m.from === 'c' && String(m.text || '').indexOf('🔔') === 0) startRing('🔔 ' + (x.customerName || 'কাস্টমার') + ' ডাকছেন — ' + (x.text || ''));
+      if (m && m.from === 'c' && String(m.text || '').indexOf('🔔') === 0 && !x.seenAt) startRing('🔔 ' + (x.customerName || 'কাস্টমার') + ' ডাকছেন — ' + (x.text || ''));
       else alertOrder(plain);
     }).catch(function () { alertOrder(plain); });
+  }
+  /* ⏰ দাম পাঠানোর পর কাস্টমার চুপ থাকলে মনে করানো — ১০ মিনিটে একবার */
+  function remindCustomer(o, b) {
+    if (Date.now() - ms(o.remindAt) < 600000) { alertOrder('একটু আগে পাঠানো হয়েছে, ১০ মিনিট পরে আবার দিন।'); return; }
+    b.disabled = true;
+    var text = '⏰ দাম পাঠানো হয়েছে' + (o.priceText ? ' (' + o.priceText + ')' : '') + '। দেখে "রাজি" বা "বাতিল" করুন।';
+    var ref = db.collection('noteOrders').doc(o.id);
+    ref.collection('msgs').add({ from: 's', text: text.slice(0, 500), at: new Date() }).then(function () {
+      return ref.update({ smAt: new Date(), remindAt: new Date(), updatedAt: stamp() });
+    }).then(function () { o.remindAt = new Date(); b.textContent = '✓ মনে করানো হয়েছে'; })
+      .catch(function () { b.disabled = false; alertOrder('পাঠানো হয়নি। আবার চেষ্টা করুন।'); });
+  }
+  /* 👀 নতুন অর্ডারের কার্ড পর্দায় এলে "দেখেছে" লেখা হয় — এরপর কাস্টমার আর রিং দিতে পারে না */
+  function watchSeen(card, o) {
+    if (o.status !== 'new' || o.seenAt || isChatOnly(o) || !window.IntersectionObserver) return;
+    var io = new IntersectionObserver(function (es) {
+      if (document.hidden || !es.some(function (e) { return e.isIntersecting; })) return;
+      io.disconnect();
+      db.collection('noteOrders').doc(o.id).update({ seenAt: new Date() }).catch(function () {});
+    });
+    io.observe(card);
   }
   function updateBadge() {
     var b = document.getElementById('hbNoteOrdBadge');
@@ -708,6 +729,7 @@
           setOrder(o.id, { status: 'done' }).catch(function () { msg.textContent = 'সেভ হয়নি।'; });
         });
       } else {
+        if (st === 'quoted') btn('⏰ কাস্টমারকে মনে করান', GREEN2, function (b) { remindCustomer(o, b); });
         btn(st === 'quoted' ? '📤 আবার পাঠান' : '📤 দাম পাঠান', GREEN2, function (b) {
           var live = its.filter(function (i) { return !i.na; });
           if (!live.length) { msg.textContent = 'সব মাল "নাই" হলে দাম পাঠানো যায় না — বাতিল করুন।'; return; }
@@ -791,6 +813,7 @@
           if (!open) return;
         }
         var card = el('div', 'border:1px solid #eadfc4;border-radius:12px;padding:10px;margin:0 0 10px;background:' + (fin ? '#f6f0e0' : '#fff') + ';');
+        watchSeen(card, o);
         var head = el('div', 'display:flex;gap:8px;align-items:center;margin:0 0 4px;');
         head.appendChild(el('b', 'flex:1;min-width:0;white-space:normal;word-break:break-word;line-height:1.3;', '👤 ' + (o.customerName || 'কাস্টমার') + (o.phone ? ' · ' + o.phone : '')));
         var when = ms(o.createdAt);
@@ -843,6 +866,7 @@
           pr.type = 'number'; pr.inputMode = 'decimal'; pr.min = '0'; pr.placeholder = 'আপনার দাম (প্রতি পিস)'; pr.value = guess === '' ? '' : String(guess);
           card.appendChild(pr);
           var price = function () { var n = Number(pr.value); return n > 0 ? n : 0; };
+          if (st === 'quoted') btn('⏰ কাস্টমারকে মনে করান', GREEN, function (b) { remindCustomer(o, b); });
           btn(st === 'quoted' ? '📤 আবার পাঠান' : '📤 দাম পাঠান', GREEN, function (b) {
             var n = price();
             if (!n) { msg.textContent = 'আগে দাম লিখুন।'; return; }
@@ -924,6 +948,7 @@
           x.p = fmtMoney(r2(o.price)); x.tt = fmtMoney(r2(Number(o.price) * (Number(o.qty) || 1)));
         }
         if (ms(o.smAt)) x.sm = ms(o.smAt);
+        if (o.seenAt) x.sn = 1;
         if (o.shared) x.sh = 1;
         if (o.shopNote && o.status !== 'priced') x.nt = String(o.shopNote).slice(0, 200);
         var its = itemsOf(o);
