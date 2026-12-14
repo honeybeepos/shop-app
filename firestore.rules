@@ -1258,6 +1258,17 @@ service cloud.firestore {
       allow update: if isSignedIn() && (request.auth.uid == resource.data.fromUid || request.auth.uid == resource.data.toUid);
     }
 
+    // 📞 Honey Messenger অডিও কল — শুধু যে দুজনের চ্যাট আছে তাদের মধ্যে
+    match /messengerCalls/{callId} {
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.fromUid || request.auth.uid == resource.data.toUid);
+      allow create: if isSignedIn() && request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.state == 'ringing' &&
+        get(/databases/$(database)/documents/messengerChats/$(request.resource.data.chatId)).data.participants
+          .hasAll([request.resource.data.fromUid, request.resource.data.toUid]);
+      allow update: if isSignedIn() && (request.auth.uid == resource.data.fromUid || request.auth.uid == resource.data.toUid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'answer']);
+    }
+
     match /messengerChats/{chatId} {
       allow read: if isSignedIn() && request.auth.uid in resource.data.participants;
       allow create: if isSignedIn() && request.auth.uid in request.resource.data.participants;
