@@ -669,16 +669,15 @@
     var ov = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;');
     var box = el('div', 'background:#fffaf0;color:#3b2a0b;max-width:420px;width:100%;border-radius:16px;padding:16px;max-height:92vh;overflow:auto;text-align:left;');
     var hd = el('div', 'display:flex;align-items:center;gap:8px;margin:0 0 4px;');
-    hd.appendChild(el('h3', 'margin:0;flex:1;min-width:0;', '🐝 HoneyBeeNote অর্ডার'));
     var inb = el('button', 'position:relative;flex:none;border:1px solid #e3cf9f;background:#fff7e6;border-radius:12px;width:44px;height:40px;font-size:20px;cursor:pointer;padding:0;', '💬'); inb.type = 'button'; inb.setAttribute('aria-label', 'মেসেজ');
     var inbDot = el('span', 'position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;display:none;');
     inb.appendChild(inbDot); inb.addEventListener('click', openInbox);
-    hd.appendChild(inb); box.appendChild(hd);
+    hd.appendChild(inb);
     function inbSync() { var n = inboxUnread(); inbDot.textContent = n > 99 ? '99+' : String(n); inbDot.style.display = n ? 'block' : 'none'; }
-    box.appendChild(el('p', 'margin:0 0 10px;font-size:13px;color:#6b5a3a;', 'আপনি নিজে দাম লিখে "দাম পাঠান" চাপুন (বাড়িয়ে-কমিয়ে), কাস্টমার তার অ্যাপে দাম দেখে রাজি বা বাতিল করবে। রাজি হলে কুইক সেল চালু হবে, ওই দামেই বসবে।'));
     var addBtn = el('button', 'width:100%;padding:12px;border:0;border-radius:12px;background:#16a34a;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin:0 0 10px;', '✍️ কাস্টমারের হয়ে ফর্দ লিখুন'); addBtn.type = 'button';
     addBtn.addEventListener('click', function () { writeForCustomer(); });
-    box.appendChild(addBtn);
+    addBtn.style.margin = '0'; addBtn.style.flex = '1'; hd.style.margin = '0 0 10px';
+    hd.insertBefore(addBtn, inb); box.appendChild(hd);
     var list = el('div', '');
     var close = el('button', BTN, 'বন্ধ করুন'); close.type = 'button';
     box.appendChild(list); box.appendChild(el('div', 'height:10px;')); box.appendChild(close);
