@@ -115,6 +115,49 @@
       return (typeof bccLoadProducts === 'function' ? bccLoadProducts() : []).filter(function (p) { return String(p.name || '').trim().toLowerCase() === tx; })[0] || null;
     } catch (e) { return null; }
   }
+  /* 🔔 কাস্টমারের "Ring shop" → ৩০ সেকেন্ড রিংটোন, বন্ধ করার বাটনসহ */
+  var ring = { ctx: null, timer: null, stopAt: null, box: null };
+  function ringCtx() {
+    try {
+      if (!ring.ctx) ring.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ring.ctx.state === 'suspended') ring.ctx.resume();
+    } catch (e) {}
+    return ring.ctx;
+  }
+  document.addEventListener('pointerdown', ringCtx); // ব্রাউজার একবার ট্যাপ না করলে শব্দ বাজাতে দেয় না
+  function beep() {
+    var c = ringCtx();
+    if (c) [0, 0.25, 0.5].forEach(function (t) {
+      var o = c.createOscillator(), g = c.createGain(), at = c.currentTime + t;
+      o.type = 'square'; o.frequency.value = 1200; g.gain.value = 0.5;
+      o.connect(g); g.connect(c.destination); o.start(at); o.stop(at + 0.18);
+    });
+    try { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); } catch (e) {}
+  }
+  function stopRing() {
+    clearInterval(ring.timer); clearTimeout(ring.stopAt);
+    if (ring.box) ring.box.remove();
+    ring.box = ring.timer = null;
+    try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+  }
+  function startRing(msg) {
+    stopRing();
+    var box = document.createElement('div'), t = document.createElement('div'), b = document.createElement('button');
+    box.style.cssText = 'position:fixed;left:12px;right:12px;top:60px;z-index:2147483647;background:#b45309;color:#fff;border-radius:14px;padding:16px;text-align:center;font-weight:700';
+    t.textContent = msg; b.type = 'button'; b.textContent = '🔕 রিং বন্ধ করে অর্ডার দেখুন';
+    b.style.cssText = 'margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;font-weight:700';
+    b.onclick = function () { stopRing(); openOrders(); };
+    box.appendChild(t); box.appendChild(b); document.body.appendChild(box); ring.box = box;
+    beep(); ring.timer = setInterval(beep, 1500); ring.stopAt = setTimeout(function () { clearInterval(ring.timer); }, 30000);
+  }
+  function newMessage(id, x) {
+    var plain = '💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || '');
+    db.collection('noteOrders').doc(id).collection('msgs').orderBy('at', 'desc').limit(1).get().then(function (q) {
+      var m = q.docs[0] && q.docs[0].data();
+      if (m && m.from === 'c' && String(m.text || '').indexOf('🔔') === 0) startRing('🔔 ' + (x.customerName || 'কাস্টমার') + ' ডাকছেন — ' + (x.text || ''));
+      else alertOrder(plain);
+    }).catch(function () { alertOrder(plain); });
+  }
   function updateBadge() {
     var b = document.getElementById('hbNoteOrdBadge');
     if (!b) return;
@@ -170,7 +213,7 @@
           if (ch.type === 'added' && x.status === 'new' && x.text !== CHATTXT) alertOrder('🐝 নতুন অর্ডার: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
           else if (ch.type === 'modified' && x.status === 'accepted' && x.ack && oldSt[ch.doc.id] !== 'accepted') alertOrder('✅ কাস্টমার রাজি: ' + (x.customerName || '') + ' — ' + (x.text || '') + ' (কুইক সেল করুন)');
           else if (ch.type === 'modified' && x.status === 'cancelled' && x.ack && oldSt[ch.doc.id] !== 'cancelled') alertOrder('🚫 কাস্টমার বাতিল করেছেন: ' + (x.customerName || '') + ' — ' + (x.text || ''));
-          else if (ch.type === 'modified' && ms(x.cmAt) > (oldCm[ch.doc.id] || 0)) alertOrder('💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || ''));
+          else if (ch.type === 'modified' && ms(x.cmAt) > (oldCm[ch.doc.id] || 0)) newMessage(ch.doc.id, x);
         });
       }
       ord.st = {}; ord.cm = {};

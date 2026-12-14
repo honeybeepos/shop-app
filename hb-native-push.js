@@ -61,6 +61,11 @@
   function ensureChannel() {
     if (channelDone) return Promise.resolve();
     channelDone = true;
+    /* 🔔 রিং চ্যানেল — শুধু নতুন APK-তে (যাতে শব্দের ফাইল আছে) */
+    if (/HBRing/.test(navigator.userAgent)) P.createChannel({
+      id: "hb_ring_v1", name: "কাস্টমারের রিং", description: "Ring shop",
+      sound: "hb_ring.wav", importance: 5, visibility: 1, vibration: true
+    }).catch(function () {});
     return P.createChannel({
       id: "hb_default", name: "Honey Bee নোটিফিকেশন", description: "অর্ডার, মেসেজ, ডেলিভারি",
       importance: 5, visibility: 1, vibration: true
