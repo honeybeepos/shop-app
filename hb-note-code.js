@@ -150,11 +150,70 @@
     box.appendChild(t); box.appendChild(b); document.body.appendChild(box); ring.box = box;
     beep(); ring.timer = setInterval(beep, 1500); ring.stopAt = setTimeout(function () { clearInterval(ring.timer); }, 30000);
   }
+  /* 📞 কাস্টমারের অডিও কল (WebRTC) — ধরলে কথা বলা যায় */
+  var cl = null, ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+  function incomingCall(id, name) {
+    var ref = db.collection('noteOrders').doc(id).collection('call').doc('now');
+    ref.get().then(function (snap) {
+      var d = snap.data();
+      if (cl || !d || d.state !== 'ringing' || Date.now() - new Date(d.at).getTime() > 60000) return;
+      var c = cl = { ref: ref, d: d };
+      c.box = el('div', 'position:fixed;inset:0;z-index:2147483647;background:#10181d;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;text-align:center;font-size:20px;font-weight:700;');
+      var t = el('div', '', '📞 ' + name + ' কল করছেন'), au = el('audio', ''), yes, no;
+      au.autoplay = true;
+      function button(txt, bg, fn) {
+        var b = el('button', 'width:220px;padding:16px;border:0;border-radius:999px;color:#fff;font-size:18px;font-weight:700;background:' + bg, txt);
+        b.type = 'button'; b.onclick = fn; return b;
+      }
+      function quiet() { clearInterval(c.tone); try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {} }
+      function end(tell) {
+        if (cl !== c) return;
+        cl = null; quiet(); clearTimeout(c.miss); if (c.off) c.off();
+        if (c.mic) c.mic.getTracks().forEach(function (x) { x.stop(); });
+        if (c.pc) c.pc.close();
+        c.box.remove();
+        if (tell) ref.update({ state: 'ended' }).catch(function () {});
+      }
+      function answer() {
+        quiet(); clearTimeout(c.miss); yes.remove(); no.textContent = 'কল কাটুন'; t.textContent = 'সংযোগ হচ্ছে…';
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (mic) {
+          if (cl !== c) { mic.getTracks().forEach(function (x) { x.stop(); }); return; }
+          c.mic = mic;
+          var pc = c.pc = new RTCPeerConnection(ICE);
+          mic.getTracks().forEach(function (x) { pc.addTrack(x, mic); });
+          pc.ontrack = function (e) { au.srcObject = e.streams[0]; au.play().catch(function () {}); };
+          pc.onconnectionstatechange = function () {
+            if (pc.connectionState === 'connected') t.textContent = '🟢 ' + name + ' — কথা বলুন';
+            if (pc.connectionState === 'failed') { end(true); alertOrder('কল সংযোগ হয়নি। Wi-Fi বা চ্যাটে চেষ্টা করুন।'); }
+          };
+          return pc.setRemoteDescription({ type: 'offer', sdp: d.offer })
+            .then(function () { return pc.createAnswer(); })
+            .then(function (a) { return pc.setLocalDescription(a); })
+            .then(function () {
+              return new Promise(function (ok) {
+                if (pc.iceGatheringState === 'complete') return ok();
+                setTimeout(ok, 3000);
+                pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') ok(); });
+              });
+            })
+            .then(function () { if (cl === c) return ref.update({ answer: pc.localDescription.sdp, state: 'answered' }); });
+        }).catch(function () { end(true); alertOrder('কল ধরা যায়নি। মাইকের অনুমতি দিন।'); });
+      }
+      yes = button('✅ ধরুন', '#16a34a', answer);
+      no = button('❌ কাটুন', '#c62828', function () { end(true); });
+      [t, au, yes, no].forEach(function (n) { c.box.appendChild(n); });
+      document.body.appendChild(c.box);
+      beep(); c.tone = setInterval(beep, 1500);
+      c.miss = setTimeout(function () { end(false); }, 60000);
+      c.off = ref.onSnapshot(function (s) { var v = s.data(); if (!v || v.cid !== d.cid || v.state === 'ended') end(false); });
+    }).catch(function () {});
+  }
   function newMessage(id, x) {
     var plain = '💬 নতুন মেসেজ: ' + (x.customerName || 'কাস্টমার') + ' — ' + (x.text || '');
     db.collection('noteOrders').doc(id).collection('msgs').orderBy('at', 'desc').limit(1).get().then(function (q) {
       var m = q.docs[0] && q.docs[0].data();
-      if (m && m.from === 'c' && String(m.text || '').indexOf('🔔') === 0 && !x.seenAt) startRing('🔔 ' + (x.customerName || 'কাস্টমার') + ' ডাকছেন — ' + (x.text || ''));
+      if (m && m.from === 'c' && String(m.text || '').indexOf('📞') === 0) incomingCall(id, x.customerName || 'কাস্টমার');
+      else if (m && m.from === 'c' && String(m.text || '').indexOf('🔔') === 0 && !x.seenAt) startRing('🔔 ' + (x.customerName || 'কাস্টমার') + ' ডাকছেন — ' + (x.text || ''));
       else alertOrder(plain);
     }).catch(function () { alertOrder(plain); });
   }
@@ -267,6 +326,7 @@
           else if (ch.type === 'modified' && ms(x.cmAt) > (oldCm[ch.doc.id] || 0)) newMessage(ch.doc.id, x);
         });
       }
+      if (!ord.seen) a.forEach(function (x) { if (Date.now() - ms(x.cmAt) < 60000) incomingCall(x.id, x.customerName || 'কাস্টমার'); }); // পুশ থেকে অ্যাপ খুললে
       ord.st = {}; ord.cm = {};
       a.forEach(function (x) { ord.st[x.id] = x.status; ord.cm[x.id] = ms(x.cmAt); });
       ord.seen = true;

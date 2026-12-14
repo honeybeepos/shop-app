@@ -141,6 +141,16 @@ service cloud.firestore {
 
       // 💬 অর্ডারের চ্যাট। অর্ডারের আইডি এলোমেলো ও গোপন, তাই আইডি জানা থাকলেই পড়া যায় (noteLinks-এর মতো)।
       //    লিখতে পারে: কাস্টমার (অর্ডারের গোপন কোড সহ) বা ওই দোকানের সদস্য। বদলানো/মোছা যায় না।
+      // 📞 অডিও কলের সংকেত — অর্ডারের গোপন কোড মিললে তবেই লেখা যায়
+      match /call/{callId} {
+        allow get: if true;
+        allow create, update: if callId == 'now' &&
+          request.resource.data.keys().hasOnly(['cid', 'offer', 'answer', 'state', 'at', 'code']) &&
+          request.resource.data.code == get(/databases/$(database)/documents/noteOrders/$(orderId)).data.code &&
+          request.resource.data.get('offer', '').size() <= 20000 &&
+          request.resource.data.get('answer', '').size() <= 20000;
+      }
+
       match /msgs/{mid} {
         allow read: if true;
         allow create: if request.resource.data.keys().hasOnly(['from', 'text', 'at', 'code']) &&
