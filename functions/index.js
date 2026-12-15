@@ -3877,6 +3877,7 @@ async function tripPushTurn(tripId, trip, uid, kinds) {
    চাপলে ড্রাইভার অ্যাপের "যাত্রী ট্রিপ" পাতা খোলে। সবচেয়ে কাছের সর্বোচ্চ ১০ জন। ⚠️ যাত্রীর পরিচয়/সঠিক লোকেশন পুশে যায় না। */
 const WAITING_PUSH_KM = 2;
 const WAITING_PUSH_MAX = 10;
+const WAITING_FIRST_N = 2, WAITING_FIRST_MS = 20000;
 exports.onWaitingPassengerCreated = onDocumentCreated("passenger_waiting_queue/{pid}", async (event) => {
   try {
     const p = event.data && event.data.data();
@@ -3902,16 +3903,29 @@ exports.onWaitingPassengerCreated = onDocumentCreated("passenger_waiting_queue/{
     } catch (e) { console.warn("WAITING_PUSH_SUB_CHECK_FAILED", String(e && e.message || e)); }
     cands.sort((a, b) => a.km - b.km);
     cands = cands.slice(0, WAITING_PUSH_MAX);
-    await Promise.all(cands.map(async (c) => {
+    // 🚗 প্রথম ২০ সেকেন্ড শুধু কাছের ২ জন "আমি যাচ্ছি" চাপতে পারবেন; তারপর বাকিদের কাছে যায়, যে আগে চাপে সে পায়
+    const first = cands.slice(0, WAITING_FIRST_N), rest = cands.slice(WAITING_FIRST_N);
+    if (rest.length) {
+      await event.data.ref.update({ exclusive_for: first.map((c) => c.id), exclusive_until: Timestamp.fromMillis(Date.now() + WAITING_FIRST_MS) }).catch(() => {});
+    }
+    const pushTo = async (list) => Promise.all(list.map(async (c) => {
       const dist = c.km < 1 ? Math.max(50, Math.round(c.km * 1000 / 50) * 50) + " মিটার" : c.km.toFixed(1) + " কিমি";
       try {
         await hbMessaging().send({
           token: c.token,
-          data: hubData({ type: "waiting-passenger", tag: `waiting-${event.params.pid}`, title: "📡 কাছে যাত্রী অপেক্ষা করছেন", body: `প্রায় ${dist} দূরে একজন যাত্রী রাস্তায় অপেক্ষা করছেন — অ্যাপ খুলে তুলে নিন।`, link: tripDriverLink(c.app) }),
+          data: hubData({ type: "waiting-passenger", tag: `waiting-${event.params.pid}`, title: "📡 কাছে যাত্রী অপেক্ষা করছেন", body: `প্রায় ${dist} দূরে একজন যাত্রী রাস্তায় অপেক্ষা করছেন — অ্যাপ খুলে \"আমি যাচ্ছি\" চাপুন।`, link: tripDriverLink(c.app) }),
           webpush: { headers: { Urgency: "high" } },
         });
       } catch (e) { if (DEAD_TOKEN(e)) await c.ref.update({ fcmToken: FieldValue.delete() }).catch(() => {}); }
     }));
+    await pushTo(first);
+    if (rest.length) {
+      await new Promise((r) => setTimeout(r, WAITING_FIRST_MS + 1000));
+      const cur = await event.data.ref.get();
+      const d = cur.exists ? cur.data() : null;
+      const claimed = d && d.claimed_by && d.claimed_at && d.claimed_at.toMillis() > Date.now() - 5 * 60 * 1000;
+      if (d && d.status === "WAITING" && !claimed) await pushTo(rest);
+    }
   } catch (e) { console.warn("WAITING_PUSH_FAILED", String(e && e.message || e)); }
 });
 
