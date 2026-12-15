@@ -19113,7 +19113,7 @@ async function tmDeleteComment(commentId){
    কাছের যাত্রী খুঁজে নিতে পারবে। OFF করলে ডকুমেন্টটা মুছে ফেলা হয়। */
 let tpIsWaiting = false;
 let tpSelectedVehicles = [];
-let tpWaitingDocId = null;
+let tpWaitingDocId = null, tpWaitUnsub = null;
 
 function tpGetUserId(){
   // লগইন করা থাকলে আসল UID, না হলে এই সেশনের জন্য একটা অস্থায়ী আইডি
@@ -19160,6 +19160,20 @@ $("tpWaitToggleBtn") && $("tpWaitToggleBtn").addEventListener("click", async ()=
         });
         tpWaitingDocId = docRef.id;
         tpIsWaiting = true;
+        // 🚗 কোনো ড্রাইভার "আমি যাচ্ছি" চাপলে যাত্রীকে নাম-গাড়ি দেখানো
+        if(tpWaitUnsub) tpWaitUnsub();
+        tpWaitUnsub = docRef.onSnapshot((s)=>{
+          const d = s.data(); if(!d || !tpIsWaiting) return;
+          const at = d.claimed_at && d.claimed_at.toMillis ? d.claimed_at.toMillis() : Date.now();
+          const live = d.claimed_by && (Date.now() - at < 5*60*1000);
+          if(d.status === "PICKED_UP"){ $("tpWaitStatusTxt").textContent = "✅ ড্রাইভার আপনাকে তুলে নিয়েছেন।"; if(typeof navigator.vibrate === "function") navigator.vibrate(0); }
+          else if(live){
+            $("tpWaitStatusTxt").textContent = "🚗 " + (d.claimed_name || "একজন ড্রাইভার") + (d.claimed_vehicle ? " (" + d.claimed_vehicle + ")" : "") + " আপনার কাছে আসছেন — একটু অপেক্ষা করুন।";
+            try{ if(!tpWaitUnsub.__shown){ tpWaitUnsub.__shown = true; if(navigator.vibrate) navigator.vibrate([200,100,200]); } }catch(e){}
+          }else{
+            $("tpWaitStatusTxt").textContent = "✅ আপনি এখন রাস্তায় অপেক্ষমাণ হিসেবে তালিকাভুক্ত — কাছের ড্রাইভাররা আপনাকে দেখতে পাবেন।";
+          }
+        }, ()=>{});
         $("tpWaitToggleBtn").textContent = "🔴 Stop Waiting";
         $("tpWaitToggleBtn").style.background = "#dc2626";
         $("tpWaitStatusTxt").textContent = "✅ আপনি এখন রাস্তায় অপেক্ষমাণ হিসেবে তালিকাভুক্ত — কাছের ড্রাইভাররা আপনাকে দেখতে পাবেন।";
@@ -19176,6 +19190,7 @@ $("tpWaitToggleBtn") && $("tpWaitToggleBtn").addEventListener("click", async ()=
     }
     tpWaitingDocId = null;
     tpIsWaiting = false;
+    if(tpWaitUnsub){ tpWaitUnsub(); tpWaitUnsub = null; }
     $("tpWaitToggleBtn").textContent = "🟢 I Am Waiting On Road";
     $("tpWaitToggleBtn").style.background = "#16a34a";
     $("tpWaitStatusTxt").textContent = "";

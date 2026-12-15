@@ -1319,7 +1319,7 @@ function tpRadarRender(){
     const lat=p.location.latitude!=null?p.location.latitude:p.location._lat, lng=p.location.longitude!=null?p.location.longitude:p.location._long;
     if(lat==null||lng==null) return;
     const d=tpKm(__tpMy[0],__tpMy[1],lat,lng);
-    if(d<=2) near.push({p,d,lat,lng});
+    if(d<=2 && hbClaim.state(p,DRV.uid)!=='other') near.push({p,d,lat,lng});
   });
   near.sort((a,b)=>a.d-b.d);
   const ids=new Set(near.map(x=>x.p.id));
@@ -1333,9 +1333,10 @@ function tpRadarRender(){
   box.innerHTML=near.map(x=>'<div class="radarItem'+(fresh.has(x.p.id)?' reqShake':'')+'" style="background:#173a29;border:1px solid rgba(74,222,128,.25);border-radius:12px;padding:12px;margin-bottom:10px">'
     +'<div style="font-weight:800">📍 প্রায় '+tpKmText(x.d)+' দূরে</div>'
     +'<div style="font-size:12px;color:#a8d9c0;margin:2px 0 8px">🚕 চায়: '+esc((x.p.transport_types||[]).map(v=>VL[v]||v).join(", ")||"যেকোনো")+'</div>'
-    +'<div class="btnrow"><button type="button" class="btn" data-pick="'+esc(x.p.id)+'">✅ তুলে নিন</button>'
+    +'<div class="btnrow">'+hbClaim.html(x.p,DRV.uid,'data-pick','btn','✅ তুলে নিন','')
     +'<button type="button" class="btn secondary" data-rnav="'+x.lat+','+x.lng+'">🧭 Navigate</button></div></div>').join("");
 }
+hbClaim.init({ find:(id)=>__tpPass.find(x=>x.id===id), uid:()=>DRV.uid, driver:()=>DRV.data });
 function tpBindRadar(){
   const box=$id("radarList"); if(!box||box.__tpBound) return; box.__tpBound=true;
   box.addEventListener("click",e=>{
@@ -2015,5 +2016,6 @@ auth.onAuthStateChanged(async (user)=>{
 });
 </script>
 <script>if(window.HBBilling) HBBilling.mount(document.getElementById("toggleOnline"), { after:true, style:"margin-left:6px;" });</script>
+<script src="hb-claim.js"></script>
 </body>
 </html>

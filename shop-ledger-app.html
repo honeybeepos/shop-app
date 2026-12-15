@@ -23258,7 +23258,7 @@ async function dmRenderRadar(passengers){
     if(lat == null || lng == null) return false;
     p.__lat = lat; p.__lng = lng;
     p.__dist = dmHaversineKm(__dmMyLatLng[0], __dmMyLatLng[1], lat, lng);
-    return p.__dist <= 2;
+    return p.__dist <= 2 && hbClaim.state(p, __dmDriverId) !== 'other';
   });
 
   // 🐝 কাছের নতুন কোনো অপেক্ষমাণ যাত্রী প্রথমবার দেখা গেলে — Bee Alert
@@ -23339,11 +23339,15 @@ function dmBuildRadarPopup(group){
     const vLabels = { AUTO:"🛺 CNG", EASY:"🛺✨ ইজিবাইক", CAR:"🚗 কার", BIKE:"🏍️ বাইক", BUS:"🚌 বাস" };
     const vTxt = (p.transport_types||[]).map(v=> vLabels[v]||v).join(", ") || "যেকোনো";
     row.innerHTML = `<div style="font-size:11.5px; margin-bottom:4px;">🚕 চায়: ${vTxt} · ~${p.__dist.toFixed(1)} কিমি দূরে</div>`;
-    const btn = document.createElement("button");
-    btn.className = "radarPopupBtn";
-    btn.textContent = "✅ Pick Up (চেপে ধরুন)";
-    attachHoldToConfirm(btn, ()=> dmPickUpPassenger(p));
-    row.appendChild(btn);
+    const cu = hbClaim.ui(p, __dmDriverId, hbClaim.who(__dmDriver));
+    row.appendChild(cu.node);
+    if(cu.state === "mine"){
+      const btn = document.createElement("button");
+      btn.className = "radarPopupBtn";
+      btn.textContent = "✅ Pick Up (চেপে ধরুন)";
+      attachHoldToConfirm(btn, ()=> dmPickUpPassenger(p));
+      row.appendChild(btn);
+    }
     wrap.appendChild(row);
   });
   return wrap;
@@ -24793,7 +24797,7 @@ function rmTmRenderRadar(passengers){
     const lng = p.location.longitude != null ? p.location.longitude : p.location._long;
     if(lat == null || lng == null) return;
     const d = dmHaversineKm(__rmMyLatLng[0], __rmMyLatLng[1], lat, lng);
-    if(d <= 2) near.push({ p, d, lat, lng });
+    if(d <= 2 && hbClaim.state(p, rmCurrentRider.uid) !== 'other') near.push({ p, d, lat, lng });
   });
   near.sort((a,b)=> a.d - b.d);
 
@@ -24811,11 +24815,12 @@ function rmTmRenderRadar(passengers){
       <div style="font-weight:800;">📍 প্রায় ${kmTxt(x.d)} দূরে</div>
       <div style="font-size:12px; color:#a8d9c0; margin:2px 0 8px;">🚕 চায়: ${escapeHtml((x.p.transport_types||[]).map(v=> VL[v]||v).join(", ") || "যেকোনো")}</div>
       <div style="display:flex; gap:8px;">
-        <button type="button" data-rm-pick="${escapeHtml(x.p.id)}" style="flex:1; padding:10px; border:none; border-radius:10px; background:linear-gradient(135deg,#4ade80,#16a34a); color:#05260f; font-weight:800;">✅ তুলে নিন</button>
+        ${hbClaim.html(x.p, rmCurrentRider.uid, 'data-rm-pick', '', '✅ তুলে নিন', 'flex:1; padding:10px; border:none; border-radius:10px; background:linear-gradient(135deg,#4ade80,#16a34a); color:#05260f; font-weight:800;')}
         <button type="button" data-rm-nav="${x.lat},${x.lng}" style="flex:1; padding:10px; border-radius:10px; border:1px solid rgba(255,209,102,0.35); background:transparent; color:inherit; font-weight:700;">🧭 Navigate</button>
       </div>
     </div>`).join("");
 }
+hbClaim.init({ find:(id)=> __rmPassCache.find(x=> x.id === id), uid:()=> rmCurrentRider && rmCurrentRider.uid, driver:()=> rmCurrentRider });
 (function(){
   const box = document.getElementById("rmRadarList");
   if(!box) return;
@@ -24881,11 +24886,15 @@ function rmTmBuildPopup(group){
     row.style.marginBottom = "8px";
     const vTxt = (p.transport_types||[]).map(v=>vLabels[v]||v).join(", ") || "যেকোনো";
     row.innerHTML = `<div style="font-size:11.5px; margin-bottom:4px;">🚕 চায়: ${vTxt} · ~${p.__dist.toFixed(1)} কিমি দূরে</div>`;
-    const btn = document.createElement("button");
-    btn.className = "radarPopupBtn";
-    btn.textContent = "✅ Pick Up (চেপে ধরুন)";
-    attachHoldToConfirm(btn, ()=> rmDoPickUp(p));
-    row.appendChild(btn);
+    const cu = hbClaim.ui(p, rmCurrentRider.uid, hbClaim.who(rmCurrentRider));
+    row.appendChild(cu.node);
+    if(cu.state === "mine"){
+      const btn = document.createElement("button");
+      btn.className = "radarPopupBtn";
+      btn.textContent = "✅ Pick Up (চেপে ধরুন)";
+      attachHoldToConfirm(btn, ()=> rmDoPickUp(p));
+      row.appendChild(btn);
+    }
     wrap.appendChild(row);
   });
   return wrap;
@@ -26732,5 +26741,6 @@ if(window.HBBilling) HBBilling.mount(document.getElementById("hbBillPillSlot"), 
 })();
 </script>
 
+<script src="hb-claim.js"></script>
 </body>
 </html>

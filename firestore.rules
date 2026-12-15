@@ -1115,7 +1115,30 @@ service cloud.firestore {
                     && resource.data.get('walletCharged', null) != true
                     && (request.resource.data.get('picked_up_by', null) == resource.data.get('picked_up_by', null) ||
                         (resource.data.get('picked_up_by', null) == null && request.auth != null &&
-                         request.resource.data.get('picked_up_by', null) == request.auth.uid));
+                         request.resource.data.get('picked_up_by', null) == request.auth.uid &&
+                         // 🚗 অন্য চালক "আমি যাচ্ছি" চেপে থাকলে (৫ মিনিটের মধ্যে) তুলে নেওয়া যাবে না
+                         (resource.data.get('claimed_by', null) == null || resource.data.claimed_by == request.auth.uid ||
+                          resource.data.get('claimed_at', null) == null ||
+                          resource.data.claimed_at + duration.value(5, 'm') < request.time)))
+                    // 🚗 "আমি যাচ্ছি" লক: সার্ভারের বসানো exclusive_* কেউ বদলাতে পারে না
+                    && request.resource.data.get('exclusive_until', null) == resource.data.get('exclusive_until', null)
+                    && request.resource.data.get('exclusive_for', null) == resource.data.get('exclusive_for', null)
+                    && ((request.resource.data.get('claimed_by', null) == resource.data.get('claimed_by', null) &&
+                         request.resource.data.get('claimed_name', null) == resource.data.get('claimed_name', null) &&
+                         request.resource.data.get('claimed_vehicle', null) == resource.data.get('claimed_vehicle', null) &&
+                         request.resource.data.get('claimed_at', null) == resource.data.get('claimed_at', null)) ||
+                        (request.auth != null && (
+                          // নেওয়া: কেউ ধরে না থাকলে (বা ৫ মিনিট পুরনো), আর প্রথম ২০ সেকেন্ডের সুযোগ-তালিকায় থাকলে
+                          (request.resource.data.get('claimed_by', null) == request.auth.uid &&
+                           request.resource.data.get('claimed_at', null) == request.time &&
+                           (resource.data.get('claimed_by', null) == null || resource.data.get('claimed_at', null) == null ||
+                            resource.data.claimed_at + duration.value(5, 'm') < request.time) &&
+                           (resource.data.get('exclusive_until', null) == null || resource.data.exclusive_until < request.time ||
+                            request.auth.uid in resource.data.get('exclusive_for', []))) ||
+                          // ছাড়া: যে ধরে আছে সে-ই
+                          (resource.data.get('claimed_by', null) == request.auth.uid &&
+                           request.resource.data.get('claimed_by', null) == null &&
+                           request.resource.data.get('claimed_at', null) == null))));
       // 🔒 আগে যে-কেউ যেকোনো যাত্রীকে তালিকা থেকে মুছে দিতে পারত — এখন নিজেরটা (বা মালিকহীন পুরনোটা)
       allow delete: if isSignedIn() && (isSuperAdmin() ||
         resource.data.get('owner_uid', null) == request.auth.uid ||

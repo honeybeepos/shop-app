@@ -1226,7 +1226,7 @@ async function renderRadar(all){
     if(lat == null || lng == null) return false;
     p.__lat = lat; p.__lng = lng;
     p.__dist = haversineKm(myLatLng[0], myLatLng[1], lat, lng);
-    return p.__dist <= 2;
+    return p.__dist <= 2 && hbClaim.state(p, RIDER.uid) !== 'other';
   });
 
   // নতুন যাত্রী এলেই একবার বাজবে — পেজ খোলার মুহূর্তে না
@@ -1275,11 +1275,15 @@ function buildPassengerPopup(group){
     row.style.marginBottom = "9px";
     const want = (p.transport_types || []).map(v=> V_LABELS[v] || v).join(", ") || "যেকোনো গাড়ি";
     row.innerHTML = `<div style="font-size:11.5px; margin-bottom:4px; color:#241605;">🚕 চান: ${esc(want)}<br>~${bn(p.__dist.toFixed(1))} কিমি দূরে</div>`;
-    const btn = document.createElement("button");
-    btn.className = "popBtn";
-    btn.innerHTML = '<span class="holdFill"></span><span class="holdLabel">✅ Pick Up — ২ সেকেন্ড ধরুন</span>';
-    setupHold(btn, 2000, ()=> doPickUp(p));
-    row.appendChild(btn);
+    const cu = hbClaim.ui(p, RIDER.uid, hbClaim.who(RIDER));
+    row.appendChild(cu.node);
+    if(cu.state === "mine"){
+      const btn = document.createElement("button");
+      btn.className = "popBtn";
+      btn.innerHTML = '<span class="holdFill"></span><span class="holdLabel">✅ Pick Up — ২ সেকেন্ড ধরুন</span>';
+      setupHold(btn, 2000, ()=> doPickUp(p));
+      row.appendChild(btn);
+    }
     wrap.appendChild(row);
   });
   return wrap;
@@ -1374,5 +1378,6 @@ if(localStorage.getItem("hb-rider-legacy-shop")) startLegacy(localStorage.getIte
   $(id).addEventListener("click", (e)=>{ if(e.target.id === id) $(id).style.display = "none"; });
 });
 </script>
+<script src="hb-claim.js"></script>
 </body>
 </html>
