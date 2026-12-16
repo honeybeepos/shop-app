@@ -14,9 +14,15 @@ service cloud.firestore {
     //    blocked বসায় শুধু সার্ভারের shopStaffAction ফাংশন (Admin SDK); স্টাফ নিজে বদলাতে পারে না (নিচে users নিয়ম)।
     function myShopId() {
       let u = myUserData();
-      return u.get('blocked', false) == true ? null : u.shopId;
+      return u.get('blocked', false) == true ? null : u.get('shopId', null);
     }
     function myRole() { return myUserData().role; }
+    // 🍽️ রেস্টুরেন্টের users নথিতে shopId থাকে না (ইচ্ছা করেই — উপরে users-নিয়ম দেখুন), তাই
+    //    orderRequests-এ "shopId == রেস্টুরেন্টের নিজের uid" দিয়ে চেনা হয়। ব্লক করা রেস্টুরেন্ট বাদ।
+    function isRestaurantSeller(sid) {
+      return isSignedIn() && request.auth.uid == sid && myRole() == 'restaurant' &&
+        get(/databases/$(database)/documents/restaurants/$(request.auth.uid)).data.get('status', 'active') != 'blocked';
+    }
     function isAgent() { return isSignedIn() && myRole() == 'agent'; }
     // 🍽️ রেস্টুরেন্ট কোন বাজারের — "ডেলিভারি ম্যান" পাতায় নিজের বাজারের
     //    অনলাইন রাইডার দেখানোর জন্য দরকার।
@@ -548,9 +554,15 @@ service cloud.firestore {
       allow read: if true;
 
       // নিজের নথি নিজেই বানায়; অন্য কারও নথিতে হাত দিতে পারে না
-      allow create: if isSignedIn() && request.auth.uid == restaurantId;
+      allow create: if isSignedIn() && request.auth.uid == restaurantId
+                    && request.resource.data.get('isVerified', false) == false
+                    && request.resource.data.get('status', 'active') == 'active';
+      // মালিক নিজের তথ্য বদলাতে পারেন, কিন্তু ব্লক/যাচাই/তালিকা-লুকানো/বাজার — এগুলো শুধু অ্যাডমিন
       allow update: if isSignedIn()
-                    && (isSuperAdmin() || request.auth.uid == restaurantId);
+                    && (isSuperAdmin() ||
+                        (request.auth.uid == restaurantId &&
+                         !request.resource.data.diff(resource.data).affectedKeys()
+                           .hasAny(['status', 'isVerified', 'isActive', 'marketId', 'agentUid', 'createdAt'])));
       allow delete: if isSuperAdmin();
 
       /* খাবারের তালিকা। গ্রাহক পড়তে পারেন (Bazar-এ মেনু দেখাতে হয়),
@@ -980,6 +992,7 @@ service cloud.firestore {
       allow create: if isSignedIn();
       allow read: if isSignedIn() &&
         (isSuperAdmin() ||
+         isRestaurantSeller(resource.data.shopId) ||
          (myShopId() != null && resource.data.shopId == myShopId()) ||
          resource.data.assignedRiderId == request.auth.uid ||
          resource.data.customerUid == request.auth.uid);
@@ -988,7 +1001,7 @@ service cloud.firestore {
          // 💰 অর্ডার-ফি: গ্রাহকের তথ্য লুকানো থাকলে (contactHidden) দোকান আগে
          // orderAccept (সার্ভার) দিয়ে ফি দিয়ে গ্রহণ করবে — নিজে status বদলাতে
          // পারবে শুধু বাতিল/ফেরানোয়; ফি-র ঘরগুলো কেউ হাতে বদলাতে পারে না
-         (myShopId() != null && resource.data.shopId == myShopId() &&
+         ((isRestaurantSeller(resource.data.shopId) || (myShopId() != null && resource.data.shopId == myShopId())) &&
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['contactHidden','feePaid','feePaidAt','feeAmount','approxKm']) &&
           (resource.data.get('contactHidden', false) != true ||
            request.resource.data.status in ['pending','cancelled','rejected'])) ||
@@ -1018,7 +1031,7 @@ service cloud.firestore {
           request.resource.data.customerUid == request.auth.uid;
         allow read: if isSignedIn() &&
           (resource.data.customerUid == request.auth.uid ||
-           (docId != 'contact' && myShopId() != null && resource.data.shopId == myShopId()));
+           (docId != 'contact' && (isRestaurantSeller(resource.data.shopId) || (myShopId() != null && resource.data.shopId == myShopId()))));
         allow delete: if isSignedIn() && docId != 'contact' && resource.data.customerUid == request.auth.uid;
         allow update: if false;
       }
