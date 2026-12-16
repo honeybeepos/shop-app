@@ -1126,8 +1126,9 @@ function nextTableName(){
   while(tableList().includes('T'+String(n).padStart(2,'0'))) n++;
   return 'T'+String(n).padStart(2,'0');
 }
-function saveRestaurantTables(){
-  return db.collection('restaurants').doc(RP.uid).set({tables:tableList()},{merge:true});
+async function saveRestaurantTables(){
+  await db.collection('restaurants').doc(RP.uid).set({tables:tableList()},{merge:true});
+  try{ await syncTableDocs(); }catch(e){ console.warn('table docs sync:',e&&e.code); }
 }
 function renderTables(){
   const grid=document.getElementById('tableGrid'); if(!grid)return;
@@ -1187,22 +1188,56 @@ async function deleteRestaurantTable(t){
   try{ await saveRestaurantTables(); renderTables(); toastRP(t+' মুছে ফেলা হয়েছে।'); }
   catch(e){ restaurantTables=old; renderTables(); alert('Table মুছে ফেলা যায়নি।'); }
 }
-function makeTableCode(table){
-  const raw=(RP.uid||'restaurant')+'|'+table;
-  let h=2166136261;
-  for(let i=0;i<raw.length;i++){h^=raw.charCodeAt(i);h=Math.imul(h,16777619);}
-  return table+'-'+(Math.abs(h>>>0).toString(36).toUpperCase().padStart(6,'0').slice(0,6));
+/* 🪑 টেবিল-কোড এখন এলোমেলো ও গোপন — restaurants/{uid}/tables/{টেবিল} নথিতে থাকে
+   (শুধু রেস্টুরেন্ট পড়তে পারে; অর্ডারের সময় Rules মিলিয়ে দেখে)।
+   আগের কোড uid+নাম থেকে হিসাব করা হতো, যে কেউ বানিয়ে ফেলতে পারত। */
+let tableCodes = {};
+function tableDocId(t){ return encodeURIComponent(String(t)).replace(/\./g,'%2E'); }
+function newTableCode(){
+  const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789', b=new Uint8Array(8);
+  crypto.getRandomValues(b);
+  return Array.from(b,x=>A[x%A.length]).join('');
+}
+function makeTableCode(table){ return tableCodes[table]||''; }
+let tableSyncing=null;
+function syncTableDocs(){
+  if(!RP.uid) return Promise.resolve();
+  if(tableSyncing) return tableSyncing;
+  tableSyncing=(async()=>{
+    const col=db.collection('restaurants').doc(RP.uid).collection('tables');
+    const snap=await col.get(), have={};
+    snap.forEach(d=>{have[d.id]=d.data();});
+    const names=tableList(), keep={}, codes={};
+    for(const t of names){
+      const id=tableDocId(t); keep[id]=1;
+      const x=have[id];
+      if(x && x.code){
+        codes[t]=x.code;
+        if(x.active!==true||x.name!==t) await col.doc(id).set({active:true,name:t},{merge:true});
+      }else{
+        const code=newTableCode();
+        await col.doc(id).set({name:t,code,active:true,createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+        codes[t]=code;
+      }
+    }
+    for(const id in have){ if(!keep[id] && have[id].active!==false) await col.doc(id).set({active:false},{merge:true}); }
+    tableCodes=codes;
+  })().finally(()=>{tableSyncing=null;});
+  return tableSyncing;
 }
 function customerTableUrl(table,code){
-  const base=new URL('honey-bee-bazar.html',location.href);
-  base.searchParams.set('restaurant',RP.uid||'');
-  base.searchParams.set('table',table);
-  base.searchParams.set('code',code);
+  const base=new URL('table-order.html',location.href);
+  base.search='';
+  base.searchParams.set('r',RP.uid||'');
+  base.searchParams.set('t',table);
+  base.searchParams.set('c',code);
   return base.toString();
 }
-function openTableQR(table){
+async function openTableQR(table){
   currentQRTable=table;
+  if(!makeTableCode(table)){ try{ await syncTableDocs(); }catch(e){} }
   const code=makeTableCode(table);
+  if(!code){ alert('টেবিলের কোড তৈরি হয়নি (ইন্টারনেট/Rules দেখুন)। একটু পরে আবার চেষ্টা করুন।'); return; }
   document.getElementById('qrTitle').textContent='Table '+table+' QR';
   document.getElementById('qrCodeText').textContent='Table Code: '+code;
   const box=document.getElementById('qrBox'); box.innerHTML='';
@@ -1219,8 +1254,10 @@ function printTableQR(){
   w.document.write('<html><head><title>Table '+currentQRTable+' QR</title><style>body{font-family:Arial;text-align:center;padding:30px}#q{display:flex;justify-content:center;margin:20px}</style></head><body><h2>Honey Bee Restaurant</h2><h1>Table '+currentQRTable+'</h1><div id="q"></div><h3>Table Code: '+code+'</h3><p>Scan QR or enter the Table Code</p><script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script><script>new QRCode(document.getElementById("q"),{text:'+JSON.stringify(url)+',width:260,height:260});setTimeout(()=>window.print(),500);<\/script></body></html>');
   w.document.close();
 }
-function openAllTableQR(){
+async function openAllTableQR(){
   const tables=tableList();
+  if(tables.some(t=>!makeTableCode(t))){ try{ await syncTableDocs(); }catch(e){} }   // কোড আগে থেকে থাকলে await নেই — নইলে পপ-আপ ব্লক হয়
+  if(tables.some(t=>!makeTableCode(t))){ alert('কিছু টেবিলের কোড তৈরি হয়নি (ইন্টারনেট/Rules দেখুন)।'); return; }
   const w=window.open('','_blank','width=700,height=900'); if(!w)return;
   const cards=tables.map(t=>{const c=makeTableCode(t),u=customerTableUrl(t,c),id='q'+Math.random().toString(36).slice(2);return '<div class="card"><h2>Table '+t+'</h2><div id="'+id+'"></div><b>'+c+'</b><p>Scan QR or enter the Table Code</p></div>';}).join('');
   const scripts=tables.map(t=>{const c=makeTableCode(t),u=customerTableUrl(t,c),id='q'+tables.indexOf(t);return '';}).join('');
@@ -1933,6 +1970,7 @@ auth.onAuthStateChanged(async function(user){
     rstShowLocStatus(d.storeLocation);  // 📍 অবস্থান সেভ আছে কিনা সাথে সাথেই বোঝা যাবে
     restaurantTables = Array.isArray(d.tables) && d.tables.length ? d.tables.map(String) : ['T01','T02','T03','T04','T05','T06','T07','T08'];
     renderTables();
+    syncTableDocs().catch(e=>console.warn('table docs sync:',e&&e.code));  // 🪑 টেবিলের গোপন কোড তৈরি/মেলানো
     const printNameEl=document.getElementById("printShopName");
     const savedPrintName=d.printHeader || localStorage.getItem("hbPrintShopName") || RP.name;
     if(printNameEl) printNameEl.value=savedPrintName;

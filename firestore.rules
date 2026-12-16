@@ -581,6 +581,60 @@ service cloud.firestore {
         allow write: if isSignedIn() && request.auth.uid == restaurantId;
       }
 
+      /* 🪑 টেবিল-অর্ডার (QR স্ক্যান করে টেবিলে বসেই অর্ডার)
+         tables/{টেবিল}: গোপন টেবিল-কোড — শুধু রেস্টুরেন্ট নিজে পড়ে/লেখে।
+         গ্রাহক কোডটা QR থেকে পায়; অর্ডার লেখার সময় Rules নিজে get() দিয়ে মিলিয়ে দেখে। */
+      match /tables/{tableId} {
+        allow read, write: if isRestaurantSeller(restaurantId);
+      }
+
+      /* tableOrders: গ্রাহক (Anonymous বা লগইন) তৈরি করতে পারে, শুধু নিজের অর্ডার পড়তে পারে,
+         আর PLACED থাকা পর্যন্ত নিজের অর্ডার বাতিল করতে পারে — আর কিছু বদলাতে পারে না।
+         অবস্থা (PRINTED/READY/SERVED) বদলায় শুধু রেস্টুরেন্ট (POS) বা সার্ভার ফাংশন। */
+      match /tableOrders/{orderId} {
+        allow read: if isSignedIn()
+                    && (isRestaurantSeller(restaurantId) || isSuperAdmin()
+                        || resource.data.customerUid == request.auth.uid);
+
+        allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['tableId','tableName','tableCode','round','items',
+                                                   'customerNote','total','status','customerUid','createdAt'])
+          && request.resource.data.keys().hasAll(['tableId','tableName','tableCode','round','items',
+                                                  'total','status','customerUid','createdAt'])
+          && request.resource.data.customerUid == request.auth.uid
+          && request.resource.data.status == 'PLACED'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.items is list
+          && request.resource.data.items.size() >= 1
+          && request.resource.data.items.size() <= 30
+          && request.resource.data.total is number
+          && request.resource.data.total >= 0
+          && request.resource.data.round is int
+          && request.resource.data.round >= 1 && request.resource.data.round <= 99
+          && request.resource.data.get('customerNote', '') is string
+          && request.resource.data.get('customerNote', '').size() <= 300
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.get('status', 'active') != 'blocked'
+          && exists(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId))
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.active == true
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.code == request.resource.data.tableCode
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.name == request.resource.data.tableName;
+
+        // রেস্টুরেন্ট: শুধু অবস্থা ও ছাপার/রেডির ঘরগুলো বদলাতে পারে (খাবার, দাম, কোড নয়)
+        allow update: if (isRestaurantSeller(restaurantId)
+                          && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['status','printClaimedBy','printedAt','printAttempts','printError',
+                                       'readyAt','servedAt','cancelledAt','verifiedTotal','rejectReason']))
+                      // গ্রাহক: নিজের অর্ডার, শুধু PLACED থাকলে বাতিল
+                      || (isSignedIn()
+                          && resource.data.customerUid == request.auth.uid
+                          && resource.data.status == 'PLACED'
+                          && request.resource.data.status == 'CANCELLED'
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','cancelledAt'])
+                          && request.resource.data.cancelledAt == request.time);
+
+        allow delete: if false;
+      }
+
       /* ☁️ ক্যাশিয়ারের অর্ডার/বিল (দোকানে বসে নেওয়া) — শুধু রেস্টুরেন্ট নিজে।
          গ্রাহক বা অন্য কেউ পড়তেও পারেন না। */
       match /bills/{billId} {
