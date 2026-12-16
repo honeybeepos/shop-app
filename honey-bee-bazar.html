@@ -1419,7 +1419,7 @@
 
   <!-- 📖 কুরআন শরীফ — আরবি + বাংলা অনুবাদ + আয়াত ধরে তিলাওয়াত।
        ডেটা আসে alquran.cloud থেকে (ফ্রি, কোনো key লাগে না)। কোড নিচে "hbQuran" স্ক্রিপ্টে। -->
-  <div id="screenQuran" style="padding:20px 16px 130px;">
+  <div id="screenQuran" style="padding:20px 16px 180px;">
     <button class="backBtn" id="hbQrBack">← ফিরে যান</button>
 
     <!-- সূরার তালিকা -->
@@ -1462,6 +1462,7 @@
         </select>
       </div>
       <div id="hbQrProg" style="height:3px; border-radius:2px; background:rgba(255,255,255,0.12); overflow:hidden; margin-bottom:10px;"><i style="display:block; height:100%; width:0%; background:var(--amber);"></i></div>
+      <button id="hbQrMode" type="button" style="display:block; margin:0 auto 10px; padding:6px 12px; border-radius:14px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#ffd166; font-family:inherit; font-size:11.5px; font-weight:700; cursor:pointer;"></button>
       <div style="display:flex; align-items:center; justify-content:center; gap:22px;">
         <button id="hbQrPrev" type="button" aria-label="আগের আয়াত" style="width:46px; height:46px; border-radius:50%; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-size:18px; cursor:pointer;">⏮</button>
         <button id="hbQrPlay" type="button" aria-label="চালান" style="width:58px; height:58px; border-radius:50%; border:0; background:linear-gradient(135deg, var(--amber), var(--gold)); color:#1a1206; font-size:24px; cursor:pointer; box-shadow:0 0 16px rgba(255,183,3,0.4);">▶</button>
@@ -20197,7 +20198,8 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   var esc = function(s){ return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){ return { "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;" }[c]; }); };
   var toast = function(m){ try{ if(typeof hbToastLite === "function") hbToastLite(m); }catch(e){} };
 
-  var S = { n:0, ayahs:[], urls:null, urlsKey:"", idx:-1, tries:0, token:0 };
+  var S = { n:0, ayahs:[], urls:null, urlsKey:"", idx:-1, tries:0, token:0, full:false, mode:"full" };
+  try{ S.mode = localStorage.getItem("hb-qr-mode") === "ayah" ? "ayah" : "full"; }catch(e){}
   var audio = new Audio(); audio.preload = "auto";
 
   /* ---------- নেট থেকে আনা ---------- */
@@ -20310,13 +20312,14 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   /* ---------- তিলাওয়াত ---------- */
   function stopAudio(reset){
     try{ audio.pause(); }catch(e){}
-    if(reset){ try{ audio.removeAttribute("src"); audio.load(); }catch(e){} S.idx = -1; S.tries = 0; mark(-1); setPlayIcon(false); }
+    if(reset){ try{ audio.removeAttribute("src"); audio.load(); }catch(e){} S.idx = -1; S.tries = 0; S.full = false; mark(-1); setPlayIcon(false); refreshCtl(); }
   }
   function playFrom(i){
     if(!S.ayahs.length) return;
     if(i < 0) i = 0;
     if(i >= S.ayahs.length){ finished(); return; }
     var reciter = $q("hbQrReciter").value, n = S.n, my = S.token;
+    S.full = false; refreshCtl();
     setNow("লোড হচ্ছে…");
     loadUrls(n, reciter).then(function(urls){
       if(my !== S.token || !urls[i]) return;
@@ -20330,34 +20333,72 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     }).catch(function(){ setNow("তিলাওয়াত আনা যায়নি — ইন্টারনেট দেখুন"); setPlayIcon(false); });
   }
   function finished(){
-    stopAudio(false); setPlayIcon(false); S.idx = -1; mark(-1);
+    stopAudio(false); S.full = false; setPlayIcon(false); S.idx = -1; mark(-1); refreshCtl();
     setNow("সূরা শেষ হয়েছে");
     var html = '<div style="display:flex; gap:8px;">';
     if(S.n < 114) html += '<button id="hbQrGoNext" type="button" style="flex:1; padding:12px; border-radius:12px; border:0; background:#f5a623; color:#2a1a00; font-weight:800; font-family:inherit; font-size:13.5px; cursor:pointer;">পরের সূরা: ' + esc(NAMES[S.n]) + '</button>';
     html += '<button id="hbQrAgain" type="button" style="flex:1; padding:12px; border-radius:12px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#ffd166; font-weight:800; font-family:inherit; font-size:13.5px; cursor:pointer;">আবার শুনুন</button></div>';
     var end = $q("hbQrEnd"); end.innerHTML = html; end.style.display = "block";
   }
+  /* 🔒 একটানা মোড — পুরো সূরা একটাই অডিও ফাইল, তাই ফোন লক করলেও মাঝপথে থামে না
+     (আয়াত ধরে মোডে প্রতি আয়াতের পর নতুন ফাইল ধরতে হয়, যা লক-স্ক্রিনে আটকে যেতে পারে) */
+  function surahUrl(n, rec){ return "https://cdn.islamic.network/quran/audio-surah/128/" + rec + "/" + n + ".mp3"; }
+  function playFull(){
+    if(!S.ayahs.length) return;
+    var n = S.n, rec = $q("hbQrReciter").value;
+    stopAudio(true);
+    S.full = true; S.idx = -1; S.tries = 0;
+    audio.src = surahUrl(n, rec);
+    var p = audio.play();
+    if(p && p.catch) p.catch(function(){ setPlayIcon(false); toast("🔊 শুরু করতে আবার ▶ চাপুন"); });
+    setPlayIcon(true); refreshCtl();
+    setNow(NAMES[n - 1] + " — পুরো সূরা (একটানা)");
+    mediaInfo(-1);
+  }
   function togglePlay(){
-    if(S.idx >= 0 && audio.src){
+    if(S.full || (S.idx >= 0 && audio.src)){
       if(audio.paused){ var p = audio.play(); if(p && p.catch) p.catch(function(){}); setPlayIcon(true); }
       else { audio.pause(); setPlayIcon(false); }
-    } else playFrom(0);
+    } else if(S.mode === "full") playFull();
+    else playFrom(0);
+  }
+  function seekBy(d){ try{ audio.currentTime = Math.max(0, Math.min(audio.duration || 1e9, audio.currentTime + d)); }catch(e){} }
+  function stepPrev(){ if(S.full) seekBy(-10); else playFrom(S.idx <= 0 ? 0 : S.idx - 1); }
+  function stepNext(){ if(S.full) seekBy(10); else playFrom(S.idx + 1); }
+  function refreshCtl(){
+    var fullish = S.full || (S.idx < 0 && S.mode === "full");
+    $q("hbQrPrev").textContent = fullish ? "−১০" : "⏮"; $q("hbQrNext").textContent = fullish ? "+১০" : "⏭";
+    $q("hbQrPrev").style.fontSize = $q("hbQrNext").style.fontSize = fullish ? "13px" : "18px";
+    $q("hbQrPrev").setAttribute("aria-label", fullish ? "১০ সেকেন্ড পিছনে" : "আগের আয়াত");
+    $q("hbQrNext").setAttribute("aria-label", fullish ? "১০ সেকেন্ড সামনে" : "পরের আয়াত");
+    $q("hbQrMode").textContent = S.mode === "full" ? "🔒 একটানা — ফোন লক করলেও চলবে" : "📖 আয়াত ধরে — হাইলাইট সহ";
   }
   function mediaInfo(i){
     try{
       if(!("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
-      navigator.mediaSession.metadata = new MediaMetadata({ title: NAMES[S.n - 1] + " — আয়াত " + bn(i + 1), artist: $q("hbQrReciter").selectedOptions[0].textContent, album: "কুরআন শরীফ" });
-      navigator.mediaSession.setActionHandler("play", togglePlay);
-      navigator.mediaSession.setActionHandler("pause", togglePlay);
-      navigator.mediaSession.setActionHandler("previoustrack", function(){ playFrom(S.idx - 1); });
-      navigator.mediaSession.setActionHandler("nexttrack", function(){ playFrom(S.idx + 1); });
+      var ms = navigator.mediaSession;
+      var on = function(name, fn){ try{ ms.setActionHandler(name, fn); }catch(e){} };
+      ms.metadata = new MediaMetadata({ title: NAMES[S.n - 1] + (i >= 0 ? " — আয়াত " + bn(i + 1) : " — পুরো সূরা"), artist: $q("hbQrReciter").selectedOptions[0].textContent, album: "কুরআন শরীফ" });
+      on("play", togglePlay); on("pause", togglePlay);
+      on("previoustrack", S.full ? null : function(){ playFrom(S.idx - 1); });
+      on("nexttrack", S.full ? null : function(){ playFrom(S.idx + 1); });
+      on("seekbackward", S.full ? function(){ seekBy(-10); } : null);
+      on("seekforward", S.full ? function(){ seekBy(10); } : null);
     }catch(e){}
   }
-  audio.addEventListener("ended", function(){ playFrom(S.idx + 1); });
+  function mediaState(st){ try{ if("mediaSession" in navigator) navigator.mediaSession.playbackState = st; }catch(e){} }
+  audio.addEventListener("ended", function(){ if(S.full){ finished(); } else playFrom(S.idx + 1); });
+  audio.addEventListener("play", function(){ setPlayIcon(true); mediaState("playing"); });
+  audio.addEventListener("pause", function(){ if(audio.paused && !audio.ended){ setPlayIcon(false); mediaState("paused"); } });
   audio.addEventListener("timeupdate", function(){
     if(audio.duration > 0) $q("hbQrProg").firstChild.style.width = Math.min(100, audio.currentTime / audio.duration * 100) + "%";
   });
   audio.addEventListener("error", function(){
+    if(S.full){
+      /* একটানা ফাইল না পেলে আয়াত ধরে চালানোয় ফিরে যায় */
+      S.full = false; toast("একটানা ফাইল পাওয়া যায়নি — আয়াত ধরে চালানো হচ্ছে");
+      playFrom(0); return;
+    }
     if(S.idx < 0 || !S.urls) return;
     var alt = S.urls[S.idx] && S.urls[S.idx][1];
     if(alt && S.tries < 1){ S.tries++; audio.src = alt; var p = audio.play(); if(p && p.catch) p.catch(function(){}); return; }
@@ -20373,10 +20414,11 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
     if(ay && $q("screenQuran").contains(ay)){ playFrom(+ay.dataset.i); return; }
     if(t.closest("#hbQrRetry")){ openSurah(S.n); return; }
     if(t.closest("#hbQrGoNext")){ openSurah(S.n + 1); return; }
-    if(t.closest("#hbQrAgain")){ $q("hbQrEnd").style.display = "none"; window.scrollTo(0, 0); playFrom(0); return; }
+    if(t.closest("#hbQrAgain")){ $q("hbQrEnd").style.display = "none"; window.scrollTo(0, 0); if(S.mode === "full") playFull(); else playFrom(0); return; }
+    if(t.closest("#hbQrMode")){ S.mode = S.mode === "full" ? "ayah" : "full"; try{ localStorage.setItem("hb-qr-mode", S.mode); }catch(x){} refreshCtl(); return; }
     if(t.closest("#hbQrPlay")){ togglePlay(); return; }
-    if(t.closest("#hbQrPrev")){ playFrom(S.idx <= 0 ? 0 : S.idx - 1); return; }
-    if(t.closest("#hbQrNext")){ playFrom(S.idx + 1); return; }
+    if(t.closest("#hbQrPrev")){ stepPrev(); return; }
+    if(t.closest("#hbQrNext")){ stepNext(); return; }
     if(t.closest("#hbQrFontPlus") || t.closest("#hbQrFontMinus")){
       var v = Math.max(20, Math.min(48, fontSize() + (t.closest("#hbQrFontPlus") ? 2 : -2)));
       try{ localStorage.setItem("hb-qr-fs", String(v)); }catch(x){}
@@ -20393,10 +20435,11 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   $q("hbQrReciter").addEventListener("change", function(){
     try{ localStorage.setItem("hb-qr-reciter", this.value); }catch(e){}
     S.urls = null; S.urlsKey = "";
-    if(S.idx >= 0 && !audio.paused) playFrom(S.idx);
+    if(S.full && !audio.paused) playFull(); else if(S.idx >= 0 && !audio.paused) playFrom(S.idx);
   });
   try{ var r = localStorage.getItem("hb-qr-reciter"); if(r && Array.prototype.some.call($q("hbQrReciter").options, function(o){ return o.value === r; })) $q("hbQrReciter").value = r; }catch(e){}
   renderList("");
+  refreshCtl();
 })();
 </script>
 <script>
