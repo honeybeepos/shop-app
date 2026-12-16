@@ -12,7 +12,7 @@
 // 🔔 পুশ নোটিফিকেশন — এই ফাইলটা একা বসলেও (পুরনো পাতা থেকে) অ্যাপ বন্ধ অবস্থায় পুশ আসবে
 importScripts("sw-push.js");
 
-const CACHE_VERSION = "shop-app-v271";
+const CACHE_VERSION = "shop-app-v272";
 
 const APP_SHELL = [
   "login.html",
@@ -37,6 +37,7 @@ const APP_SHELL = [
   "hb-btprint.js",
   "hb-billing.js",
   "hb-back.js",
+  "hb-table-scan.js",
   "hb-silent.js",
   "sw-push.js",
   "hb-qr.js",
