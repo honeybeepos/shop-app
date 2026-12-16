@@ -1995,11 +1995,173 @@ auth.onAuthStateChanged(async function(user){
     await loadProducts();
     document.getElementById("rpGate").style.display = "none";
     init();
+    tblStart();         // 🪑 টেবিল-অর্ডার শোনা + অটো-প্রিন্ট (ধাপ ৪)
   }catch(e){
     console.error(e);
     rpGateMsg("খোলা যাচ্ছে না",
       "ইন্টারনেট দেখুন, তারপর পাতাটা আবার খুলুন।", false);
   }
+});
+
+
+/* ════════ 🪑 টেবিল-অর্ডার (QR) → অটো কিচেন প্রিন্ট (ধাপ ৪) ════════
+   কাস্টমারের অর্ডার restaurants/{uid}/tableOrders-এ PLACED হয়ে আসে। এই POS খোলা থাকলে:
+   ১) দাম মেনুর সাথে মিলিয়ে দেখে (না মিললে REJECTED — ছাপে না)
+   ২) Transaction দিয়ে অর্ডারটা "দাবি" করে (দুই ট্যাব/কম্পিউটারে দুবার ছাপা ঠেকাতে)
+   ৩) ওই টেবিলের খোলা বিলে খাবার যোগ করে (না থাকলে নতুন Dine-in অর্ডার, source "Customer QR")
+   ৪) শুধু এই রাউন্ডের খাবারের KOT কিচেন প্রিন্টারে ছাপে → সফল হলে PRINTED, ব্যর্থ হলে PRINT_FAILED + লাল সতর্কতা
+   ⚠️ ২ ঘণ্টার বেশি পুরনো PLACED অর্ডার নিজে ছাপে না — সতর্কতায় দেখায়, ক্যাশিয়ার ঠিক করেন।
+   ⚠️ নেট ছাড়া Firestore-এর লেখা অপেক্ষায় থাকে; তাই লেখার জন্য অপেক্ষা করা হয় না (সারি আটকে যেত)। */
+const TO = { unsub:null, q:Promise.resolve(), dev:Math.random().toString(36).slice(2,8), alerts:{}, queued:{}, STALE_MS:2*3600*1000 };
+function toCol(){ return db.collection("restaurants").doc(RP.uid).collection("tableOrders"); }
+const toKey = x => JSON.stringify([String(x.id), x.selection?.variant||"", x.selection?.addons||[]]);
+const toR2 = n => Math.round(Number(n||0)*100)/100;
+
+function tblStart(){
+  if(!RP.uid) return;
+  if(TO.unsub){ try{ TO.unsub(); }catch(e){} }
+  TO.alerts = {};
+  TO.unsub = toCol().where("status","in",["PLACED","PRINT_FAILED"]).onSnapshot(snap=>{
+    snap.docChanges().forEach(ch=>{
+      const id = ch.doc.id, d = ch.doc.data();
+      if(ch.type === "removed"){ delete TO.alerts[id]; delete TO.queued[id]; return; }
+      if(d.status === "PRINT_FAILED"){ TO.alerts[id] = { kind:"FAILED", table:d.tableName, round:d.round }; return; }
+      if(d.status === "PLACED") tblEnqueue(id);
+    });
+    tblRenderAlerts();
+  }, e=>console.warn("tableOrders listen:", e && e.code));
+}
+function tblEnqueue(id, manual){
+  if(TO.queued[id] && !manual) return;
+  TO.queued[id] = 1;
+  TO.q = TO.q.then(()=>tblProcess(id, !!manual)).catch(e=>console.error("tableOrder:", e)).finally(()=>{ delete TO.queued[id]; tblRenderAlerts(); });
+}
+window.addEventListener("online", ()=>{ if(!RP.uid) return; toCol().where("status","==","PLACED").get().then(s=>s.forEach(d=>tblEnqueue(d.id))).catch(()=>{}); });
+
+/* মেনুর দামের সাথে মিলিয়ে দেখা — কাস্টমারের পাঠানো দাম বিশ্বাস করা হয় না */
+function tblVerify(d){
+  const items = Array.isArray(d.items) ? d.items : [];
+  if(!items.length || items.length > 30) return { err:"খালি/বেশি খাবার" };
+  const out = []; let total = 0;
+  for(const it of items){
+    const f = products.find(p=>String(p.id) === String(it.id));
+    if(!f || f.published !== true || f.available === false) return { err:"খাবার মেনুতে নেই: " + (it.name||it.id) };
+    const qty = Number(it.qty); if(!Number.isInteger(qty) || qty < 1 || qty > 20) return { err:"সংখ্যা ঠিক নয়" };
+    const sel = it.selection || {}; let extra = 0;
+    if(sel.variant){ const v = (f.variants||[]).find(x=>x.name === sel.variant); if(!v) return { err:"ধরন নেই: " + sel.variant }; extra += Number(v.price)||0; }
+    const addons = [];
+    for(const an of (Array.isArray(sel.addons) ? sel.addons : [])){ const a = (f.addons||[]).find(x=>x.name === an); if(!a) return { err:"অ্যাডঅন নেই: " + an }; extra += Number(a.price)||0; addons.push(a.name); }
+    const unit = toR2((Number(f.price)||0) + extra);
+    if(Math.abs(unit - Number(it.unitPrice)) > 0.011) return { err:"দাম মেলেনি: " + f.name };
+    total += unit * qty;
+    out.push({ id:String(f.id), name:f.name, qty, unitPrice:unit, selection:{ variant:sel.variant||"", addons }, note:String(it.note||"").slice(0,100) });
+  }
+  total = toR2(total);
+  if(Math.abs(total - Number(d.total)) > 0.011) return { err:"মোট মেলেনি" };
+  return { items:out, total };
+}
+
+async function tblProcess(id, manual){
+  if(!RP.uid) return;
+  const ref = toCol().doc(id);
+  let snap; try{ snap = await ref.get({ source:"server" }); }catch(e){ console.warn("tableOrder get:", e && e.code); setTimeout(()=>tblEnqueue(id), 20000); return; }
+  if(!snap.exists) return;
+  const d = snap.data();
+  if(d.status !== "PLACED" && d.status !== "PRINT_FAILED") return;
+  const created = d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : Date.now();
+  if(!manual && d.status === "PLACED" && Date.now() - created > TO.STALE_MS){
+    TO.alerts[id] = { kind:"STALE", table:d.tableName, round:d.round }; return;
+  }
+  const v = tblVerify(d);
+  if(v.err){
+    console.warn("tableOrder rejected:", id, v.err);
+    ref.update({ status:"REJECTED", rejectReason:String(v.err).slice(0,120) }).catch(()=>{});
+    toastRP("⚠️ টেবিল " + d.tableName + "-এর অর্ডার নেওয়া হয়নি: " + v.err, true);
+    return;
+  }
+  let claimed = false;
+  try{
+    claimed = await db.runTransaction(async tx=>{
+      const s = await tx.get(ref), x = s.data();
+      if(!x || (x.status !== "PLACED" && x.status !== "PRINT_FAILED")) return false;
+      const c = String(x.printClaimedBy || ""), ts = Number(c.split(":")[1] || 0);
+      if(c && !c.startsWith(TO.dev + ":") && Date.now() - ts < 60000) return false;   // অন্য POS ছাপছে
+      tx.update(ref, { printClaimedBy:TO.dev + ":" + Date.now(), verifiedTotal:v.total });
+      return true;
+    });
+  }catch(e){ console.warn("tableOrder claim:", e && e.code); setTimeout(()=>tblEnqueue(id), 20000); return; }
+  if(!claimed) return;
+  delete TO.alerts[id];
+
+  // স্থানীয় অর্ডারে ঢোকানো (একবারই — tOrders দিয়ে চিহ্ন দেওয়া)
+  const orders = getOrders(), table = String(d.tableName);
+  let o = orders.find(x=>x.type === "Dine-in" && x.table === table && x.status !== "CLOSED" && x.paymentStatus !== "PAID");
+  if(!o){
+    o = { orderNo:nextOrderNumber(), source:"Customer QR", type:"Dine-in", table, items:[], sentItems:[], subtotal:0, tax:0, total:0,
+          status:"NEW", kitchenStatus:"NOT_SENT", paymentStatus:"UNPAID", createdAt:new Date().toISOString(), tOrders:{} };
+    orders.unshift(o);
+  }
+  o.tOrders = o.tOrders || {}; o.sentItems = o.sentItems || [];
+  if(!o.tOrders[id]){
+    for(const it of v.items){
+      const old = o.items.find(i=>toKey(i) === toKey(it));
+      if(old) old.qty += it.qty; else o.items.push({ id:it.id, name:it.name, qty:it.qty, unitPrice:it.unitPrice, selection:it.selection });
+    }
+    o.subtotal = o.items.reduce((s,x)=>s + x.unitPrice*x.qty, 0); o.tax = o.subtotal*.15; o.total = o.subtotal + o.tax;
+    o.tOrders[id] = "MERGED"; o.source = o.source || "Customer QR";
+    saveOrders(orders); renderOrderHistory();
+  }
+  if(o.tOrders[id] === "PRINTED"){ ref.update({ status:"PRINTED", printedAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); return; }
+
+  // শুধু এই রাউন্ডের খাবারের KOT
+  const kotItems = v.items.map(i=>({ ...i, name:i.name + (i.note ? " (" + i.note + ")" : "") }));
+  const lines = makeKOT(o, kotItems).replace("KITCHEN KOT", "KITCHEN KOT - QR R" + (d.round||1)).split("\n");
+  const cn = String(d.customerNote||"").trim();
+  if(cn){ const last = lines.pop(); lines.push("NOTE: " + cn.slice(0,200)); lines.push(last); }
+  const ok = await autoPrint("kitchen", lines.join("\n"), o.orderNo);
+  const fresh = getOrders(), o2 = fresh.find(x=>x.orderNo === o.orderNo) || o;
+  if(ok){
+    for(const it of v.items){
+      const sd = (o2.sentItems = o2.sentItems || []).find(i=>toKey(i) === toKey(it));
+      if(sd) sd.qty += it.qty; else o2.sentItems.push({ id:it.id, name:it.name, qty:it.qty, unitPrice:it.unitPrice, selection:it.selection });
+    }
+    (o2.tOrders = o2.tOrders || {})[id] = "PRINTED";
+    if(o2.status === "NEW") o2.status = "PREPARING";
+    o2.kitchenStatus = "PRINTED";
+    if(!fresh.includes(o2)) fresh.unshift(o2);
+    saveOrders(fresh); renderOrderHistory();
+    ref.update({ status:"PRINTED", printedAt:firebase.firestore.FieldValue.serverTimestamp(), printAttempts:firebase.firestore.FieldValue.increment(1) }).catch(e=>console.warn("PRINTED write:", e && e.code));
+    toastRP("🪑 টেবিল " + table + " — রাউন্ড " + (d.round||1) + " কিচেনে ছাপা হয়েছে (#" + o.orderNo + ")");
+  }else{
+    ref.update({ status:"PRINT_FAILED", printAttempts:firebase.firestore.FieldValue.increment(1), printError:"Print Bridge/প্রিন্টার" }).catch(()=>{});
+    TO.alerts[id] = { kind:"FAILED", table, round:d.round };
+  }
+}
+
+function tblRenderAlerts(){
+  let box = document.getElementById("toAlerts");
+  const ids = Object.keys(TO.alerts);
+  if(!box){
+    box = document.createElement("div"); box.id = "toAlerts";
+    box.style.cssText = "position:fixed;top:8px;right:8px;z-index:99998;max-width:min(94vw,360px);display:flex;flex-direction:column;gap:8px";
+    document.body.appendChild(box);
+  }
+  box.innerHTML = ids.map(id=>{
+    const a = TO.alerts[id];
+    return '<div style="background:#7f1d1d;color:#fff;border:2px solid #f87171;border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
+      + '<b>' + (a.kind === "STALE" ? '⏳ পুরনো অর্ডার' : '🖨️ ছাপা হয়নি') + '</b> — টেবিল ' + String(a.table||"").replace(/[<>&]/g,"") + ', রাউন্ড ' + (a.round||1)
+      + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-toretry="' + id + '" style="flex:1;padding:8px;border-radius:9px;border:0;font-weight:800">🖨 আবার ছাপো</button>'
+      + '<button type="button" data-todrop="' + id + '" style="padding:8px 10px;border-radius:9px;border:1px solid #fca5a5;background:transparent;color:#fecaca;font-weight:800">বাদ দিন</button></div></div>';
+  }).join("");
+}
+document.addEventListener("click", function(e){
+  const r = e.target.closest && e.target.closest("[data-toretry]");
+  if(r){ const id = r.getAttribute("data-toretry"); delete TO.alerts[id]; tblRenderAlerts(); tblEnqueue(id, true); return; }
+  const x = e.target.closest && e.target.closest("[data-todrop]");
+  if(x){ const id = x.getAttribute("data-todrop");
+    if(!confirm("এই টেবিল-অর্ডারটা বাদ দেবেন? কাস্টমারের স্ক্রিনে 'নেওয়া যায়নি' দেখাবে।")) return;
+    delete TO.alerts[id]; tblRenderAlerts();
+    toCol().doc(id).update({ status:"REJECTED", rejectReason:"CASHIER_DROPPED" }).catch(()=>{}); }
 });
 
 /* Enhanced product click/tap effect */
