@@ -171,6 +171,29 @@ async function getRoadDistanceKm(originLat, originLng, destLat, destLng, ttlMs) 
 
   const apiKey = googleMapsApiKey.value();
   if (apiKey) {
+    // 🆕 আগে নতুন Routes API (Distance Matrix পুরনো/Legacy — নতুন প্রজেক্টে চালুই করা যায় না)
+    try {
+      const rres = await fetch("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "originIndex,destinationIndex,distanceMeters,duration,condition" },
+        body: JSON.stringify({
+          origins: [{ waypoint: { location: { latLng: { latitude: originLat, longitude: originLng } } } }],
+          destinations: [{ waypoint: { location: { latLng: { latitude: destLat, longitude: destLng } } } }],
+          travelMode: "DRIVE",
+        }),
+      });
+      const rdata = await rres.json();
+      const el = Array.isArray(rdata) ? rdata[0] : null;
+      if (el && el.distanceMeters != null && (!el.condition || el.condition === "ROUTE_EXISTS")) {
+        const distanceKm = el.distanceMeters / 1000;
+        const durationMin = el.duration ? parseFloat(String(el.duration)) / 60 : null;
+        await cacheRef.set({ distanceKm, durationMin, cachedAt: FieldValue.serverTimestamp() });
+        return { distanceKm, durationMin, source: "google" };
+      }
+      console.warn("Routes API এরর রেসপন্স:", JSON.stringify(rdata).slice(0, 400));
+    } catch (e) {
+      console.warn("Routes API কল ব্যর্থ হয়েছে:", e);
+    }
     try {
       const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${originLat},${originLng}&destinations=${destLat},${destLng}&mode=driving&key=${apiKey}`;
       const res = await fetch(url);
