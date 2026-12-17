@@ -2986,7 +2986,8 @@
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         <button type="button" id="sfiModeFlightBtn" data-mode="flight" style="flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--amber); background:var(--amber); color:var(--bg1); font-weight:800; font-size:11.5px; cursor:pointer; font-family:inherit;">🔢 ফ্লাইট নম্বর</button>
         <button type="button" id="sfiModeRouteBtn" data-mode="route" style="flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-weight:800; font-size:11.5px; cursor:pointer; font-family:inherit;">🛫 রুট দিয়ে</button>
-      </div>
+<button type="button" id="sfiModePlanBtn" data-mode="plan" style="flex:1; padding:9px 4px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-weight:800; font-size:11.5px; cursor:pointer; font-family:inherit;">📅 আগে থেকে সেভ</button>
+</div>
 
       <div id="sfiFlightModeWrap">
         <label style="display:block; font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600;">ফ্লাইট নম্বর</label>
@@ -3008,7 +3009,20 @@
         <input type="date" id="sfiDateInput" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; box-sizing:border-box;">
       </div>
 
-      <button id="sfiSearchBtn" style="width:100%; margin-top:14px; padding:14px; border:none; border-radius:12px; font-weight:800; font-size:14px; cursor:pointer; font-family:inherit; background:linear-gradient(135deg, var(--amber), var(--gold)); color:var(--bg1);">🔍 ফ্লাইট খুঁজুন</button>
+      <div id="sfiPlanModeWrap" style="display:none;">
+<label style="display:block; font-size:12px; color:var(--muted); margin:0 0 6px; font-weight:600;">ফ্লাইট নম্বর</label>
+<input type="text" id="sfiPlanFn" placeholder="যেমনঃ SV806" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; box-sizing:border-box;">
+<label style="display:block; font-size:12px; color:var(--muted); margin:10px 0 6px; font-weight:600;">ছাড়ার তারিখ</label>
+<input type="date" id="sfiPlanDate" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; box-sizing:border-box;">
+<label style="display:block; font-size:12px; color:var(--muted); margin:10px 0 6px; font-weight:600;">ছাড়ার সময় (বিমানবন্দরের স্থানীয় সময়)</label>
+<input type="time" id="sfiPlanTime" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; box-sizing:border-box;">
+<label style="display:block; font-size:12px; color:var(--muted); margin:10px 0 6px; font-weight:600;">কোন বিমানবন্দর থেকে ছাড়বে (ঐচ্ছিক, যেমনঃ DAC)</label>
+<input type="text" id="sfiPlanDep" maxlength="3" placeholder="DAC" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; box-sizing:border-box; text-transform:uppercase;">
+<button type="button" id="sfiPlanSaveBtn" style="width:100%; margin-top:14px; padding:14px; border:none; border-radius:12px; font-weight:800; font-size:14px; cursor:pointer; font-family:inherit; background:linear-gradient(135deg, var(--amber), var(--gold)); color:var(--bg1);">⭐ ফ্লাইট সেভ করুন</button>
+<div style="font-size:11px; color:var(--muted); margin-top:8px; line-height:1.6;">নির্ধারিত দিনের আগে লাইভ তথ্য পাওয়া যায় না। এখানে আপনার দেওয়া সময় দিয়েই কাউন্টডাউন চলবে।</div>
+</div>
+
+<button id="sfiSearchBtn" style="width:100%; margin-top:14px; padding:14px; border:none; border-radius:12px; font-weight:800; font-size:14px; cursor:pointer; font-family:inherit; background:linear-gradient(135deg, var(--amber), var(--gold)); color:var(--bg1);">🔍 ফ্লাইট খুঁজুন</button>
       <div id="sfiSearchMsg" style="font-size:12px; color:var(--danger); margin-top:10px; display:none;"></div>
       <!-- ✈️ ফ্রি প্ল্যানের নিয়ম — গ্রাহক যেন জানেন -->
       <div style="font-size:11px; color:var(--muted); margin-top:10px; line-height:1.6;">ℹ️ শুধু আজকের ফ্লাইট দেখা যায়। একজন খুঁজলে সবাই সেই তথ্য পান; বিমান নামার প্রায় ২৫ মিনিট পরে নিশ্চিত খবর (কোথায়, কখন নামল) নিজে থেকেই আসে।</div>
@@ -11684,7 +11698,31 @@ function sfiSetMode(mode){
   routeBtn.style.borderColor = mode === "route" ? "var(--amber)" : "var(--border)";
   $("sfiFlightModeWrap").style.display = mode === "flight" ? "block" : "none";
   $("sfiRouteModeWrap").style.display = mode === "route" ? "block" : "none";
+const planBtn = $("sfiModePlanBtn");
+planBtn.style.background = mode === "plan" ? "var(--amber)" : "rgba(255,255,255,0.06)";
+planBtn.style.color = mode === "plan" ? "var(--bg1)" : "#fff8e8";
+planBtn.style.borderColor = mode === "plan" ? "var(--amber)" : "var(--border)";
+$("sfiPlanModeWrap").style.display = mode === "plan" ? "block" : "none";
+$("sfiSearchBtn").style.display = mode === "plan" ? "none" : "block";
 }
+$("sfiModePlanBtn") && $("sfiModePlanBtn").addEventListener("click", ()=> sfiSetMode("plan"));
+$("sfiPlanSaveBtn") && $("sfiPlanSaveBtn").addEventListener("click", async ()=>{
+  const fn=$("sfiPlanFn").value.trim().toUpperCase().replace(/\s+/g,""), date=$("sfiPlanDate").value, time=$("sfiPlanTime").value, dep=$("sfiPlanDep").value.trim().toUpperCase();
+  if(!currentCustomer || !currentCustomer.uid){ sfiShowMsg("সেভ করতে লগইন করুন।"); return; }
+  if(!fn||!date||!time){ sfiShowMsg("ফ্লাইট নম্বর, তারিখ ও সময় — তিনটাই দিন।"); return; }
+  if(dep && !/^[A-Z]{3}$/.test(dep)){ sfiShowMsg("বিমানবন্দরের কোড ৩ অক্ষরের হতে হবে, যেমন DAC।"); return; }
+  const btn=$("sfiPlanSaveBtn"); btn.disabled=true;
+  try{
+    await db.collection("customers").doc(currentCustomer.uid).collection("savedFlights").doc(`${fn}_${date}`).set({
+      flightNumber:fn, flightDate:date, scheduledDeparture:`${date}T${time}:00`, departureIata:dep, arrivalIata:"", airline:"",
+      manual:true, trackingEnabled:false, savedAt:firebase.firestore.FieldValue.serverTimestamp() });
+    sfiShowMsg("");
+    $("sfiPlanFn").value=""; $("sfiPlanTime").value="";
+    alert("✅ সেভ হয়েছে। উপরে 'সেভ করা ফ্লাইট' থেকে দেখুন।");
+    sfiLoadSavedList();
+  }catch(e){ sfiShowMsg("সেভ করা যায়নি: "+e.message); }
+  finally{ btn.disabled=false; }
+});
 $("sfiModeFlightBtn") && $("sfiModeFlightBtn").addEventListener("click", ()=> sfiSetMode("flight"));
 $("sfiModeRouteBtn") && $("sfiModeRouteBtn").addEventListener("click", ()=> sfiSetMode("route"));
 
@@ -11770,7 +11808,7 @@ function sfiParts(ms, zone){
 }
 // বিমানবন্দরের স্থানীয় সময় → আসল মুহূর্ত (অচেনা বিমানবন্দর হলে null, আন্দাজ করা হয় না)
 function sfiDepMs(f){
-  const zone=SFI_TZ[f.departureIata], m=String(f.scheduledDeparture||"").match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);
+const zone=SFI_TZ[f.departureIata]||(f.manual?Intl.DateTimeFormat().resolvedOptions().timeZone:null), m=String(f.scheduledDeparture||"").match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);
   if(!zone||!m) return null;
   const wall=Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]), p=sfiParts(wall,zone);
   return wall-(Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute)-wall);
@@ -11797,8 +11835,8 @@ function sfiCountdownText(f){
   const ms=sfiDepMs(f); if(ms===null) return "";
   const min=Math.ceil((ms-Date.now())/60000);
   if(min<=0) return "⏱️ নির্ধারিত সময় পার হয়েছে";
-  const h=Math.floor(min/60);
-  return `⏳ ছাড়তে বাকি ${h?h.toLocaleString("bn-BD")+" ঘণ্টা ":""}${(min%60).toLocaleString("bn-BD")} মিনিট`+(f.isDelayed?" (নির্ধারিত সময় অনুযায়ী)":"");
+  const dd=Math.floor(min/1440), h=Math.floor(min%1440/60), bn=n=>n.toLocaleString("bn-BD");
+return `⏳ ছাড়তে বাকি ${dd?bn(dd)+" দিন ":""}${h?bn(h)+" ঘণ্টা ":""}${dd?"":bn(min%60)+" মিনিট"}`+(f.isDelayed?" (নির্ধারিত সময় অনুযায়ী)":"");
 }
 function sfiShowSchedule(f){
   let box=$("sfiScheduleBox");
@@ -11985,6 +12023,21 @@ $("sfiSavedToggleBtn") && $("sfiSavedToggleBtn").addEventListener("click", ()=>{
   if(opening) sfiLoadSavedList();
 });
 
+function sfiToggleManual(card){
+  const nxt=card.nextElementSibling;
+  if(nxt && nxt.classList.contains("sfiManualBox")){ nxt.remove(); return; }
+  const f={flightNumber:card.dataset.fn, flightDate:card.dataset.fd, scheduledDeparture:card.dataset.dep, departureIata:card.dataset.di, arrivalIata:"", manual:true};
+  const box=document.createElement("div"); box.className="card sfiManualBox"; box.style.cssText="color:#fff8e8; margin:-4px 0 8px; font-size:13px;";
+  const ms=sfiDepMs(f); let extra="";
+  if(ms!==null && ms-3*3600000>Date.now()){
+    const z=t=>new Date(t).toISOString().replace(/[-:]|\.\d{3}/g,"");
+    extra+=`<a href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent("✈️ "+f.flightNumber+" (৩ ঘণ্টা পরে ছাড়বে)")}&dates=${z(ms-3*3600000)}/${z(ms)}" target="_blank" rel="noopener" style="display:inline-block; margin:8px 8px 0 0; padding:8px 12px; border-radius:10px; background:var(--amber); color:var(--bg1); font-weight:800; font-size:12px; text-decoration:none;">🔔 ক্যালেন্ডারে রিমাইন্ডার</a>`;
+  }
+  if(sfiDayDiff(f.flightDate,f.departureIata)===0) extra+=`<button type="button" class="sfiManualLive" style="margin-top:8px; padding:8px 12px; border-radius:10px; border:1px solid var(--amber); background:none; color:#fff8e8; font-weight:800; font-size:12px; font-family:inherit; cursor:pointer;">✈️ লাইভ স্ট্যাটাস দেখুন</button>`;
+  box.innerHTML=sfiDayHtml(f)+`<div style="margin-top:4px;">${sfiCountdownText(f)||"কাউন্টডাউন নেই (ছাড়ার সময় পার হয়েছে)"}</div>`+extra;
+  card.after(box);
+  const lv=box.querySelector(".sfiManualLive"); if(lv) lv.addEventListener("click",()=>sfiViewSavedFlight(f.flightNumber,f.flightDate));
+}
 async function sfiLoadSavedList(){
   const listEl = $("sfiSavedList");
   if(!currentCustomer || !currentCustomer.uid){
@@ -12001,19 +12054,19 @@ async function sfiLoadSavedList(){
     listEl.innerHTML = snap.docs.map((doc)=>{
       const d = doc.data();
       const meta = SFI_STATUS_META[d.lastKnownStatus || "unknown"] || SFI_STATUS_META.unknown;
-      return `<div class="card sfiSavedItem" data-id="${escapeHtml(doc.id)}" data-fn="${escapeHtml(d.flightNumber || "")}" data-fd="${escapeHtml(d.flightDate || "")}" style="color:#fff8e8; display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+      return `<div class="card sfiSavedItem" data-id="${escapeHtml(doc.id)}" data-fn="${escapeHtml(d.flightNumber || "")}" data-fd="${escapeHtml(d.flightDate || "")}" data-m="${d.manual?1:0}" data-dep="${escapeHtml(d.scheduledDeparture || "")}" data-di="${escapeHtml(d.departureIata || "")}" style="color:#fff8e8; display:flex; align-items:center; gap:10px; margin-bottom:8px;">
         <div style="font-size:20px;">✈️</div>
         <div style="flex:1; cursor:pointer;" class="sfiSavedItemView">
           <div style="font-weight:800; font-size:13px;">${escapeHtml(d.flightNumber || "—")} <span style="color:var(--muted); font-weight:600; font-size:11.5px;">${escapeHtml(d.airline || "")}</span></div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escapeHtml(d.departureIata || "—")} → ${escapeHtml(d.arrivalIata || "—")} · ${sfiDayLabel(d.flightDate, d.departureIata)}</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${d.manual ? (d.departureIata?escapeHtml(d.departureIata)+" · ":"")+sfiDayLabel(d.flightDate, d.departureIata)+" · "+escapeHtml((d.scheduledDeparture||"").slice(11,16)) : escapeHtml(d.departureIata || "—")+" → "+escapeHtml(d.arrivalIata || "—")+" · "+sfiDayLabel(d.flightDate, d.departureIata)}</div>
         </div>
-        <div style="padding:4px 10px; border-radius:14px; font-size:10px; font-weight:800; color:#fff; background:${meta.color};">${d.trackingEnabled ? "🔔 " : ""}${meta.label}</div>
+        <div style="padding:4px 10px; border-radius:14px; font-size:10px; font-weight:800; color:#fff; background:${meta.color};">${d.manual ? "📅 সেভ করা" : (d.trackingEnabled ? "🔔 " : "")+meta.label}</div>
         <span class="sfiSavedItemRemove" style="font-size:16px; color:var(--muted); cursor:pointer; padding:4px;">🗑️</span>
       </div>`;
     }).join("");
     listEl.querySelectorAll(".sfiSavedItem").forEach((card)=>{
       const flightNumber = card.dataset.fn, flightDate = card.dataset.fd, docId = card.dataset.id;
-      card.querySelector(".sfiSavedItemView").addEventListener("click", ()=> sfiViewSavedFlight(flightNumber, flightDate));
+      card.querySelector(".sfiSavedItemView").addEventListener("click", ()=>{ if(card.dataset.m==="1") sfiToggleManual(card); else sfiViewSavedFlight(flightNumber, flightDate); });
       card.querySelector(".sfiSavedItemRemove").addEventListener("click", async (e)=>{
         e.stopPropagation();
         if(!confirm("এই ফ্লাইটটা সেভ-লিস্ট থেকে সরিয়ে ফেলবেন?")) return;
