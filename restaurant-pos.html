@@ -11,6 +11,17 @@
   --red:#dc2626; --blue:#2563eb; --border:#e5e7eb;
   --shadow:0 8px 24px rgba(15,23,42,.08); --radius:18px;
 }
+/* 🎨 থিম ও রঙ (Settings-এ বদলানো যায়; ফোন/ব্রাউজারে মনে থাকে) */
+html[data-theme=dark]{ --bg:#0f172a; --card:#1e293b; --text:#e5e7eb; --muted:#94a3b8; --border:#334155; --shadow:0 8px 24px rgba(0,0,0,.4); color-scheme:dark; }
+html[data-theme=dark] .btn, html[data-theme=dark] .search, html[data-theme=dark] .product, html[data-theme=dark] .table, html[data-theme=dark] .order-row{ background:#243247; color:var(--text); }
+html[data-theme=dark] .chip, html[data-theme=dark] .qty button{ background:#334155; color:#e5e7eb; }
+html[data-theme=dark] .btn.danger{ background:#7f1d1d; color:#fecaca; }
+html[data-theme=dark] .add{ background:#3b2a12; color:#fdba74; }
+html[data-theme=dark] .field input, html[data-theme=dark] .field select, html[data-theme=dark] .field textarea{ background:#243247; color:var(--text); }
+.hbThemeBtn{ padding:10px 16px; border-radius:12px; border:1.5px solid var(--border); background:var(--card); color:var(--text); font-weight:800; cursor:pointer }
+.hbThemeBtn.on{ border-color:var(--primary); box-shadow:0 0 0 2px var(--primary) inset }
+.hbSwatch{ width:38px; height:38px; border-radius:50%; border:3px solid transparent; cursor:pointer; padding:0 }
+.hbSwatch.on{ border-color:var(--text) }
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
 button,input,select{font:inherit}
@@ -127,6 +138,7 @@ button{cursor:pointer;border:0}
     color:#111827;text-decoration:none;font-weight:700}
 </style>
 <script src="hb-silent.js"></script>
+<script>try{var d=document.documentElement,t=localStorage.getItem('hbPosTheme'),a=localStorage.getItem('hbPosAccent');if(t)d.setAttribute('data-theme',t);if(a){var m=a.split(',');d.style.setProperty('--primary',m[0]);d.style.setProperty('--primary2',m[1]||m[0]);}}catch(e){}</script>
 </head>
 <body>
 
@@ -423,6 +435,22 @@ button{cursor:pointer;border:0}
     </section>
 
     <section class="page" id="settings">
+      <div class="panel" style="margin-bottom:18px">
+        <h2>🎨 থিম ও রঙ</h2>
+        <div style="display:flex;gap:10px;margin:10px 0 14px;flex-wrap:wrap">
+          <button type="button" class="hbThemeBtn" data-pos-theme="light">☀️ হালকা</button>
+          <button type="button" class="hbThemeBtn" data-pos-theme="dark">🌙 গাঢ়</button>
+        </div>
+        <div style="font-size:13px;color:var(--muted);margin-bottom:8px">মূল রঙ (বাটন, হাইলাইট)</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap" id="hbSwatches">
+          <button type="button" class="hbSwatch" data-pos-accent="#f59e0b,#ea580c" style="background:#f59e0b" aria-label="কমলা-সোনালি"></button>
+          <button type="button" class="hbSwatch" data-pos-accent="#16a34a,#15803d" style="background:#16a34a" aria-label="সবুজ"></button>
+          <button type="button" class="hbSwatch" data-pos-accent="#2563eb,#1d4ed8" style="background:#2563eb" aria-label="নীল"></button>
+          <button type="button" class="hbSwatch" data-pos-accent="#dc2626,#b91c1c" style="background:#dc2626" aria-label="লাল"></button>
+          <button type="button" class="hbSwatch" data-pos-accent="#7c3aed,#6d28d9" style="background:#7c3aed" aria-label="বেগুনি"></button>
+          <button type="button" class="hbSwatch" data-pos-accent="#db2777,#be185d" style="background:#db2777" aria-label="গোলাপি"></button>
+        </div>
+      </div>
       <div class="panel" style="margin-bottom:18px">
         <h2>ℹ️ আমার অ্যাকাউন্ট</h2>
         <div style="font-size:13px;color:var(--muted);margin:6px 0 12px">মোবাইল নম্বর, জেলা, থানা, বাজার, মুদ্রা — সব তথ্য এক জায়গায়, আর লগইন পাসওয়ার্ড বদল।</div>
@@ -2234,6 +2262,22 @@ async function tblLoadRatings(){
       + r.filter(x=>x.comment).slice(0,5).map(x=>'<div style="font-size:12.5px;margin-top:6px;color:var(--muted)">' + "★".repeat(Number(x.stars)||0) + ' টেবিল ' + esc(x.tableName) + ': ' + esc(x.comment) + '</div>').join("") + '</div>';
   }catch(e){ console.warn("ratings:", e && e.code); }
 }
+
+/* 🎨 থিম ও রঙ বদল */
+function posThemeUI(){
+  const t = document.documentElement.getAttribute("data-theme") || "light", a = localStorage.getItem("hbPosAccent") || "#f59e0b,#ea580c";
+  document.querySelectorAll("[data-pos-theme]").forEach(b=>b.classList.toggle("on", b.getAttribute("data-pos-theme") === t));
+  document.querySelectorAll("[data-pos-accent]").forEach(b=>b.classList.toggle("on", b.getAttribute("data-pos-accent") === a));
+}
+document.addEventListener("click", function(e){
+  const th = e.target.closest && e.target.closest("[data-pos-theme]");
+  if(th){ const v = th.getAttribute("data-pos-theme"); document.documentElement.setAttribute("data-theme", v); try{ localStorage.setItem("hbPosTheme", v); }catch(x){} posThemeUI(); return; }
+  const ac = e.target.closest && e.target.closest("[data-pos-accent]");
+  if(ac){ const v = ac.getAttribute("data-pos-accent"), m = v.split(",");
+    document.documentElement.style.setProperty("--primary", m[0]); document.documentElement.style.setProperty("--primary2", m[1] || m[0]);
+    try{ localStorage.setItem("hbPosAccent", v); }catch(x){} posThemeUI(); }
+});
+document.addEventListener("DOMContentLoaded", posThemeUI);
 /* Enhanced product click/tap effect */
 if (!window.__hbFoodTapEffect) {
   window.__hbFoodTapEffect = true;
