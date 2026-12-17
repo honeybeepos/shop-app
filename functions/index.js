@@ -4419,6 +4419,92 @@ ${facts}`;
   }
 });
 
+
+/* ==================== 🪑 টেবিল-অর্ডার (QR) — সার্ভারের পাহারা ====================
+   ১) onTableOrderCreated: নতুন অর্ডারের দাম মেনুর সাথে মিলিয়ে verifiedTotal বসায়; না মিললে REJECTED।
+      (POS-ও নিজে মেলায় — এটা দ্বিতীয় তালা, POS বন্ধ থাকলেও কাস্টমারের ফোনে ভুল দাম ধরা পড়ে।)
+      POS যদি ইতিমধ্যে অর্ডারটা "দাবি" করে ফেলে (printClaimedBy), এই ফাংশন আর REJECT করে না —
+      নইলে ছাপার মাঝখানে অবস্থা উল্টে যেত।
+   ২) tableOrderWatchdog (প্রতি মিনিটে, ঘড়ির তালিকায়):
+      · ৯০ সেকেন্ডের বেশি PLACED থেকে গেলে মালিকের ফোনে একবার পুশ ("অর্ডার ছাপা হচ্ছে না")
+      · ২৪ ঘণ্টার পুরনো PLACED → CANCELLED (পরিষ্কার)
+   ⚠️ collection-group কুয়েরির জন্য firestore.indexes.json-এর fieldOverrides লাগে (একই deploy-এ যায়)। */
+exports.onTableOrderCreated = onDocumentCreated(
+  "restaurants/{rid}/tableOrders/{oid}",
+  async (event) => {
+    try {
+      const snap = event.data;
+      if (!snap) return;
+      const d = snap.data(), ref = snap.ref, rid = event.params.rid;
+      if (d.status !== "PLACED") return;
+      const reject = async (why) => {
+        await db.runTransaction(async (tx) => {
+          const s = await tx.get(ref), x = s.data();
+          if (!x || x.status !== "PLACED" || x.printClaimedBy) return;
+          tx.update(ref, { status: "REJECTED", rejectReason: String(why).slice(0, 120) });
+        });
+      };
+      // একই টেবিলে একসাথে অনেক PLACED অর্ডার — অপব্যবহার ঠেকানো
+      const open = await db.collection("restaurants").doc(rid).collection("tableOrders")
+        .where("customerUid", "==", d.customerUid).where("status", "==", "PLACED").limit(8).get();
+      if (open.size > 5) { await reject("TOO_MANY_OPEN"); return; }
+
+      const fs = await db.collection("restaurants").doc(rid).collection("foods").get();
+      const foods = {}; fs.forEach((f) => { foods[f.id] = f.data(); });
+      let total = 0;
+      for (const it of (Array.isArray(d.items) ? d.items : [])) {
+        const f = foods[String(it.id)];
+        const qty = Number(it.qty);
+        if (!f || f.published !== true || f.available === false || !Number.isInteger(qty) || qty < 1 || qty > 20) { await reject("ITEM_INVALID"); return; }
+        const sel = it.selection || {}; let extra = 0;
+        if (sel.variant) { const v = (f.variants || []).find((x) => x.name === sel.variant); if (!v) { await reject("VARIANT_INVALID"); return; } extra += Number(v.price) || 0; }
+        for (const an of (Array.isArray(sel.addons) ? sel.addons : [])) { const a = (f.addons || []).find((x) => x.name === an); if (!a) { await reject("ADDON_INVALID"); return; } extra += Number(a.price) || 0; }
+        const unit = Math.round(((Number(f.price) || 0) + extra) * 100) / 100;
+        if (Math.abs(unit - Number(it.unitPrice)) > 0.011) { await reject("PRICE_MISMATCH"); return; }
+        total += unit * qty;
+      }
+      total = Math.round(total * 100) / 100;
+      if (Math.abs(total - Number(d.total)) > 0.011) { await reject("TOTAL_MISMATCH"); return; }
+      await snap.ref.update({ verifiedTotal: total });
+    } catch (err) {
+      console.error("onTableOrderCreated ব্যর্থ:", err);
+    }
+  }
+);
+
+exports.tableOrderWatchdog = onSchedule("every 1 minutes", async () => {
+  const now = Date.now();
+  const qs = await db.collectionGroup("tableOrders").where("status", "==", "PLACED").limit(200).get();
+  for (const doc of qs.docs) {
+    const d = doc.data();
+    const created = d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : now;
+    const age = now - created;
+    const rid = doc.ref.parent.parent.id;
+    if (age > 24 * 3600 * 1000) {
+      await doc.ref.update({ status: "CANCELLED", cancelledAt: FieldValue.serverTimestamp() }).catch(() => {});
+      continue;
+    }
+    if (age > 90 * 1000 && !d.pushedAt) {
+      await doc.ref.update({ pushedAt: FieldValue.serverTimestamp() }).catch(() => {});
+      try {
+        const r = await db.collection("restaurants").doc(rid).get();
+        const token = r.exists ? r.data().fcmToken : null;
+        if (!token) continue;
+        await hbMessaging().send({
+          token,
+          notification: { title: "⚠️ টেবিল-অর্ডার ছাপা হচ্ছে না", body: `টেবিল ${d.tableName || ""} — POS খুলে দেখুন` },
+          data: { type: "table-order-stuck", orderId: doc.id },
+          webpush: { headers: { Urgency: "high" }, fcmOptions: { link: `${APP_DOMAIN}/restaurant-pos.html` } },
+        });
+      } catch (e) {
+        if (e && (e.code === "messaging/registration-token-not-registered" || e.code === "messaging/invalid-registration-token")) {
+          await db.collection("restaurants").doc(rid).update({ fcmToken: FieldValue.delete() }).catch(() => {});
+        } else console.warn("tableOrderWatchdog push:", e && e.message);
+      }
+    }
+  }
+});
+
 /* ==================== ⏱️ ২টা আসল ঘড়ি (উপরের onSchedule-এর ব্যাখ্যা দেখুন) ==================== */
 for (const k of Object.keys(exports)) {
   if (exports[k] && exports[k].__hbJob) { exports[k].name = k; delete exports[k]; }
