@@ -130,10 +130,21 @@ function fatal(title, text){
 async function start(){
   if(!RID || !TNAME || !TCODE){ fatal("QR ঠিকমতো পড়া যায়নি", "টেবিলের কার্ডের QR আবার স্ক্যান করুন, অথবা ওয়েটারকে বলুন।"); return; }
   $("tName").textContent = "🪑 টেবিল: " + TNAME;
-  try{
-    if(!auth.currentUser) await auth.signInAnonymously();
-    uid = auth.currentUser.uid;
-  }catch(e){ fatal("সংযোগ হয়নি", "ইন্টারনেট দেখে পাতাটা আবার খুলুন।"); return; }
+  let authErr = null;
+  try{ await auth.authStateReady(); }catch(e){}            // সংরক্ষিত লগইন (থাকলে) আগে ফেরত আসুক
+  async function signIn(){ if(!auth.currentUser) await auth.signInAnonymously(); uid = auth.currentUser.uid; }
+  try{ await signIn(); }catch(e1){
+    authErr = e1;
+    // QR-স্ক্যানারের ভেতরের ব্রাউজারে স্টোরেজ বন্ধ থাকলে এমন হয় — স্টোরেজ ছাড়া (এই পাতা খোলা থাকা পর্যন্ত) আবার চেষ্টা
+    try{ await auth.setPersistence(firebase.auth.Auth.Persistence.NONE); await signIn(); authErr = null; }catch(e2){ authErr = e2; }
+  }
+  if(authErr){
+    console.warn("auth:", authErr && authErr.code, authErr && authErr.message);
+    fatal("সংযোগ হয়নি", "ইন্টারনেট দেখে পাতাটা আবার খুলুন। না হলে লিংকটা Chrome-এ খুলুন।");
+    const m = document.createElement("div"); m.style.cssText = "text-align:center;color:#8a7a5a;font-size:12px;padding:0 20px;word-break:break-all";
+    m.textContent = "কোড: " + ((authErr && authErr.code) || "unknown"); document.body.appendChild(m);
+    return;
+  }
   try{
     const r = await db.collection("restaurants").doc(RID).get();
     if(!r.exists || r.data().status === "blocked"){ fatal("রেস্টুরেন্ট পাওয়া যায়নি", "ওয়েটারকে জানান।"); return; }
