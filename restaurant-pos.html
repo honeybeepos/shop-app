@@ -203,6 +203,7 @@ button{cursor:pointer;border:0}
 
     <section class="page" id="orders">
       <div class="panel">
+        <div id="tblRatings"></div>
         <h2>Orders</h2>
         <div class="orders">
           <div class="order-row"><div><b>#1025</b><br>Table T08 · SAR 60</div><span class="badge ready">READY</span></div>
@@ -1314,7 +1315,7 @@ function showPage(id){
   document.getElementById("pageTitle").textContent=titles[id]||"Restaurant POS";
   if(id==="menu"){renderAdminMenu();renderCustomerPreview();}
   if(id==="customer"){renderCustomerPage();}
-  if(id==="orders"){renderOrderHistory();}
+  if(id==="orders"){renderOrderHistory();tblLoadRatings();}
   if(id==="tables"){renderTables();}
 }
 
@@ -2220,6 +2221,19 @@ document.addEventListener("click", function(e){
     toCol().doc(id).update({ status:"REJECTED", rejectReason:"CASHIER_DROPPED" }).catch(()=>{}); }
 });
 
+
+/* ⭐ কাস্টমারের রেটিং (Orders পাতার উপরে) */
+async function tblLoadRatings(){
+  const box = document.getElementById("tblRatings"); if(!box || !RP.uid) return;
+  try{
+    const qs = await db.collection("restaurants").doc(RP.uid).collection("tableRatings").orderBy("createdAt","desc").limit(30).get();
+    if(qs.empty){ box.innerHTML = ""; return; }
+    const r = qs.docs.map(d=>d.data()), avg = r.reduce((s,x)=>s+Number(x.stars||0),0)/r.length;
+    const esc = v => String(v==null?"":v).replace(/[<>&"']/g,"");
+    box.innerHTML = '<div style="margin-bottom:14px;padding:10px 12px;border:1px solid var(--border);border-radius:12px"><b>⭐ ' + avg.toFixed(1) + '</b> / 5 <small style="color:var(--muted)">(শেষ ' + r.length + 'টি রেটিং)</small>'
+      + r.filter(x=>x.comment).slice(0,5).map(x=>'<div style="font-size:12.5px;margin-top:6px;color:var(--muted)">' + "★".repeat(Number(x.stars)||0) + ' টেবিল ' + esc(x.tableName) + ': ' + esc(x.comment) + '</div>').join("") + '</div>';
+  }catch(e){ console.warn("ratings:", e && e.code); }
+}
 /* Enhanced product click/tap effect */
 if (!window.__hbFoodTapEffect) {
   window.__hbFoodTapEffect = true;

@@ -59,6 +59,9 @@ input.note, textarea{ width:100%; margin-top:8px; padding:9px 10px; border-radiu
 .calls button{ flex:1; padding:12px 6px; border-radius:14px; border:1.5px solid var(--amber); background:rgba(255,183,3,.12); color:var(--gold); font-weight:800; font-size:14px; }
 .calls button:disabled{ opacity:.5; }
 .fun{ margin-top:6px; font-size:13px; color:var(--gold); }
+.rate{ margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); font-size:13px; color:var(--mut); }
+.rate .stars button{ background:none; border:0; font-size:30px; padding:2px 4px; color:#6b5a35; }
+.rate .stars button.on{ color:#ffb703; }
 .cx{ margin-top:8px; background:transparent; border:1px solid rgba(248,113,113,.55); color:#fca5a5; border-radius:10px; padding:7px 12px; font-weight:800; font-size:12.5px; }
 </style>
 </head>
@@ -258,6 +261,27 @@ function watchOrders(){
     }, e => console.warn("orders listen:", e && e.code));
 }
 const STEP = { PLACED:0, PRINT_FAILED:0, PRINTED:1, READY:2, SERVED:3 };
+let rated = {};
+try{ rated = JSON.parse(localStorage.getItem("hbRated") || "{}"); }catch(e){}
+function rateHTML(o){
+  if(rated[o.id]) return '<div class="rate">⭐ ধন্যবাদ! আপনার মতামত পেয়েছি।</div>';
+  return '<div class="rate">খাবার কেমন লাগল?<div class="stars" data-rate-order="' + esc(o.id) + '">'
+    + [1,2,3,4,5].map(n => '<button type="button" data-star="' + n + '">★</button>').join("")
+    + '</div><input class="note" maxlength="200" placeholder="কিছু বলতে চাইলে লিখুন (ঐচ্ছিক)" id="rc_' + esc(o.id) + '">'
+    + '<button type="button" class="btn" data-rate-send="' + esc(o.id) + '" style="margin-top:8px;padding:10px;font-size:14px">পাঠান</button></div>';
+}
+let starPick = {};
+async function sendRating(oid){
+  const n = starPick[oid]; if(!n){ alert("তারা বেছে নিন।"); return; }
+  const c = document.getElementById("rc_" + oid); const o = myOrders.find(x => x.id === oid);
+  try{
+    await db.collection("restaurants").doc(RID).collection("tableRatings").doc(oid).set({
+      orderId:oid, tableName:TNAME, stars:n, comment:c ? c.value.trim().slice(0, 300) : "", customerUid:uid,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp() });
+  }catch(e){ if(!(e && e.code === "permission-denied")){ alert("পাঠানো যায়নি — একটু পরে আবার চেষ্টা করুন।"); return; } }   // আগেই দেওয়া থাকলেও permission-denied আসে
+  rated[oid] = 1; try{ localStorage.setItem("hbRated", JSON.stringify(rated)); }catch(e){}
+  renderOrders();
+}
 const CALLS = '<div class="calls"><button type="button" data-call="waiter">🔔 ওয়েটার ডাকুন</button><button type="button" data-call="bill">🧾 বিল চাই</button></div>';
 const FUN = { 0:"আপনার অর্ডার কিচেনের দিকে ছুটছে 🚀", 1:"শেফ রান্না শুরু করেছেন 👨‍🍳🔥", 2:"খাবার তৈরি! ওয়েটার নিয়ে আসছেন 🛎️", 3:"বন অ্যাপেটিট! 😋 ভালো লাগলে আবার অর্ডার দিন" };
 let lastCall = {};
@@ -287,6 +311,7 @@ function renderOrders(){
       + (!dead && FUN[s] ? '<div class="fun">' + FUN[s] + '</div>' : '')
       + '<div style="font-size:13px;color:var(--mut);margin-top:6px">' + (o.items || []).map(i => esc(i.qty) + '× ' + esc(i.name)).join(", ") + '</div>'
       + (!dead && s === 0 && age > 90 ? '<div class="warn">⏳ কিচেনে পৌঁছাতে একটু দেরি হচ্ছে। অনুগ্রহ করে ওয়েটারকে জানান।</div>' : '')
+      + (o.status === "SERVED" ? rateHTML(o) : '')
       + (o.status === "PLACED" ? '<button type="button" class="cx" data-cancel="' + esc(o.id) + '">✕ অর্ডার বাতিল করুন</button>' : '')
       + '</div>';
   }).join("");
@@ -323,6 +348,10 @@ document.addEventListener("click", e => {
     x.qty += Number(qb.getAttribute("data-q")); if(x.qty > 20) x.qty = 20; if(x.qty <= 0) cart.splice(i, 1); renderBar(); openCart(); return; }
   if(t.id === "sendBtn") { sendOrder(); return; }
   if(t.id === "cartX") { $("cartBg").style.display = "none"; return; }
+  const st = t.closest("[data-star]");
+  if(st){ const box = st.parentNode, oid = box.getAttribute("data-rate-order"), n = Number(st.getAttribute("data-star")); starPick[oid] = n;
+    Array.prototype.forEach.call(box.children, b => b.classList.toggle("on", Number(b.getAttribute("data-star")) <= n)); return; }
+  const rs = t.closest("[data-rate-send]"); if(rs){ sendRating(rs.getAttribute("data-rate-send")); return; }
   const cl = t.closest("[data-call]"); if(cl){ callStaff(cl.getAttribute("data-call"), cl); return; }
   const cx = t.closest("[data-cancel]"); if(cx){ cancelOrder(cx.getAttribute("data-cancel")); return; }
   if(t.id === "pickBg") $("pickBg").style.display = "none";

@@ -635,6 +635,25 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      /* ⭐ রেটিং — অর্ডার SERVED হলে ওই কাস্টমার একবারই দিতে পারে (নথির আইডি = অর্ডারের আইডি,
+         তাই দ্বিতীয়বার লেখা update হয়ে যায়, আর update নিষেধ)। শুধু মালিক পড়তে পারে। */
+      match /tableRatings/{ratingId} {
+        allow read: if isRestaurantSeller(restaurantId) || isSuperAdmin();
+        allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['orderId','tableName','stars','comment','customerUid','createdAt'])
+          && request.resource.data.keys().hasAll(['orderId','tableName','stars','customerUid','createdAt'])
+          && ratingId == request.resource.data.orderId
+          && request.resource.data.customerUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.stars is int
+          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+          && request.resource.data.get('comment', '') is string
+          && request.resource.data.get('comment', '').size() <= 300
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tableOrders/$(ratingId)).data.customerUid == request.auth.uid
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tableOrders/$(ratingId)).data.status == 'SERVED';
+        allow update, delete: if false;
+      }
+
       /* 🔔 ওয়েটার ডাকা / বিল চাই — কাস্টমার তৈরি করে, মালিক "হয়েছে" চিহ্ন দেয় (handledAt) */
       match /tableCalls/{callId} {
         allow read: if isSignedIn()
