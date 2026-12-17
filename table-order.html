@@ -80,6 +80,7 @@ input.note, textarea{ width:100%; margin-top:8px; padding:9px 10px; border-radiu
   <button id="themeBtn" type="button" aria-label="থিম বদলান">🌙</button>
   <div id="rName" style="padding-right:100px">…</div>
   <div id="tName"></div>
+  <div id="who" style="font-size:12.5px;color:var(--gold);margin-top:2px"></div>
   <div class="tabs">
     <button class="tab on" id="tabMenu" type="button">🍽️ মেনু</button>
     <button class="tab" id="tabOrd" type="button">📨 আমার অর্ডার <span id="ordBadge"></span></button>
@@ -134,25 +135,47 @@ function fatal(title, text){
   document.body.innerHTML = '<div class="msg" style="padding-top:90px"><b>' + esc(title) + '</b>' + esc(text) + '</div>';
 }
 
+
+/* ---------- লগইন (Google) — অর্ডার কার, কোন কাস্টমারের, তা চেনার জন্য ---------- */
+let myName = "";
+const cartKey = () => "hbCart_" + RID + "_" + TID;
+function isReal(u){ return !!(u && !u.isAnonymous); }
+function onAuth(u){
+  if(isReal(u)){
+    uid = u.uid; myName = String(u.displayName || (u.email || "").split("@")[0] || "কাস্টমার").slice(0, 40);
+    watchOrders();
+  }else{
+    uid = null; myName = "";
+    if(unsubOrders){ try{ unsubOrders(); }catch(e){} unsubOrders = null; }
+    myOrders = []; $("ordBadge").textContent = "";
+  }
+  $("who").textContent = uid ? "👤 " + myName : "";
+  if($("vOrd").style.display !== "none") renderOrders();
+}
+async function ensureLogin(){
+  const u = auth.currentUser;
+  if(isReal(u)){ uid = u.uid; return true; }
+  const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt:"select_account" });
+  try{ const r = await auth.signInWithPopup(p); uid = r.user.uid; return true; }
+  catch(e){
+    const c = e && e.code;
+    if(c === "auth/popup-blocked" || c === "auth/cancelled-popup-request" || c === "auth/operation-not-supported-in-this-environment"){
+      saveCart(); auth.signInWithRedirect(p); return false;
+    }
+    if(c !== "auth/popup-closed-by-user") alert("লগইন হয়নি (" + (c || "unknown") + ")। Chrome-এ লিংকটা খুলে আবার চেষ্টা করুন।");
+    return false;
+  }
+}
+function saveCart(){ try{ localStorage.setItem(cartKey(), JSON.stringify(cart)); }catch(e){} }
+
 /* ---------- শুরু ---------- */
 async function start(){
   if(!RID || !TNAME || !TCODE){ fatal("QR ঠিকমতো পড়া যায়নি", "টেবিলের কার্ডের QR আবার স্ক্যান করুন, অথবা ওয়েটারকে বলুন।"); return; }
   $("tName").textContent = "🪑 টেবিল: " + TNAME;
-  let authErr = null;
-  try{ await auth.authStateReady(); }catch(e){}            // সংরক্ষিত লগইন (থাকলে) আগে ফেরত আসুক
-  async function signIn(){ if(!auth.currentUser) await auth.signInAnonymously(); uid = auth.currentUser.uid; }
-  try{ await signIn(); }catch(e1){
-    authErr = e1;
-    // QR-স্ক্যানারের ভেতরের ব্রাউজারে স্টোরেজ বন্ধ থাকলে এমন হয় — স্টোরেজ ছাড়া (এই পাতা খোলা থাকা পর্যন্ত) আবার চেষ্টা
-    try{ await auth.setPersistence(firebase.auth.Auth.Persistence.NONE); await signIn(); authErr = null; }catch(e2){ authErr = e2; }
-  }
-  if(authErr){
-    console.warn("auth:", authErr && authErr.code, authErr && authErr.message);
-    fatal("সংযোগ হয়নি", "ইন্টারনেট দেখে পাতাটা আবার খুলুন। না হলে লিংকটা Chrome-এ খুলুন।");
-    const m = document.createElement("div"); m.style.cssText = "text-align:center;color:#8a7a5a;font-size:12px;padding:0 20px;word-break:break-all";
-    m.textContent = "কোড: " + ((authErr && authErr.code) || "unknown"); document.body.appendChild(m);
-    return;
-  }
+  try{ auth.useDeviceLanguage(); }catch(e){}
+  auth.getRedirectResult().catch(e => { if(e && e.code && e.code !== "auth/no-auth-event") alert("লগইন হয়নি (" + e.code + ")"); });
+  auth.onAuthStateChanged(onAuth);                       // মেনু দেখতে লগইন লাগে না; অর্ডার/ডাকতে Google লগইন লাগে
+  try{ cart = JSON.parse(localStorage.getItem(cartKey()) || "[]"); if(!Array.isArray(cart)) cart = []; }catch(e){ cart = []; }
   try{
     const r = await db.collection("restaurants").doc(RID).get();
     if(!r.exists || r.data().status === "blocked"){ fatal("রেস্টুরেন্ট পাওয়া যায়নি", "ওয়েটারকে জানান।"); return; }
@@ -164,7 +187,6 @@ async function start(){
   }catch(e){ fatal("মেনু আনা যায়নি", "ইন্টারনেট দেখে পাতাটা আবার খুলুন।"); return; }
   $("loading").style.display = "none";
   renderChips(); renderGrid(); renderBar();
-  watchOrders();
 }
 
 /* ---------- মেনু ---------- */
@@ -222,6 +244,7 @@ function addToCart(f, v, a){
 function cartCount(){ return cart.reduce((s, x) => s + x.qty, 0); }
 function cartTotal(){ return Math.round(cart.reduce((s, x) => s + x.qty * x.unitPrice, 0) * 100) / 100; }
 function renderBar(){
+  saveCart();
   const n = cartCount();
   $("bar").style.display = (n && $("vMenu").style.display !== "none") ? "flex" : "none";
   $("barL").textContent = "🛒 " + n + " টি খাবার";
@@ -232,7 +255,7 @@ function renderBar(){
 function openCart(){
   if(!cart.length){ $("cartBg").style.display = "none"; return; }
   const keepNote = $("custNote") ? $("custNote").value : "";
-  $("cartSheet").innerHTML = '<h3>🛒 আপনার অর্ডার — টেবিল ' + esc(TNAME) + '</h3>'
+  $("cartSheet").innerHTML = '<h3>🛒 আপনার অর্ডার — টেবিল ' + esc(TNAME) + '</h3>' + (uid ? '<div style="font-size:12.5px;color:var(--mut)">👤 ' + esc(myName) + '</div>' : '<div style="font-size:12.5px;color:var(--mut)">অর্ডার পাঠাতে Google লগইন লাগবে</div>')
     + cart.map((x, i) => '<div class="ci"><div class="r"><span>' + esc(x.name) + '</span><span>' + money(x.qty * x.unitPrice) + '</span></div>'
       + ((x.variant || x.addons.length) ? '<small>' + esc([x.variant].concat(x.addons).filter(Boolean).join(" · ")) + '</small>' : '')
       + '<div class="qty"><button type="button" data-q="-1" data-i="' + i + '">−</button><b>' + x.qty + '</b><button type="button" data-q="1" data-i="' + i + '">+</button></div>'
@@ -240,12 +263,13 @@ function openCart(){
     + '<textarea id="custNote" rows="2" maxlength="300" placeholder="পুরো অর্ডারের জন্য কিছু বলার থাকলে লিখুন"></textarea>'
     + '<div class="ci r" style="border:0;font-size:17px;margin-top:6px"><span>মোট</span><span>' + money(cartTotal()) + '</span></div>'
     + '<div style="font-size:12px;color:var(--mut)">বিল কাউন্টারে দেবেন। সব রাউন্ড এক বিলে আসবে।</div>'
-    + '<button type="button" class="btn" id="sendBtn">✅ অর্ডার পাঠান</button><button type="button" class="btn ghost" id="cartX">আরও খাবার দেখি</button>';
+    + '<button type="button" class="btn" id="sendBtn">' + (uid ? "✅ অর্ডার পাঠান" : "🔵 লগইন করে অর্ডার পাঠান") + '</button><button type="button" class="btn ghost" id="cartX">আরও খাবার দেখি</button>';
   $("cartBg").style.display = "block";
   if(keepNote) $("custNote").value = keepNote;
 }
 async function sendOrder(){
   if(placing || !cart.length) return;
+  if(!isReal(auth.currentUser)){ if(!(await ensureLogin())) return; }
   const btn = $("sendBtn"); placing = true; btn.disabled = true; btn.textContent = "পাঠানো হচ্ছে…";
   const cn = $("custNote"); const customerNote = cn ? cn.value.trim().slice(0, 300) : "";
   const col = db.collection("restaurants").doc(RID).collection("tableOrders");
@@ -254,12 +278,12 @@ async function sendOrder(){
   const data = {
     tableId:TID, tableName:TNAME, tableCode:TCODE, round:Math.min(round, 99),
     items:cart.map(x => ({ id:x.id, name:x.name, qty:x.qty, unitPrice:x.unitPrice, selection:{ variant:x.variant, addons:x.addons }, note:x.note })),
-    customerNote, total:cartTotal(), status:"PLACED", customerUid:uid,
+    customerNote, customerName:myName, total:cartTotal(), status:"PLACED", customerUid:uid,
     createdAt:firebase.firestore.FieldValue.serverTimestamp()
   };
   try{
     await col.doc(pendingId).set(data);
-    pendingId = null; cart = []; renderBar();
+    pendingId = null; cart = []; renderBar(); saveCart();
     $("cartBg").style.display = "none"; showTab("ord");
   }catch(e){
     console.warn("order:", e && e.code, e && e.message);
@@ -311,6 +335,7 @@ const CALLS = '<div class="calls"><button type="button" data-call="waiter">🔔 
 const FUN = { 0:"আপনার অর্ডার কিচেনের দিকে ছুটছে 🚀", 1:"শেফ রান্না শুরু করেছেন 👨‍🍳🔥", 2:"খাবার তৈরি! ওয়েটার নিয়ে আসছেন 🛎️", 3:"বন অ্যাপেটিট! 😋 ভালো লাগলে আবার অর্ডার দিন" };
 let lastCall = {};
 async function callStaff(kind, btn){
+  if(!isReal(auth.currentUser)){ if(!(await ensureLogin())) return; }
   if(Date.now() - (lastCall[kind] || 0) < 45000){ alert("একটু আগেই জানানো হয়েছে — ওয়েটার আসছেন।"); return; }
   btn.disabled = true;
   try{
@@ -324,6 +349,8 @@ async function callStaff(kind, btn){
   btn.disabled = false;
 }
 function renderOrders(){
+  if(!uid){ $("vOrd").innerHTML = '<div class="msg"><b>আপনার অর্ডার দেখতে লগইন করুন</b>একই টেবিলে একাধিক কাস্টমার থাকলে প্রত্যেকের অর্ডার আলাদা থাকে — Google দিয়ে লগইন করলে আপনারটা ফিরে পাবেন।'
+    + '<button type="button" class="btn" data-login="1">🔵 Google দিয়ে লগইন</button></div>'; return; }
   if(!myOrders.length){ $("vOrd").innerHTML = CALLS + '<div class="msg"><b>এখনো অর্ডার নেই</b>মেনু থেকে খাবার বেছে অর্ডার পাঠান।</div>'; return; }
   const names = ["📨 পাঠানো হয়েছে", "🍳 রান্না হচ্ছে", "✅ রেডি", "🛎️ পরিবেশিত"];
   $("vOrd").innerHTML = CALLS + myOrders.slice().reverse().map(o => {
@@ -377,6 +404,7 @@ document.addEventListener("click", e => {
   if(st){ const box = st.parentNode, oid = box.getAttribute("data-rate-order"), n = Number(st.getAttribute("data-star")); starPick[oid] = n;
     Array.prototype.forEach.call(box.children, b => b.classList.toggle("on", Number(b.getAttribute("data-star")) <= n)); return; }
   const rs = t.closest("[data-rate-send]"); if(rs){ sendRating(rs.getAttribute("data-rate-send")); return; }
+  if(t.closest && t.closest("[data-login]")){ ensureLogin(); return; }
   const gl = t.closest("[data-go]"); if(gl){ $("drBg").style.display = "none"; showTab(gl.getAttribute("data-go")); return; }
   const cl = t.closest("[data-call]"); if(cl){ callStaff(cl.getAttribute("data-call"), cl); return; }
   if(t.id === "drX" || t.id === "drBg") { $("drBg").style.display = "none"; return; }

@@ -3,6 +3,12 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() { return request.auth != null; }
+    // টেবিল-অর্ডারের কাস্টমার: নামহীন (anonymous) নয় — যাচাই-করা Google একাউন্ট
+    function isGoogleCustomer() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
     function isSuperAdmin() {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/superadmins/$(request.auth.uid));
@@ -596,9 +602,9 @@ service cloud.firestore {
                     && (isRestaurantSeller(restaurantId) || isSuperAdmin()
                         || resource.data.customerUid == request.auth.uid);
 
-        allow create: if isSignedIn()
+        allow create: if isGoogleCustomer()
           && request.resource.data.keys().hasOnly(['tableId','tableName','tableCode','round','items',
-                                                   'customerNote','total','status','customerUid','createdAt'])
+                                                   'customerNote','customerName','total','status','customerUid','createdAt'])
           && request.resource.data.keys().hasAll(['tableId','tableName','tableCode','round','items',
                                                   'total','status','customerUid','createdAt'])
           && request.resource.data.customerUid == request.auth.uid
@@ -608,7 +614,9 @@ service cloud.firestore {
           && request.resource.data.items.size() >= 1
           && request.resource.data.items.size() <= 30
           && request.resource.data.total is number
-          && request.resource.data.total >= 0
+          && request.resource.data.total >= 0 && request.resource.data.total <= 100000
+          && request.resource.data.get('customerName', '') is string
+          && request.resource.data.get('customerName', '').size() <= 40
           && request.resource.data.round is int
           && request.resource.data.round >= 1 && request.resource.data.round <= 99
           && request.resource.data.get('customerNote', '') is string
@@ -639,7 +647,7 @@ service cloud.firestore {
          তাই দ্বিতীয়বার লেখা update হয়ে যায়, আর update নিষেধ)। শুধু মালিক পড়তে পারে। */
       match /tableRatings/{ratingId} {
         allow read: if isRestaurantSeller(restaurantId) || isSuperAdmin();
-        allow create: if isSignedIn()
+        allow create: if isGoogleCustomer()
           && request.resource.data.keys().hasOnly(['orderId','tableName','stars','comment','customerUid','createdAt'])
           && request.resource.data.keys().hasAll(['orderId','tableName','stars','customerUid','createdAt'])
           && ratingId == request.resource.data.orderId
@@ -659,7 +667,7 @@ service cloud.firestore {
         allow read: if isSignedIn()
                     && (isRestaurantSeller(restaurantId) || isSuperAdmin()
                         || resource.data.customerUid == request.auth.uid);
-        allow create: if isSignedIn()
+        allow create: if isGoogleCustomer()
           && request.resource.data.keys().hasOnly(['tableId','tableName','tableCode','kind','customerUid','createdAt','handledAt'])
           && request.resource.data.keys().hasAll(['tableId','tableName','tableCode','kind','customerUid','createdAt','handledAt'])
           && request.resource.data.kind in ['waiter', 'bill', 'water', 'drink']

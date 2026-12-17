@@ -2139,6 +2139,7 @@ async function tblProcess(id, manual){
     }
     o.subtotal = o.items.reduce((s,x)=>s + x.unitPrice*x.qty, 0); o.tax = o.subtotal*.15; o.total = o.subtotal + o.tax;
     o.tOrders[id] = "MERGED"; o.source = o.source || "Customer QR";
+    (o.tNames = o.tNames || {})[id] = String(d.customerName||"").slice(0,40);
     saveOrders(orders); renderOrderHistory();
   }
   if(o.tOrders[id] === "PRINTED"){ ref.update({ status:"PRINTED", printedAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); return; }
@@ -2146,8 +2147,8 @@ async function tblProcess(id, manual){
   // শুধু এই রাউন্ডের খাবারের KOT
   const kotItems = v.items.map(i=>({ ...i, name:i.name + (i.note ? " (" + i.note + ")" : "") }));
   const lines = makeKOT(o, kotItems).replace("KITCHEN KOT", "KITCHEN KOT - QR R" + (d.round||1)).split("\n");
-  const cn = String(d.customerNote||"").trim();
-  if(cn){ const last = lines.pop(); lines.push("NOTE: " + cn.slice(0,200)); lines.push(last); }
+  const cn = String(d.customerNote||"").trim(), who = String(d.customerName||"").trim().slice(0,40);
+  { const last = lines.pop(); if(who) lines.push("BY: " + who); if(cn) lines.push("NOTE: " + cn.slice(0,200)); lines.push(last); }
   const ok = await autoPrint("kitchen", lines.join("\n"), o.orderNo);
   const fresh = getOrders(), o2 = fresh.find(x=>x.orderNo === o.orderNo) || o;
   if(ok){
@@ -2189,7 +2190,8 @@ function tblMark(no, status){
 function tblRowBtns(o){
   if(!o || !o.tOrders) return "";
   const v = Object.values(o.tOrders);
-  return (v.includes("PRINTED") ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'READY\')">✅ Ready</button>' : '')
+  const names = [...new Set(Object.values(o.tNames||{}).filter(Boolean))].map(x=>String(x).replace(/[<>&"']/g,""));
+  return (names.length ? '<small style="color:var(--muted)">👤 ' + names.join(", ") + '</small> ' : '') + (v.includes("PRINTED") ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'READY\')">✅ Ready</button>' : '')
        + ((v.includes("PRINTED") || v.includes("READY")) ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'SERVED\')">🛎️ Served</button>' : '');
 }
 window.tblMark = tblMark;
