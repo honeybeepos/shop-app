@@ -2972,7 +2972,7 @@
       <div class="googleLoginBtn" id="sfiGoogleLoginBtn">🔵 Google দিয়ে লগইন</div>
     </div>
     <!-- ⭐ Saved Flights — Phase 2 -->
-    <button id="sfiSavedToggleBtn" class="card" style="width:100%; text-align:left; cursor:pointer; font-family:inherit; display:flex; align-items:center; gap:10px; margin-bottom:12px; border:none;">
+    <button id="sfiSavedToggleBtn" class="card" style="color:#fff8e8; width:100%; text-align:left; cursor:pointer; font-family:inherit; display:flex; align-items:center; gap:10px; margin-bottom:12px; border:none;">
       <span style="font-size:18px;">⭐</span>
       <span style="flex:1; text-align:left; font-weight:800; font-size:12.5px;">সেভ করা ফ্লাইট</span>
       <span style="color:var(--muted); font-size:14px;">›</span>
@@ -11760,13 +11760,70 @@ async function sfiHandleSearch(){
 }
 $("sfiSearchBtn") && $("sfiSearchBtn").addEventListener("click", sfiHandleSearch);
 
+// 📅 তারিখ, কাউন্টডাউন ও রিমাইন্ডার
+const SFI_TZ = {};
+"Asia/Dhaka:DAC CGP ZYL CXB JSR RJH SPD BZL|Asia/Riyadh:RUH JED DMM MED TIF AHB|Asia/Dubai:DXB AUH SHJ|Asia/Muscat:MCT SLL|Asia/Qatar:DOH|Asia/Kuwait:KWI|Asia/Bahrain:BAH|Asia/Kolkata:CCU DEL BOM MAA|Asia/Kuala_Lumpur:KUL|Asia/Singapore:SIN|Asia/Bangkok:BKK DMK|Europe/London:LHR MAN|Europe/Istanbul:IST|Europe/Rome:FCO MXP|America/Toronto:YYZ|America/New_York:JFK"
+  .split("|").forEach(g=>{ const [z,c]=g.split(":"); c.split(" ").forEach(a=>SFI_TZ[a]=z); });
+function sfiParts(ms, zone){
+  const o={}; new Intl.DateTimeFormat("en-CA",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(ms).forEach(p=>o[p.type]=p.value);
+  return o;
+}
+// বিমানবন্দরের স্থানীয় সময় → আসল মুহূর্ত (অচেনা বিমানবন্দর হলে null, আন্দাজ করা হয় না)
+function sfiDepMs(f){
+  const zone=SFI_TZ[f.departureIata], m=String(f.scheduledDeparture||"").match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/);
+  if(!zone||!m) return null;
+  const wall=Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5]), p=sfiParts(wall,zone);
+  return wall-(Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute)-wall);
+}
+function sfiDayDiff(dateStr, iata){
+  if(!dateStr) return null;
+  const p=sfiParts(Date.now(), SFI_TZ[iata]);
+  return Math.round((Date.parse(String(dateStr).slice(0,10))-Date.parse(`${p.year}-${p.month}-${p.day}`))/86400000);
+}
+function sfiDayLabel(dateStr, iata){
+  const d=sfiDayDiff(dateStr,iata);
+  if(d===null||isNaN(d)) return "তারিখ জানা নেই";
+  const date=new Date(String(dateStr).slice(0,10)+"T00:00:00Z").toLocaleDateString("bn-BD",{timeZone:"UTC",day:"numeric",month:"long",weekday:"long"});
+  const word={"-1":"গতকাল","0":"আজ","1":"আগামীকাল"}[d];
+  return (word?word+" · ":"")+date;
+}
+function sfiDayHtml(f){
+  const date=f.scheduledDeparture||f.flightDate;
+  return `<div style="font-weight:800; font-size:14px; color:${sfiDayDiff(date,f.departureIata)===0?"var(--amber)":"#fff8e8"};">${sfiDayLabel(date,f.departureIata)}</div>
+  <div style="font-weight:800; font-size:13px;">ছাড়বে: ${sfiFmtTime(f.scheduledDeparture)}</div>`;
+}
+function sfiCountdownText(f){
+  if(["cancelled","diverted","departed","in_air","approaching","landed"].includes(f.stage)) return "";
+  const ms=sfiDepMs(f); if(ms===null) return "";
+  const min=Math.ceil((ms-Date.now())/60000);
+  if(min<=0) return "⏱️ নির্ধারিত সময় পার হয়েছে";
+  const h=Math.floor(min/60);
+  return `⏳ ছাড়তে বাকি ${h?h.toLocaleString("bn-BD")+" ঘণ্টা ":""}${(min%60).toLocaleString("bn-BD")} মিনিট`+(f.isDelayed?" (নির্ধারিত সময় অনুযায়ী)":"");
+}
+function sfiShowSchedule(f){
+  let box=$("sfiScheduleBox");
+  if(!box){ box=document.createElement("div"); box.id="sfiScheduleBox"; box.style.marginBottom="10px"; $("sfiDetailCard").prepend(box); }
+  const ms=sfiDepMs(f);
+  let link="";
+  if(ms!==null && ms-3*3600000>Date.now()){
+    const z=t=>new Date(t).toISOString().replace(/[-:]|\.\d{3}/g,"");
+    const title=encodeURIComponent(`✈️ ${f.flightNumber} ${f.departureIata}→${f.arrivalIata} (৩ ঘণ্টা পরে ছাড়বে)`);
+    link=`<a href="https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${z(ms-3*3600000)}/${z(ms)}" target="_blank" rel="noopener" style="display:inline-block; margin-top:8px; padding:8px 12px; border-radius:10px; background:var(--amber); color:var(--bg1); font-weight:800; font-size:12px; text-decoration:none;">🔔 ক্যালেন্ডারে রিমাইন্ডার দিন</a>`;
+  }
+  box.innerHTML=sfiDayHtml(f)+`<div id="sfiCountdown" style="font-size:13px; margin-top:4px;">${sfiCountdownText(f)}</div>`+link;
+}
+setInterval(()=>{ const el=$("sfiCountdown"); if(el&&__sfiCurrentFlight) el.textContent=sfiCountdownText(__sfiCurrentFlight); },30000);
+
 function sfiRenderList(flights){
+  const rank=f=>{ const d=sfiDayDiff(f.scheduledDeparture||f.flightDate,f.departureIata); return d===null||isNaN(d)?999:d>=0?d:100-d; };
+  flights.sort((a,b)=>rank(a)-rank(b)||String(a.scheduledDeparture||"").localeCompare(String(b.scheduledDeparture||"")));
   const listEl = $("sfiResultsList");
   listEl.innerHTML = flights.map((f, idx)=>{
     const meta = SFI_STATUS_META[f.status] || SFI_STATUS_META.unknown;
-    return `<button type="button" class="card sfiListItem" data-idx="${idx}" style="width:100%; text-align:left; cursor:pointer; font-family:inherit; display:flex; align-items:center; gap:10px; margin-bottom:8px; border:none;">
+    return `<button type="button" class="card sfiListItem" data-idx="${idx}" style="color:#fff8e8; width:100%; text-align:left; cursor:pointer; font-family:inherit; display:flex; align-items:center; gap:10px; margin-bottom:8px; border:none;">
       <div style="font-size:20px;">✈️</div>
       <div style="flex:1;">
+        ${sfiDayHtml(f)}
         <div style="font-weight:800; font-size:13px;">${escapeHtml(f.flightNumber || "—")} <span style="color:var(--muted); font-weight:600; font-size:11.5px;">${escapeHtml(f.airline || "")}</span></div>
         <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">${escapeHtml(f.departureIata || "—")} → ${escapeHtml(f.arrivalIata || "—")}</div>
       </div>
@@ -11807,6 +11864,7 @@ function sfiStartAutoRefresh(){
 function sfiRenderDetail(flight, cameFromList){
   __sfiCurrentFlight = flight;
   __sfiCameFromList = cameFromList;
+  sfiShowSchedule(flight);
   sfiRefreshSaveTrackBtnState(flight);
   $("sfiResultsList").innerHTML = "";
   $("sfiBackToListBtn").style.display = cameFromList ? "block" : "none";
@@ -11943,11 +12001,11 @@ async function sfiLoadSavedList(){
     listEl.innerHTML = snap.docs.map((doc)=>{
       const d = doc.data();
       const meta = SFI_STATUS_META[d.lastKnownStatus || "unknown"] || SFI_STATUS_META.unknown;
-      return `<div class="card sfiSavedItem" data-id="${escapeHtml(doc.id)}" data-fn="${escapeHtml(d.flightNumber || "")}" data-fd="${escapeHtml(d.flightDate || "")}" style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+      return `<div class="card sfiSavedItem" data-id="${escapeHtml(doc.id)}" data-fn="${escapeHtml(d.flightNumber || "")}" data-fd="${escapeHtml(d.flightDate || "")}" style="color:#fff8e8; display:flex; align-items:center; gap:10px; margin-bottom:8px;">
         <div style="font-size:20px;">✈️</div>
         <div style="flex:1; cursor:pointer;" class="sfiSavedItemView">
           <div style="font-weight:800; font-size:13px;">${escapeHtml(d.flightNumber || "—")} <span style="color:var(--muted); font-weight:600; font-size:11.5px;">${escapeHtml(d.airline || "")}</span></div>
-          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escapeHtml(d.departureIata || "—")} → ${escapeHtml(d.arrivalIata || "—")} · ${escapeHtml(d.flightDate || "")}</div>
+          <div style="font-size:11px; color:var(--muted); margin-top:2px;">${escapeHtml(d.departureIata || "—")} → ${escapeHtml(d.arrivalIata || "—")} · ${sfiDayLabel(d.flightDate, d.departureIata)}</div>
         </div>
         <div style="padding:4px 10px; border-radius:14px; font-size:10px; font-weight:800; color:#fff; background:${meta.color};">${d.trackingEnabled ? "🔔 " : ""}${meta.label}</div>
         <span class="sfiSavedItemRemove" style="font-size:16px; color:var(--muted); cursor:pointer; padding:4px;">🗑️</span>
