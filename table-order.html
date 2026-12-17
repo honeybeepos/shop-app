@@ -55,6 +55,10 @@ input.note, textarea{ width:100%; margin-top:8px; padding:9px 10px; border-radiu
 .msg{ padding:34px 22px; text-align:center; color:var(--mut); line-height:1.6; }
 .msg b{ display:block; color:var(--gold); font-size:19px; margin-bottom:8px; }
 .warn{ margin-top:8px; font-size:12.5px; color:#fdba74; background:rgba(251,146,60,.12); border-radius:10px; padding:8px 10px; }
+.calls{ display:flex; gap:10px; padding:12px 14px 0; }
+.calls button{ flex:1; padding:12px 6px; border-radius:14px; border:1.5px solid var(--amber); background:rgba(255,183,3,.12); color:var(--gold); font-weight:800; font-size:14px; }
+.calls button:disabled{ opacity:.5; }
+.fun{ margin-top:6px; font-size:13px; color:var(--gold); }
 .cx{ margin-top:8px; background:transparent; border:1px solid rgba(248,113,113,.55); color:#fca5a5; border-radius:10px; padding:7px 12px; font-weight:800; font-size:12.5px; }
 </style>
 </head>
@@ -254,17 +258,34 @@ function watchOrders(){
     }, e => console.warn("orders listen:", e && e.code));
 }
 const STEP = { PLACED:0, PRINT_FAILED:0, PRINTED:1, READY:2, SERVED:3 };
+const CALLS = '<div class="calls"><button type="button" data-call="waiter">🔔 ওয়েটার ডাকুন</button><button type="button" data-call="bill">🧾 বিল চাই</button></div>';
+const FUN = { 0:"আপনার অর্ডার কিচেনের দিকে ছুটছে 🚀", 1:"শেফ রান্না শুরু করেছেন 👨‍🍳🔥", 2:"খাবার তৈরি! ওয়েটার নিয়ে আসছেন 🛎️", 3:"বন অ্যাপেটিট! 😋 ভালো লাগলে আবার অর্ডার দিন" };
+let lastCall = {};
+async function callStaff(kind, btn){
+  if(Date.now() - (lastCall[kind] || 0) < 45000){ alert("একটু আগেই জানানো হয়েছে — ওয়েটার আসছেন।"); return; }
+  btn.disabled = true;
+  try{
+    await db.collection("restaurants").doc(RID).collection("tableCalls").add({
+      tableId:TID, tableName:TNAME, tableCode:TCODE, kind, customerUid:uid, handledAt:null,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    lastCall[kind] = Date.now();
+    alert(kind === "bill" ? "🧾 বিলের জন্য জানানো হয়েছে।" : "🔔 ওয়েটারকে জানানো হয়েছে।");
+  }catch(e){ alert("জানানো যায়নি — ইন্টারনেট দেখুন, অথবা হাত তুলে ওয়েটারকে ডাকুন।"); }
+  btn.disabled = false;
+}
 function renderOrders(){
-  if(!myOrders.length){ $("vOrd").innerHTML = '<div class="msg"><b>এখনো অর্ডার নেই</b>মেনু থেকে খাবার বেছে অর্ডার পাঠান।</div>'; return; }
+  if(!myOrders.length){ $("vOrd").innerHTML = CALLS + '<div class="msg"><b>এখনো অর্ডার নেই</b>মেনু থেকে খাবার বেছে অর্ডার পাঠান।</div>'; return; }
   const names = ["📨 পাঠানো হয়েছে", "🍳 রান্না হচ্ছে", "✅ রেডি", "🛎️ পরিবেশিত"];
-  $("vOrd").innerHTML = myOrders.slice().reverse().map(o => {
+  $("vOrd").innerHTML = CALLS + myOrders.slice().reverse().map(o => {
     const dead = o.status === "CANCELLED" || o.status === "REJECTED";
     const s = STEP[o.status];
     const age = o.createdAt && o.createdAt.seconds ? Date.now() / 1000 - o.createdAt.seconds : 0;
     return '<div class="ord"><div class="h"><span>রাউন্ড ' + esc(o.round) + '</span><span>' + money(o.total) + '</span></div>'
       + (dead ? '<div class="warn" style="color:#fca5a5">' + (o.status === "CANCELLED" ? "❌ অর্ডার বাতিল হয়েছে" : "⚠️ অর্ডারটা নেওয়া যায়নি — ওয়েটারকে জানান") + '</div>'
         : '<div class="steps">' + names.map((n, i) => '<div class="st' + (i <= s ? ' done' : '') + '"><span>' + n.split(" ")[0] + '</span>' + n.split(" ").slice(1).join(" ") + '</div>').join("") + '</div>')
-      + '<div style="font-size:13px;color:var(--mut)">' + (o.items || []).map(i => esc(i.qty) + '× ' + esc(i.name)).join(", ") + '</div>'
+      + (!dead && FUN[s] ? '<div class="fun">' + FUN[s] + '</div>' : '')
+      + '<div style="font-size:13px;color:var(--mut);margin-top:6px">' + (o.items || []).map(i => esc(i.qty) + '× ' + esc(i.name)).join(", ") + '</div>'
       + (!dead && s === 0 && age > 90 ? '<div class="warn">⏳ কিচেনে পৌঁছাতে একটু দেরি হচ্ছে। অনুগ্রহ করে ওয়েটারকে জানান।</div>' : '')
       + (o.status === "PLACED" ? '<button type="button" class="cx" data-cancel="' + esc(o.id) + '">✕ অর্ডার বাতিল করুন</button>' : '')
       + '</div>';
@@ -302,6 +323,7 @@ document.addEventListener("click", e => {
     x.qty += Number(qb.getAttribute("data-q")); if(x.qty > 20) x.qty = 20; if(x.qty <= 0) cart.splice(i, 1); renderBar(); openCart(); return; }
   if(t.id === "sendBtn") { sendOrder(); return; }
   if(t.id === "cartX") { $("cartBg").style.display = "none"; return; }
+  const cl = t.closest("[data-call]"); if(cl){ callStaff(cl.getAttribute("data-call"), cl); return; }
   const cx = t.closest("[data-cancel]"); if(cx){ cancelOrder(cx.getAttribute("data-cancel")); return; }
   if(t.id === "pickBg") $("pickBg").style.display = "none";
   if(t.id === "cartBg") $("cartBg").style.display = "none";

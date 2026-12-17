@@ -635,6 +635,28 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      /* 🔔 ওয়েটার ডাকা / বিল চাই — কাস্টমার তৈরি করে, মালিক "হয়েছে" চিহ্ন দেয় (handledAt) */
+      match /tableCalls/{callId} {
+        allow read: if isSignedIn()
+                    && (isRestaurantSeller(restaurantId) || isSuperAdmin()
+                        || resource.data.customerUid == request.auth.uid);
+        allow create: if isSignedIn()
+          && request.resource.data.keys().hasOnly(['tableId','tableName','tableCode','kind','customerUid','createdAt','handledAt'])
+          && request.resource.data.keys().hasAll(['tableId','tableName','tableCode','kind','customerUid','createdAt','handledAt'])
+          && request.resource.data.kind in ['waiter', 'bill']
+          && request.resource.data.customerUid == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.handledAt == null
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)).data.get('status', 'active') != 'blocked'
+          && exists(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId))
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.active == true
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.code == request.resource.data.tableCode
+          && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tables/$(request.resource.data.tableId)).data.name == request.resource.data.tableName;
+        allow update: if isRestaurantSeller(restaurantId)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['handledAt']);
+        allow delete: if false;
+      }
+
       /* ☁️ ক্যাশিয়ারের অর্ডার/বিল (দোকানে বসে নেওয়া) — শুধু রেস্টুরেন্ট নিজে।
          গ্রাহক বা অন্য কেউ পড়তেও পারেন না। */
       match /bills/{billId} {

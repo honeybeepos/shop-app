@@ -1038,7 +1038,7 @@ function getNewKitchenItems(o){
 function markSentItems(o){o.sentItems=JSON.parse(JSON.stringify(o.items));}
 function renderOrderHistory(){
   const el=document.querySelector("#orders .orders");if(!el)return;const orders=getOrders();
-  el.innerHTML=orders.length?orders.slice(0,30).map(o=>`<div class="order-row"><div><b>#${o.orderNo}</b> · ${o.type}<br><small>${o.source} · ${o.items.reduce((s,i)=>s+i.qty,0)} items · ${money(o.total)}</small></div><div style="display:flex;gap:6px;align-items:center"><span class="badge ${o.status==="READY"?"ready":o.paymentStatus==="PAID"?"paid":"prep"}">${o.status}</span><button class="btn" onclick="viewOrder(${o.orderNo})">View</button></div></div>`).join(""):`<div style="color:var(--muted)">No orders yet.</div>`;
+  el.innerHTML=orders.length?orders.slice(0,30).map(o=>`<div class="order-row"><div><b>#${o.orderNo}</b> · ${o.type}<br><small>${o.source} · ${o.items.reduce((s,i)=>s+i.qty,0)} items · ${money(o.total)}</small></div><div style="display:flex;gap:6px;align-items:center"><span class="badge ${o.status==="READY"?"ready":o.paymentStatus==="PAID"?"paid":"prep"}">${o.status}</span>${tblRowBtns(o)}<button class="btn" onclick="viewOrder(${o.orderNo})">View</button></div></div>`).join(""):`<div style="color:var(--muted)">No orders yet.</div>`;
 }
 function viewOrder(no){
   const o=getOrders().find(x=>x.orderNo===no);if(!o)return;
@@ -1106,7 +1106,7 @@ async function confirmCashPayment(){
   if(!paymentOrder)return;
   const paid=Math.max(0,Number(document.getElementById("payAmount").value)||0);
   if(paid<paymentOrder.total)return alert(`পুরো টাকা দেওয়া হয়নি।\nTotal: ${money(paymentOrder.total)}\nDue: ${money(paymentOrder.total-paid)}`);
-  paymentOrder.paid=paid;paymentOrder.change=paid-paymentOrder.total;paymentOrder.due=0;paymentOrder.paymentStatus="PAID";paymentOrder.status="CLOSED";paymentOrder.closedAt=new Date().toISOString();
+  paymentOrder.paid=paid;paymentOrder.change=paid-paymentOrder.total;paymentOrder.due=0;paymentOrder.paymentStatus="PAID";paymentOrder.status="CLOSED";paymentOrder.closedAt=new Date().toISOString();tblPush(paymentOrder,"SERVED");
   const orders=getOrders().filter(x=>x.orderNo!==paymentOrder.orderNo);orders.unshift(paymentOrder);saveOrders(orders);renderOrderHistory();
   const ok=await autoPrint("cash",makeReceipt(paymentOrder),paymentOrder.orderNo);
   if(ok){alert(`Payment Confirmed\nTotal: ${money(paymentOrder.total)}\nPaid: ${money(paid)}\nReturn: ${money(paymentOrder.change)}`);closePaymentCounter();}
@@ -1115,7 +1115,7 @@ function payPrint(){openPaymentCounter(Number(document.getElementById("orderNo")
 function markReady(){
   const no=Number(document.getElementById("orderNo").textContent),orders=getOrders(),o=orders.find(x=>x.orderNo===no);
   if(!o)return alert("Order আগে Kitchen-এ পাঠান।");
-  o.status="READY";o.kitchenStatus="READY";saveOrders(orders);renderOrderHistory();
+  o.status="READY";o.kitchenStatus="READY";tblPush(o,"READY");saveOrders(orders);renderOrderHistory();
   alert(`Order #${no} ready — Kitchen থেকে মুখে “${no} ready” বলা হবে।`);
 }
 let restaurantTables = ['T01','T02','T03','T04','T05','T06','T07','T08'];
@@ -1996,6 +1996,7 @@ auth.onAuthStateChanged(async function(user){
     document.getElementById("rpGate").style.display = "none";
     init();
     tblStart();         // 🪑 টেবিল-অর্ডার শোনা + অটো-প্রিন্ট (ধাপ ৪)
+    tblCallsStart();    // 🔔 ওয়েটার ডাকা/বিল চাই (ধাপ ৭)
   }catch(e){
     console.error(e);
     rpGateMsg("খোলা যাচ্ছে না",
@@ -2126,7 +2127,7 @@ async function tblProcess(id, manual){
       if(sd) sd.qty += it.qty; else o2.sentItems.push({ id:it.id, name:it.name, qty:it.qty, unitPrice:it.unitPrice, selection:it.selection });
     }
     (o2.tOrders = o2.tOrders || {})[id] = "PRINTED";
-    if(o2.status === "NEW") o2.status = "PREPARING";
+    if(o2.status !== "CLOSED") o2.status = "PREPARING";   // নতুন রাউন্ড এলে আবার "রান্না হচ্ছে"
     o2.kitchenStatus = "PRINTED";
     if(!fresh.includes(o2)) fresh.unshift(o2);
     saveOrders(fresh); renderOrderHistory();
@@ -2138,6 +2139,50 @@ async function tblProcess(id, manual){
   }
 }
 
+/* ✅/🛎️ কাস্টমারের স্ক্রিনে অবস্থা পাঠানো (ধাপ ৫): POS-এ Ready/Served চাপলে সংশ্লিষ্ট tableOrders বদলায় */
+function tblPush(o, status){
+  if(!o || !o.tOrders || !RP.uid) return false;
+  const ts = firebase.firestore.FieldValue.serverTimestamp(); let ch = false;
+  for(const id in o.tOrders){
+    const cur = o.tOrders[id];
+    if(status === "READY" && cur === "PRINTED"){ toCol().doc(id).update({ status:"READY", readyAt:ts }).catch(()=>{}); o.tOrders[id] = "READY"; ch = true; }
+    else if(status === "SERVED" && (cur === "READY" || cur === "PRINTED")){ toCol().doc(id).update({ status:"SERVED", servedAt:ts }).catch(()=>{}); o.tOrders[id] = "SERVED"; ch = true; }
+  }
+  return ch;
+}
+function tblMark(no, status){
+  const orders = getOrders(), o = orders.find(x=>Number(x.orderNo) === Number(no)); if(!o) return;
+  if(!tblPush(o, status)) return;
+  if(status === "READY"){ o.status = "READY"; o.kitchenStatus = "READY"; }
+  saveOrders(orders); renderOrderHistory();
+  toastRP(status === "READY" ? "✅ #" + no + " রেডি — কাস্টমারের স্ক্রিনে গেছে" : "🛎️ #" + no + " পরিবেশিত");
+}
+function tblRowBtns(o){
+  if(!o || !o.tOrders) return "";
+  const v = Object.values(o.tOrders);
+  return (v.includes("PRINTED") ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'READY\')">✅ Ready</button>' : '')
+       + ((v.includes("PRINTED") || v.includes("READY")) ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'SERVED\')">🛎️ Served</button>' : '');
+}
+window.tblMark = tblMark;
+
+/* 🔔 ওয়েটার ডাকা / বিল চাই (ধাপ ৭) */
+function tblBeep(){
+  try{ const A = window.AudioContext || window.webkitAudioContext; if(!A) return; const c = new A(), o = c.createOscillator(), g = c.createGain();
+    o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); setTimeout(()=>{ o.stop(); c.close(); }, 350); }catch(e){}
+}
+let TOcallsUnsub = null;
+function tblCallsStart(){
+  if(!RP.uid) return; if(TOcallsUnsub){ try{ TOcallsUnsub(); }catch(e){} }
+  TOcallsUnsub = db.collection("restaurants").doc(RP.uid).collection("tableCalls").where("handledAt","==",null).onSnapshot(snap=>{
+    snap.docChanges().forEach(ch=>{
+      const id = "call_" + ch.doc.id, d = ch.doc.data();
+      if(ch.type === "removed"){ delete TO.alerts[id]; return; }
+      if(!TO.alerts[id]){ TO.alerts[id] = { kind:"CALL", what:d.kind, table:d.tableName, callId:ch.doc.id }; if(ch.type === "added") tblBeep(); }
+    });
+    tblRenderAlerts();
+  }, e=>console.warn("tableCalls listen:", e && e.code));
+}
+
 function tblRenderAlerts(){
   let box = document.getElementById("toAlerts");
   const ids = Object.keys(TO.alerts);
@@ -2146,14 +2191,25 @@ function tblRenderAlerts(){
     box.style.cssText = "position:fixed;top:8px;right:8px;z-index:99998;max-width:min(94vw,360px);display:flex;flex-direction:column;gap:8px";
     document.body.appendChild(box);
   }
+  const clean = v => String(v == null ? "" : v).replace(/[<>&"']/g, "");
   box.innerHTML = ids.map(id=>{
     const a = TO.alerts[id];
+    if(a.kind === "CALL"){
+      return '<div style="background:#78350f;color:#fff;border:2px solid #fbbf24;border-radius:12px;padding:10px 12px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
+        + '<b>' + (a.what === "bill" ? '🧾 বিল চাইছেন' : '🔔 ওয়েটার ডাকছেন') + '</b> — টেবিল ' + clean(a.table)
+        + '<button type="button" data-tocall="' + clean(a.callId) + '" style="display:block;width:100%;margin-top:8px;padding:8px;border-radius:9px;border:0;font-weight:800">✔ হয়েছে</button></div>';
+    }
     return '<div style="background:#7f1d1d;color:#fff;border:2px solid #f87171;border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
-      + '<b>' + (a.kind === "STALE" ? '⏳ পুরনো অর্ডার' : '🖨️ ছাপা হয়নি') + '</b> — টেবিল ' + String(a.table||"").replace(/[<>&]/g,"") + ', রাউন্ড ' + (a.round||1)
+      + '<b>' + (a.kind === "STALE" ? '⏳ পুরনো অর্ডার' : '🖨️ ছাপা হয়নি') + '</b> — টেবিল ' + clean(a.table) + ', রাউন্ড ' + (a.round||1)
       + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-toretry="' + id + '" style="flex:1;padding:8px;border-radius:9px;border:0;font-weight:800">🖨 আবার ছাপো</button>'
       + '<button type="button" data-todrop="' + id + '" style="padding:8px 10px;border-radius:9px;border:1px solid #fca5a5;background:transparent;color:#fecaca;font-weight:800">বাদ দিন</button></div></div>';
   }).join("");
 }
+document.addEventListener("click", function(e){
+  const c = e.target.closest && e.target.closest("[data-tocall]");
+  if(c){ const id = c.getAttribute("data-tocall"); delete TO.alerts["call_" + id]; tblRenderAlerts();
+    db.collection("restaurants").doc(RP.uid).collection("tableCalls").doc(id).update({ handledAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); }
+});
 document.addEventListener("click", function(e){
   const r = e.target.closest && e.target.closest("[data-toretry]");
   if(r){ const id = r.getAttribute("data-toretry"); delete TO.alerts[id]; tblRenderAlerts(); tblEnqueue(id, true); return; }
