@@ -909,6 +909,7 @@ function renderCart(){
     <div class="qty"><button class="hb-qty-action" data-qty-d="-1" data-qty-id="${encodeURIComponent(String(x.id))}" type="button">−</button><span>${x.qty}</span><button class="hb-qty-action" data-qty-d="1" data-qty-id="${encodeURIComponent(String(x.id))}" type="button">＋</button></div></div>`).join(""):`<div style="color:var(--muted);padding:20px 4px;text-align:center">No food selected yet.</div>`;
   const sub=cart.reduce((s,x)=>s+x.price*x.qty,0), tax=sub*.15, total=sub+tax;
   document.getElementById("subtotal").textContent=money(sub);document.getElementById("tax").textContent=money(tax);document.getElementById("grand").textContent=money(total);
+  if(typeof hbCartBarUpdate==="function") hbCartBarUpdate();
 }
 
 function nextOrderNumber(){
@@ -1338,6 +1339,7 @@ function showPage(id){
   rpCloseOverlays();   // খোলা জানালা নিয়ে অন্য পাতায় যাওয়া চলবে না
   document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));
   document.getElementById(id).classList.add("active");
+  if(typeof hbCartBarUpdate==="function") setTimeout(hbCartBarUpdate,0);
   document.querySelectorAll(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===id));
   const titles={dashboard:"Dashboard",order:"New Order",orders:"Orders",tables:"Tables",menu:"Food Menu",customer:"Customer Menu",settings:"Settings"};
   document.getElementById("pageTitle").textContent=titles[id]||"Restaurant POS";
@@ -2280,6 +2282,37 @@ document.addEventListener("click", function(e){
     try{ localStorage.setItem("hbPosAccent", v); }catch(x){} posThemeUI(); }
 });
 document.addEventListener("DOMContentLoaded", posThemeUI);
+
+/* 🛒 ফোনে একই কলামে মেনুর নিচে "Current Order" থাকে — খাবার চাপলে তা চোখে পড়ে না।
+   তাই নিচে একটা ভাসমান বার: কয়টা আইটেম + মোট; চাপলে Current Order-এ নিয়ে যায়। */
+let hbCartInView = false, hbCartObs = null;
+function hbCartBarEl(){
+  let b = document.getElementById("hbCartBar");
+  if(!b){
+    b = document.createElement("button"); b.id = "hbCartBar"; b.type = "button";
+    b.style.cssText = "display:none;position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:9000;align-items:center;justify-content:space-between;padding:13px 16px;border:0;border-radius:14px;background:var(--primary);color:#111827;font-weight:800;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.35)";
+    b.onclick = function(){ const c = document.querySelector("#order .cart"); if(c) c.scrollIntoView({ behavior:"smooth", block:"start" }); };
+    document.body.appendChild(b);
+  }
+  return b;
+}
+function hbCartBarUpdate(){
+  const b = hbCartBarEl(), pg = document.getElementById("order");
+  const n = (typeof cart !== "undefined" ? cart : []).reduce((s,x)=>s + x.qty, 0);
+  const mobile = window.innerWidth <= 1050, onOrder = pg && pg.classList.contains("active");
+  if(!mobile || !onOrder || !n || hbCartInView){ b.style.display = "none"; return; }
+  const sub = cart.reduce((s,x)=>s + x.price*x.qty, 0);
+  b.innerHTML = '<span>🛒 Current Order · ' + n + ' টি</span><span>' + money(sub*1.15) + '  ↓</span>';
+  b.style.display = "flex";
+}
+document.addEventListener("DOMContentLoaded", function(){
+  const c = document.querySelector("#order .cart");
+  if(c && "IntersectionObserver" in window){
+    hbCartObs = new IntersectionObserver(function(es){ hbCartInView = es[0].isIntersecting; hbCartBarUpdate(); }, { threshold:0.15 });
+    hbCartObs.observe(c);
+  }
+  window.addEventListener("resize", hbCartBarUpdate);
+});
 /* Enhanced product click/tap effect */
 if (!window.__hbFoodTapEffect) {
   window.__hbFoodTapEffect = true;
