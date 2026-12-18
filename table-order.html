@@ -61,6 +61,9 @@ input.note, textarea{ width:100%; margin-top:8px; padding:9px 10px; border-radiu
 .mbtn{ position:absolute; right:58px; top:10px; width:38px; height:38px; border-radius:50%; border:1px solid var(--line); background:transparent; color:var(--gold); font-size:20px; font-weight:800; }
 .srch{ padding:10px 14px 0; }
 .srch input{ width:100%; padding:11px 14px; border-radius:14px; border:1px solid var(--line); background:var(--inp); color:var(--txt); font-family:inherit; font-size:15px; }
+.cr{ display:flex; align-items:center; justify-content:space-between; width:100%; padding:13px 14px; margin-top:8px; border-radius:14px; border:1px solid var(--line); background:transparent; color:var(--txt); font-size:16px; font-weight:800; text-align:left; }
+.cr.on{ background:rgba(255,183,3,.16); border-color:var(--amber); color:var(--gold); }
+.cr b{ min-width:30px; text-align:center; padding:3px 9px; border-radius:20px; background:rgba(255,183,3,.22); color:var(--gold); font-size:14px; }
 .dr{ display:flex; align-items:center; gap:12px; width:100%; padding:14px; margin-top:10px; border-radius:14px; border:1px solid var(--line); background:transparent; color:var(--txt); font-size:16px; font-weight:800; text-align:left; }
 .dr span{ font-size:24px; }
 .calls{ display:flex; gap:10px; padding:12px 14px 0; }
@@ -89,7 +92,8 @@ input.note, textarea{ width:100%; margin-top:8px; padding:9px 10px; border-radiu
 
 <main id="vMenu">
   <div class="srch"><input id="q" type="search" placeholder="🔍 খাবারের নাম লিখে খুঁজুন" autocomplete="off"></div>
-  <div class="chips" id="chips"></div>
+  <div class="chips" id="chips" style="display:none"></div>
+  <div id="catNow" style="padding:8px 16px 0;font-size:13px;color:var(--mut)"></div>
   <div class="grid" id="grid"></div>
   <div class="msg" id="loading">মেনু আনা হচ্ছে…</div>
 </main>
@@ -390,7 +394,7 @@ $("tabOrd").onclick = () => showTab("ord");
 $("bar").onclick = openCart;
 document.addEventListener("click", e => {
   const t = e.target;
-  const ch = t.closest("[data-cat]"); if(ch){ cat = ch.getAttribute("data-cat"); renderChips(); renderGrid(); return; }
+  const ch = t.closest("[data-cat]"); if(ch){ cat = ch.getAttribute("data-cat"); renderChips(); renderGrid(); $("catNow").textContent = cat ? "📂 " + cat : ""; $("drBg").style.display = "none"; showTab("menu"); window.scrollTo({ top:0, behavior:"smooth" }); return; }
   const ad = t.closest("[data-add]");
   if(ad){ e.stopPropagation(); const f = foodById(ad.getAttribute("data-add")); if(!f) return;
     if((f.variants && f.variants.length) || (f.addons && f.addons.length)) openPick(f); else addToCart(f, null, []); return; }
@@ -416,7 +420,11 @@ document.addEventListener("input", e => { const n = e.target.getAttribute && e.t
 function setTheme(t){ document.documentElement.setAttribute("data-theme", t); try{ localStorage.setItem("hbTheme", t); }catch(e){} const b = $("themeBtn"); if(b) b.textContent = t === "light" ? "🌙" : "☀️"; }
 (function(){ const b = $("themeBtn"); if(!b) return; setTheme(document.documentElement.getAttribute("data-theme") || "dark"); b.onclick = () => setTheme(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light"); })();
 function openDrawer(){
-  $("drSheet").innerHTML = '<h3>☰ টেবিল ' + esc(TNAME) + ' — কিছু লাগবে?</h3>'
+  const all = cats(), cnt = c => foods.filter(f => (f.cat || "অন্যান্য") === c).length;
+  $("drSheet").innerHTML = '<h3>🍴 খাবারের ক্যাটাগরি</h3>'
+    + (foods.length ? '<button type="button" class="cr' + (cat ? '' : ' on') + '" data-cat="">🍽️ সব খাবার<b>' + foods.length + '</b></button>'
+      + all.map(c => '<button type="button" class="cr' + (cat === c ? ' on' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '<b>' + cnt(c) + '</b></button>').join("") : '')
+    + '<h3 style="margin-top:20px">🪑 টেবিল ' + esc(TNAME) + ' — কিছু লাগবে?</h3>'
     + '<button type="button" class="dr" data-call="waiter"><span>🔔</span>ওয়েটার ডাকুন</button>'
     + '<button type="button" class="dr" data-call="water"><span>💧</span>পানি লাগবে</button>'
     + '<button type="button" class="dr" data-call="drink"><span>🥤</span>কোল্ড ড্রিংক লাগবে</button>'
