@@ -506,6 +506,13 @@ button{cursor:pointer;border:0}
           <input id="printShopName" placeholder="যে নাম এখানে লিখবেন, প্রিন্টে সেটাই আসবে" maxlength="60">
           <div style="font-size:12px;color:var(--muted);margin-top:5px">KOT ও Customer Receipt-এর একদম উপরে এই নামটি প্রিন্ট হবে। ফাঁকা রাখলে Restaurant Profile-এর নাম ব্যবহার হবে।</div>
         </div>
+        <div class="field" style="margin:14px 0">
+          <label>💳 বিকাশ / নগদ নম্বর (বিলের পেজে দেখাবে)</label>
+          <input id="payBkash" placeholder="বিকাশ নম্বর, যেমন 01XXXXXXXXX" maxlength="20" inputmode="tel" style="margin-bottom:8px">
+          <input id="payNagad" placeholder="নগদ নম্বর, যেমন 01XXXXXXXXX" maxlength="20" inputmode="tel">
+          <button type="button" class="btn" onclick="savePayInfo()" style="margin-top:8px">সংরক্ষণ করুন</button>
+          <div style="font-size:12px;color:var(--muted);margin-top:5px">কাস্টমার রসিদের QR স্ক্যান করে এই নম্বরে টাকা পাঠিয়ে TrxID দিলে আপনার স্ক্রিনে আসবে; আপনি নিজের বিকাশ/নগদ অ্যাপে মিলিয়ে "পেয়েছি" চাপবেন।</div>
+        </div>
         <div class="form-grid">
           <div class="field"><label>Kitchen Printer Model</label><input value="Xprinter XP-N160I" readonly></div>
           <div class="field"><label>Kitchen Printer IP</label><input placeholder="192.168.1.101" value="192.168.1.101"></div>
@@ -1138,6 +1145,7 @@ async function confirmCashPayment(){
   if(paid<paymentOrder.total)return alert(`পুরো টাকা দেওয়া হয়নি।\nTotal: ${money(paymentOrder.total)}\nDue: ${money(paymentOrder.total-paid)}`);
   paymentOrder.paid=paid;paymentOrder.change=paid-paymentOrder.total;paymentOrder.due=0;paymentOrder.paymentStatus="PAID";paymentOrder.status="CLOSED";paymentOrder.closedAt=new Date().toISOString();tblPush(paymentOrder,"SERVED");
   const orders=getOrders().filter(x=>x.orderNo!==paymentOrder.orderNo);orders.unshift(paymentOrder);saveOrders(orders);renderOrderHistory();
+  try{ if(paymentOrder.billId && RP.uid) tblBillCol().doc(paymentOrder.billId).set({status:'PAID',method:'cash',paidAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(()=>{}); }catch(e){}
   const ok=await autoPrint("cash",makeReceipt(paymentOrder),paymentOrder.orderNo);
   if(ok){alert(`Payment Confirmed\nTotal: ${money(paymentOrder.total)}\nPaid: ${money(paid)}\nReturn: ${money(paymentOrder.change)}`);closePaymentCounter();}
 }
@@ -2006,6 +2014,7 @@ auth.onAuthStateChanged(async function(user){
     const savedPrintName=d.printHeader || localStorage.getItem("hbPrintShopName") || RP.name;
     if(printNameEl) printNameEl.value=savedPrintName;
     if(savedPrintName) localStorage.setItem("hbPrintShopName",savedPrintName);
+    { const b=document.getElementById('payBkash'), n=document.getElementById('payNagad'); if(b) b.value=d.payBkash||''; if(n) n.value=d.payNagad||''; RP.payBkash=d.payBkash||''; RP.payNagad=d.payNagad||''; }
 
     // Restaurant Profile fields — reload হলেও photo/description/publish state হারাবে না
     restaurantProfileImageData = d.profileImage || null;
@@ -2027,6 +2036,7 @@ auth.onAuthStateChanged(async function(user){
     document.getElementById("rpGate").style.display = "none";
     init();
     tblStart();         // 🪑 টেবিল-অর্ডার শোনা + অটো-প্রিন্ট (ধাপ ৪)
+    tblWatchOpenBills();
     tblCallsStart();    // 🔔 ওয়েটার ডাকা/বিল চাই (ধাপ ৭)
   }catch(e){
     console.error(e);
@@ -2142,7 +2152,7 @@ async function tblProcess(id, manual){
     o.subtotal = o.items.reduce((s,x)=>s + x.unitPrice*x.qty, 0); o.tax = o.subtotal*.15; o.total = o.subtotal + o.tax;
     o.tOrders[id] = "MERGED"; o.source = o.source || "Customer QR";
     (o.tNames = o.tNames || {})[id] = String(d.customerName||"").slice(0,40);
-    saveOrders(orders); renderOrderHistory();
+    saveOrders(orders); renderOrderHistory(); tblBillSync(o);
   }
   if(o.tOrders[id] === "PRINTED"){ ref.update({ status:"PRINTED", printedAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); return; }
 
@@ -2194,7 +2204,8 @@ function tblRowBtns(o){
   const v = Object.values(o.tOrders);
   const names = [...new Set(Object.values(o.tNames||{}).filter(Boolean))].map(x=>String(x).replace(/[<>&"']/g,""));
   return (names.length ? '<small style="color:var(--muted)">👤 ' + names.join(", ") + '</small> ' : '') + (v.includes("PRINTED") ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'READY\')">✅ Ready</button>' : '')
-       + ((v.includes("PRINTED") || v.includes("READY")) ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'SERVED\')">🛎️ Served</button>' : '');
+       + ((v.includes("PRINTED") || v.includes("READY")) ? '<button class="btn" onclick="tblMark(' + o.orderNo + ',\'SERVED\')">🛎️ Served</button>' : '')
+       + (o.paymentStatus !== "PAID" && o.status !== "CLOSED" ? '<button class="btn" data-tobill="' + encodeURIComponent(o.table||"") + '">🧾 বিল/QR</button>' : (o.payMethod ? '<small>✅ ' + String(o.payMethod).replace(/[<>&"']/g,"") + '</small>' : ''));
 }
 window.tblMark = tblMark;
 
@@ -2227,9 +2238,16 @@ function tblRenderAlerts(){
   const clean = v => String(v == null ? "" : v).replace(/[<>&"']/g, "");
   box.innerHTML = ids.map(id=>{
     const a = TO.alerts[id];
+    if(a.kind === "CLAIM"){
+      return '<div style="background:#064e3b;color:#fff;border:2px solid #34d399;border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
+        + '<b>💳 ' + (a.method==="bkash"?"বিকাশ":"নগদ") + ' পেমেন্ট</b> — টেবিল ' + clean(a.table) + '<br>TrxID: <b>' + clean(a.trx) + '</b> · ' + clean(money(a.amount)) + (a.who ? '<br>' + clean(a.who) : '')
+        + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" data-toclaimok="' + id + '" style="flex:1;padding:8px;border-radius:9px;border:0;font-weight:800">✔ পেয়েছি</button>'
+        + '<button type="button" data-toclaimno="' + id + '" style="padding:8px 10px;border-radius:9px;border:1px solid #6ee7b7;background:transparent;color:#d1fae5;font-weight:800">✕ ভুল</button></div></div>';
+    }
     if(a.kind === "CALL"){
       return '<div style="background:#78350f;color:#fff;border:2px solid #fbbf24;border-radius:12px;padding:10px 12px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
         + '<b>' + ({ bill:'🧾 বিল চাইছেন', water:'💧 পানি চাইছেন', drink:'🥤 কোল্ড ড্রিংক চাইছেন' }[a.what] || '🔔 ওয়েটার ডাকছেন') + '</b> — টেবিল ' + clean(a.table)
+        + (a.what === "bill" ? '<button type="button" data-tobill="' + encodeURIComponent(a.table) + '" style="display:block;width:100%;margin-top:8px;padding:8px;border-radius:9px;border:0;font-weight:800;background:#22c55e;color:#04210f">🧾 বিল বানাও / QR</button>' : '')
         + '<button type="button" data-tocall="' + clean(a.callId) + '" style="display:block;width:100%;margin-top:8px;padding:8px;border-radius:9px;border:0;font-weight:800">✔ হয়েছে</button></div>';
     }
     return '<div style="background:#7f1d1d;color:#fff;border:2px solid #f87171;border-radius:12px;padding:10px 12px;font-size:13.5px;box-shadow:0 4px 14px rgba(0,0,0,.5)">'
@@ -2253,6 +2271,126 @@ document.addEventListener("click", function(e){
     toCol().doc(id).update({ status:"REJECTED", rejectReason:"CASHIER_DROPPED" }).catch(()=>{}); }
 });
 
+
+
+/* ════════ 🧾 টেবিল বিল + QR পেমেন্ট ════════ */
+async function savePayInfo(){
+  if(!RP.uid) return alert("Restaurant login পাওয়া যায়নি।");
+  const f = id => (document.getElementById(id)?.value||"").replace(/[^0-9+]/g,"").slice(0,20);
+  const b = f("payBkash"), n = f("payNagad");
+  try{ await db.collection("restaurants").doc(RP.uid).set({ payBkash:b, payNagad:n },{ merge:true }); RP.payBkash=b; RP.payNagad=n; toastRP("পেমেন্ট নম্বর সংরক্ষণ হয়েছে"); }
+  catch(e){ toastRP("সংরক্ষণ হয়নি — " + (e.code||""), true); }
+}
+function tblBillCol(){ return db.collection("restaurants").doc(RP.uid).collection("tableBills"); }
+function tblBillUrl(billId){ return "https://honeybeebazar.com/bill.html?r=" + encodeURIComponent(RP.uid) + "&b=" + encodeURIComponent(billId); }
+function tblNewBillId(){ return tblBillCol().doc().id; }
+function tblOpenOrderFor(table){
+  return getOrders().find(x=>x.type === "Dine-in" && String(x.table) === String(table) && x.status !== "CLOSED" && x.paymentStatus !== "PAID");
+}
+/* বিলের ডকুমেন্ট (গ্রাহক যা দেখবে) — অর্ডার বদলালেই আবার লেখা হয় */
+function tblBillSync(o, status){
+  if(!o || !o.billId || !RP.uid) return;
+  const names = o.tNames || {};
+  const data = {
+    tableName:String(o.table||""), orderNo:Number(o.orderNo)||0, shopName:getPrintShopName(),
+    items:(o.items||[]).map(i=>({ name:String(i.name).slice(0,80), qty:Number(i.qty)||0, unitPrice:Number(i.unitPrice)||0,
+      variant:String(i.selection?.variant||"").slice(0,40), addons:(i.selection?.addons||[]).map(a=>String(a.name||a).slice(0,40)).slice(0,10) })),
+    subtotal:toR2(o.subtotal), tax:toR2(o.tax), total:toR2(o.total), currency:String(RP.cur||"৳"),
+    payBkash:RP.payBkash||"", payNagad:RP.payNagad||"",
+    status:status || (o.paymentStatus === "PAID" ? "PAID" : "OPEN"), updatedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+  if(!o.billCreated){ data.createdAt = firebase.firestore.FieldValue.serverTimestamp(); }
+  tblBillCol().doc(o.billId).set(data, { merge:true }).catch(e=>console.warn("bill sync:", e && e.code));
+}
+function tblBillReceipt(o){
+  const shop = getPrintShopName(), url = tblBillUrl(o.billId);
+  return ["==============================","        " + shop,"          BILL (UNPAID)","          Table " + (o.table||""),"==============================",
+    ...o.items.map(i=>i.name + " x" + i.qty + "    " + money(i.unitPrice*i.qty)),
+    "------------------------------","Subtotal: " + money(o.subtotal),"VAT/Tax: " + money(o.tax),"TOTAL: " + money(o.total),"==============================",
+    "Pay by bKash/Nagad or cash.","Scan the QR on the bill or open:", url, "","Thank you!","\n\n"].join("\n");
+}
+/* বিল বানাও/দেখাও — আগে থেকে থাকলে সেটাই (নতুন অর্ডার এলে আপডেট হয়) */
+function tblShowBill(table){
+  const orders = getOrders(), o = orders.find(x=>x.type === "Dine-in" && String(x.table) === String(table) && x.status !== "CLOSED" && x.paymentStatus !== "PAID");
+  if(!o){ alert("টেবিল " + table + "-এ এখন কোনো খোলা অর্ডার নেই।"); return; }
+  if(!o.billId){ o.billId = tblNewBillId(); saveOrders(orders); }
+  tblBillSync(o); o.billCreated = true; saveOrders(orders);
+  tblWatchBill(o);
+  const url = tblBillUrl(o.billId);
+  let m = document.getElementById("tblBillModal");
+  if(!m){ m = document.createElement("div"); m.id = "tblBillModal";
+    m.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:99997;padding:14px;overflow:auto;display:none"; document.body.appendChild(m); }
+  const esc = v => String(v==null?"":v).replace(/[<>&"']/g,"");
+  m.innerHTML = '<div style="max-width:380px;margin:0 auto;background:#fff;color:#0f172a;border-radius:16px;padding:16px;text-align:center">'
+    + '<div style="font-weight:900;font-size:18px">🧾 টেবিল ' + esc(table) + ' — বিল</div>'
+    + '<div style="font-size:26px;font-weight:900;margin:6px 0">' + esc(money(o.total)) + '</div>'
+    + '<div id="tblBillQr" style="display:inline-block;padding:8px;background:#fff"></div>'
+    + '<div style="font-size:12px;color:#475569;margin:6px 0 10px">কাস্টমার এই QR স্ক্যান করলে বিল ও পেমেন্ট পেজ খুলবে</div>'
+    + '<div style="display:flex;flex-direction:column;gap:8px">'
+    + '<button type="button" id="tblBillPrint" style="padding:11px;border-radius:10px;border:0;background:#16a34a;color:#fff;font-weight:800">🖨 বিল ছাপো (রসিদ)</button>'
+    + '<button type="button" id="tblBillPrintPage" style="padding:11px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;font-weight:800">📄 QR সহ ব্রাউজারে প্রিন্ট</button>'
+    + '<button type="button" id="tblBillCash" style="padding:11px;border-radius:10px;border:0;background:#0ea5e9;color:#fff;font-weight:800">💵 নগদ টাকা পেয়েছি</button>'
+    + '<button type="button" id="tblBillClose" style="padding:10px;border-radius:10px;border:1px solid #cbd5e1;background:#f1f5f9;font-weight:700">বন্ধ করুন</button></div></div>';
+  m.style.display = "block";
+  try{ new QRCode(document.getElementById("tblBillQr"), { text:url, width:200, height:200, correctLevel:QRCode.CorrectLevel.M }); }
+  catch(e){ document.getElementById("tblBillQr").textContent = url; }
+  document.getElementById("tblBillClose").onclick = ()=>{ m.style.display = "none"; };
+  document.getElementById("tblBillPrint").onclick = ()=>autoPrint("cash", tblBillReceipt(o), o.orderNo);
+  document.getElementById("tblBillPrintPage").onclick = ()=>{
+    const qrImg = (document.querySelector("#tblBillQr canvas")?.toDataURL?.() || document.querySelector("#tblBillQr img")?.src || "");
+    const w = window.open("", "_blank", "width=380,height=640"); if(!w){ alert("পপ-আপ ব্লক হয়েছে।"); return; }
+    w.document.write('<html><body style="font-family:monospace;width:300px;margin:0 auto;text-align:center"><pre style="text-align:left;white-space:pre-wrap">'
+      + esc(tblBillReceipt(o)).replace(/\n/g,"\n") + '</pre>' + (qrImg ? '<img src="' + qrImg + '" width="200" height="200">' : '') + '</body></html>');
+    w.document.close(); w.focus(); setTimeout(()=>w.print(), 300);
+  };
+  document.getElementById("tblBillCash").onclick = ()=>{
+    if(!confirm("টেবিল " + table + " — " + money(o.total) + " নগদে পেয়েছেন? বিল পরিশোধিত হবে।")) return;
+    tblMarkPaid(o.orderNo, "cash"); m.style.display = "none";
+  };
+}
+/* পরিশোধ — অর্ডার CLOSED, বিল PAID, কাস্টমারের অর্ডার SERVED */
+function tblMarkPaid(orderNo, method, claimPath){
+  const orders = getOrders(), o = orders.find(x=>Number(x.orderNo) === Number(orderNo)); if(!o) return;
+  if(o.paymentStatus === "PAID"){ return; }
+  o.paid = o.total; o.change = 0; o.due = 0; o.paymentStatus = "PAID"; o.status = "CLOSED"; o.payMethod = method; o.closedAt = new Date().toISOString();
+  tblPush(o, "SERVED");
+  saveOrders(orders); renderOrderHistory();
+  if(o.billId && RP.uid){
+    tblBillCol().doc(o.billId).set({ status:"PAID", method:String(method), paidAt:firebase.firestore.FieldValue.serverTimestamp(), updatedAt:firebase.firestore.FieldValue.serverTimestamp() },{ merge:true }).catch(e=>toastRP("বিল আপডেট হয়নি — " + (e.code||""), true));
+    if(TObill[o.billId]){ try{ TObill[o.billId](); }catch(e){} delete TObill[o.billId]; }
+    Object.keys(TO.alerts).forEach(k=>{ if(k.startsWith("claim_" + o.billId + "_")) delete TO.alerts[k]; });
+    tblRenderAlerts();
+  }
+  if(claimPath){ db.doc(claimPath).update({ status:"APPROVED", handledAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); }
+  toastRP("✅ টেবিল " + o.table + " — বিল পরিশোধিত (" + (method==="cash"?"নগদ":method==="bkash"?"বিকাশ":"নগদ(Nagad)") + ")");
+}
+/* বিকাশ/নগদের দাবি শোনা */
+const TObill = {};
+function tblWatchBill(o){
+  if(!o || !o.billId || !RP.uid || TObill[o.billId]) return;
+  const bid = o.billId, table = o.table, no = o.orderNo;
+  TObill[bid] = tblBillCol().doc(bid).collection("claims").where("status","==","PENDING").onSnapshot(snap=>{
+    snap.docChanges().forEach(ch=>{
+      const key = "claim_" + bid + "_" + ch.doc.id;
+      if(ch.type === "removed"){ delete TO.alerts[key]; return; }
+      const d = ch.doc.data();
+      if(!TO.alerts[key]){ TO.alerts[key] = { kind:"CLAIM", table, orderNo:no, method:d.method, trx:d.trxId, amount:d.amount, who:d.customerName||"", path:ch.doc.ref.path, claimId:ch.doc.id, billId:bid }; if(ch.type === "added") tblBeep(); }
+    });
+    tblRenderAlerts();
+  }, e=>console.warn("claims listen:", e && e.code));
+}
+function tblWatchOpenBills(){ try{ getOrders().forEach(o=>{ if(o.billId && o.paymentStatus !== "PAID" && o.status !== "CLOSED") tblWatchBill(o); }); }catch(e){} }
+document.addEventListener("click", function(e){
+  const b = e.target.closest && e.target.closest("[data-tobill]");
+  if(b){ const t = b.getAttribute("data-tobill"); tblShowBill(decodeURIComponent(t)); return; }
+  const ok = e.target.closest && e.target.closest("[data-toclaimok]");
+  if(ok){ const k = ok.getAttribute("data-toclaimok"), a = TO.alerts[k]; if(!a) return;
+    if(!confirm("আপনার " + (a.method==="bkash"?"বিকাশ":"নগদ") + " অ্যাপে TrxID " + a.trx + " আছে এবং " + money(a.amount) + " এসেছে?")) return;
+    delete TO.alerts[k]; tblRenderAlerts(); tblMarkPaid(a.orderNo, a.method, a.path); return; }
+  const no = e.target.closest && e.target.closest("[data-toclaimno]");
+  if(no){ const k = no.getAttribute("data-toclaimno"), a = TO.alerts[k]; if(!a) return;
+    delete TO.alerts[k]; tblRenderAlerts(); db.doc(a.path).update({ status:"REJECTED", handledAt:firebase.firestore.FieldValue.serverTimestamp() }).catch(()=>{}); }
+});
 
 /* ⭐ কাস্টমারের রেটিং (Orders পাতার উপরে) */
 async function tblLoadRatings(){

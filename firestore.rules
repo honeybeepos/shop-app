@@ -684,6 +684,39 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      /* 🧾 টেবিলের বিল — রসিদের QR থেকে খোলা হয়। বিল-আইডি অনুমান করা যায় না (random),
+         তাই শুধু সেই লিংক যার কাছে আছে সে-ই পড়তে পারে। লেখা/বদলানো শুধু রেস্টুরেন্ট। */
+      match /tableBills/{billId} {
+        allow get: if true;
+        allow list: if isRestaurantSeller(restaurantId) || isSuperAdmin();
+        allow create, update: if isRestaurantSeller(restaurantId);
+        allow delete: if false;
+
+        /* বিকাশ/নগদে পরিশোধের দাবি — ক্যাশিয়ার নিজের অ্যাপে মিলিয়ে "পেয়েছি" চাপলে তবেই পরিশোধিত */
+        match /claims/{claimId} {
+          allow read: if isSignedIn()
+                      && (isRestaurantSeller(restaurantId) || isSuperAdmin()
+                          || resource.data.customerUid == request.auth.uid);
+          allow create: if isGoogleCustomer()
+            && request.resource.data.keys().hasOnly(['method','trxId','amount','customerName','customerUid','createdAt','status','handledAt'])
+            && request.resource.data.keys().hasAll(['method','trxId','amount','customerUid','createdAt','status','handledAt'])
+            && request.resource.data.method in ['bkash', 'nagad']
+            && request.resource.data.trxId is string
+            && request.resource.data.trxId.size() >= 6 && request.resource.data.trxId.size() <= 24
+            && request.resource.data.amount is number
+            && request.resource.data.get('customerName', '') is string
+            && request.resource.data.get('customerName', '').size() <= 40
+            && request.resource.data.customerUid == request.auth.uid
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.status == 'PENDING'
+            && request.resource.data.handledAt == null
+            && get(/databases/$(database)/documents/restaurants/$(restaurantId)/tableBills/$(billId)).data.status == 'OPEN';
+          allow update: if isRestaurantSeller(restaurantId)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','handledAt']);
+          allow delete: if false;
+        }
+      }
+
       /* ☁️ ক্যাশিয়ারের অর্ডার/বিল (দোকানে বসে নেওয়া) — শুধু রেস্টুরেন্ট নিজে।
          গ্রাহক বা অন্য কেউ পড়তেও পারেন না। */
       match /bills/{billId} {

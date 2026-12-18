@@ -12,6 +12,8 @@
       if(!/^https?:$/.test(u.protocol) || !okHost(u.hostname)) return null;
       var p = u.searchParams;
       var r = p.get("restaurant") || p.get("r"), t = p.get("table") || p.get("t"), c = p.get("code") || p.get("c");
+      var b = p.get("b");
+      if(r && b && /bill\.html$/.test(u.pathname)) return u.toString();   // 🧾 রসিদের বিল QR
       return (r && t && c) ? u.toString() : null;
     }catch(e){ return null; }
   }
@@ -23,7 +25,7 @@
   }
   function found(text){
     var url = parse(text);
-    if(!url){ msg("এটা টেবিলের QR নয়। টেবিলের কার্ডের QR স্ক্যান করুন।"); return false; }
+    if(!url){ msg("এটা টেবিল/বিলের QR নয়। কার্ড বা রসিদের QR স্ক্যান করুন।"); return false; }
     stop(); location.href = url; return true;
   }
   function loadJsQR(){

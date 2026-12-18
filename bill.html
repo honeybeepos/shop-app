@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1206">
+<script>try{var t=localStorage.getItem('hbTheme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+<title>বিল</title>
+<style>
+:root{ --bg:#1a1206; --card:#261a0a; --line:rgba(255,183,3,.28); --amber:#ffb703; --gold:#ffd166; --txt:#fff8e8; --mut:#c9b58a; --ok:#4ade80; --bad:#f87171; --inp:#120c04; --btnTxt:#1a1206; }
+html[data-theme=light]{ --bg:#fffaf0; --card:#ffffff; --line:rgba(180,110,0,.30); --amber:#e08a00; --gold:#8a5300; --txt:#2b1d05; --mut:#7a6a4a; --inp:#fff6e0; --btnTxt:#ffffff; --ok:#15803d; --bad:#b91c1c; }
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body{ margin:0; background:var(--bg); color:var(--txt); font-family:system-ui,"Noto Sans Bengali","Hind Siliguri",sans-serif; padding:14px; }
+.wrap{ max-width:460px; margin:0 auto; }
+.card{ background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+h1{ margin:0; font-size:20px; color:var(--gold); } .sub{ color:var(--mut); font-size:13px; margin-top:2px; }
+.row{ display:flex; justify-content:space-between; gap:10px; padding:7px 0; border-bottom:1px dashed var(--line); font-size:14.5px; }
+.row small{ color:var(--mut); display:block; font-size:12px; }
+.tot{ display:flex; justify-content:space-between; font-weight:900; font-size:22px; color:var(--gold); margin-top:10px; }
+.sm{ display:flex; justify-content:space-between; color:var(--mut); font-size:13.5px; margin-top:6px; }
+button{ font-family:inherit; cursor:pointer; width:100%; padding:13px; border-radius:12px; border:0; background:var(--amber); color:var(--btnTxt); font-weight:800; font-size:15px; margin-top:10px; }
+button.ghost{ background:transparent; border:1px solid var(--line); color:var(--txt); }
+input{ width:100%; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--inp); color:var(--txt); font-size:16px; margin-top:8px; }
+.paid{ text-align:center; padding:26px 14px; border:2px solid var(--ok); }
+.paid .big{ font-size:44px; font-weight:900; color:var(--ok); }
+.num{ font-size:22px; font-weight:900; letter-spacing:1px; color:var(--gold); user-select:all; }
+.msg{ font-size:13.5px; margin-top:8px; } .ok{ color:var(--ok); } .bad{ color:var(--bad); }
+#themeBtn{ position:absolute; right:14px; top:12px; width:38px; height:38px; border-radius:50%; border:1px solid var(--line); background:transparent; font-size:19px; width:38px; padding:0; margin:0; color:var(--txt); }
+</style>
+</head>
+<body>
+<button id="themeBtn" type="button" onclick="toggleTheme()">🌓</button>
+<div class="wrap" id="app"><div class="card">লোড হচ্ছে…</div></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey:"AIzaSyD6qmuWkNUrskMIBHq8Z_AQ0N_WT1DL8Is", authDomain:"honeybee-984dd.firebaseapp.com",
+  projectId:"honeybee-984dd", storageBucket:"honeybee-984dd.firebasestorage.app",
+  messagingSenderId:"610211112501", appId:"1:610211112501:web:9ea40b9060d425e85b737c"
+});
+const db = firebase.firestore(), auth = firebase.auth();
+const qs = new URLSearchParams(location.search), RID = (qs.get("r")||"").trim(), BID = (qs.get("b")||"").trim();
+const app = document.getElementById("app");
+let bill = null, myClaim = null, claimUnsub = null, method = "bkash", sending = false;
+const esc = v => String(v==null?"":v).replace(/[<>&"']/g, c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&#39;"}[c]));
+const bn = n => String(n).replace(/\d/g, d=>"০১২৩৪৫৬৭৮৯"[d]);
+const money = n => (bill && bill.currency || "৳") + bn((Math.round(Number(n||0)*100)/100).toString());
+function toggleTheme(){ const t = document.documentElement.getAttribute("data-theme")==="light"?"dark":"light"; document.documentElement.setAttribute("data-theme",t); try{ localStorage.setItem("hbTheme",t); }catch(e){} }
+const isReal = u => u && !u.isAnonymous;
+
+function render(){
+  if(!bill){ return; }
+  const items = (bill.items||[]).map(i=>'<div class="row"><div>'+esc(i.name)+' × '+bn(i.qty)
+    +((i.variant||(i.addons&&i.addons.length))?'<small>'+esc([i.variant].concat(i.addons||[]).filter(Boolean).join(", "))+'</small>':'')
+    +'</div><div>'+money(i.unitPrice*i.qty)+'</div></div>').join("");
+  let html = '<div class="card" style="position:relative"><h1>🧾 '+esc(bill.shopName||"বিল")+'</h1><div class="sub">টেবিল '+esc(bill.tableName)+' · অর্ডার #'+bn(bill.orderNo||"")+'</div></div>';
+  if(bill.status === "PAID"){
+    const when = bill.paidAt && bill.paidAt.toDate ? bill.paidAt.toDate().toLocaleString("bn-BD") : "";
+    const how = { cash:"নগদ", bkash:"বিকাশ", nagad:"নগদ (Nagad)" }[bill.method] || "";
+    html += '<div class="card paid"><div class="big">✅ পরিশোধিত</div><div style="margin-top:8px;font-size:17px;font-weight:800">'+money(bill.total)+'</div>'
+      + '<div class="sub">'+(how?how+' · ':'')+esc(when)+'</div><div class="sub" style="margin-top:10px">ধন্যবাদ! আবার আসবেন 🙏</div></div>';
+  }
+  html += '<div class="card">'+items
+    + '<div class="sm"><span>সাবটোটাল</span><span>'+money(bill.subtotal)+'</span></div>'
+    + '<div class="sm"><span>ভ্যাট/ট্যাক্স</span><span>'+money(bill.tax)+'</span></div>'
+    + '<div class="tot"><span>মোট</span><span>'+money(bill.total)+'</span></div></div>';
+  if(bill.status !== "PAID"){
+    html += '<div class="card"><b>কীভাবে দেবেন?</b>'
+      + '<div class="sub" style="margin-top:4px">💵 নগদ দিলে ওয়েটারকে দিন।</div>';
+    if(bill.payBkash || bill.payNagad){
+      html += '<div style="display:flex;gap:8px;margin-top:10px">'
+        + (bill.payBkash?'<button class="'+(method==="bkash"?'':'ghost')+'" style="margin:0" onclick="setM(\'bkash\')">বিকাশ</button>':'')
+        + (bill.payNagad?'<button class="'+(method==="nagad"?'':'ghost')+'" style="margin:0" onclick="setM(\'nagad\')">নগদ</button>':'')+'</div>';
+      const num = method==="bkash" ? bill.payBkash : bill.payNagad;
+      if(num){
+        html += '<div style="margin-top:12px" class="sub">'+(method==="bkash"?"বিকাশ":"নগদ")+' (Send Money) এই নম্বরে '+money(bill.total)+' পাঠান:</div><div class="num">'+esc(num)+'</div>';
+        if(myClaim && myClaim.status === "PENDING"){
+          html += '<div class="msg">⏳ আপনার TrxID <b>'+esc(myClaim.trxId)+'</b> ক্যাশিয়ার মেলাচ্ছেন… একটু অপেক্ষা করুন।</div>';
+        }else{
+          if(myClaim && myClaim.status === "REJECTED") html += '<div class="msg bad">❌ আগের TrxID মেলেনি। আবার দিন বা ওয়েটারকে বলুন।</div>';
+          html += '<input id="trx" placeholder="পাঠানোর পর TrxID লিখুন" maxlength="24" autocapitalize="characters" autocomplete="off">'
+            + '<button onclick="sendClaim()">✔ টাকা পাঠিয়েছি</button>'
+            + '<div class="sub" style="margin-top:6px">ক্যাশিয়ার নিজের অ্যাপে মিলিয়ে নিলে এখানে "পরিশোধিত" দেখাবে।</div>';
+        }
+      }
+    }
+    html += '</div>';
+  }
+  html += '<div class="sub" style="text-align:center">এই পেজ নিজে নিজেই আপডেট হয়। নতুন অর্ডার করলে বিলের টাকা বাড়বে।</div>';
+  const keep = document.getElementById("trx") ? document.getElementById("trx").value : "";
+  app.innerHTML = html; const t = document.getElementById("trx"); if(t) t.value = keep;
+}
+function setM(m){ method = m; render(); }
+
+function watchClaims(u){
+  if(claimUnsub){ try{ claimUnsub(); }catch(e){} claimUnsub = null; }
+  if(!isReal(u)) { myClaim = null; render(); return; }
+  claimUnsub = db.collection("restaurants").doc(RID).collection("tableBills").doc(BID).collection("claims").where("customerUid","==",u.uid)
+    .onSnapshot(s=>{
+      const all = s.docs.map(d=>d.data()).sort((a,b)=>(b.createdAt&&b.createdAt.toMillis?b.createdAt.toMillis():9e15)-(a.createdAt&&a.createdAt.toMillis?a.createdAt.toMillis():9e15));
+      myClaim = all[0] || null; render();
+    }, e=>console.warn("claims:", e && e.code));
+}
+async function ensureLogin(){
+  const u = auth.currentUser; if(isReal(u)) return true;
+  const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt:"select_account" });
+  try{ await auth.signInWithPopup(p); return true; }
+  catch(e){ const c = e && e.code;
+    if(c === "auth/popup-blocked" || c === "auth/cancelled-popup-request" || c === "auth/operation-not-supported-in-this-environment"){ auth.signInWithRedirect(p); return false; }
+    if(c !== "auth/popup-closed-by-user") alert("লগইন হয়নি ("+(c||"unknown")+")। Chrome-এ লিংকটা খুলে আবার চেষ্টা করুন।");
+    return false; }
+}
+async function sendClaim(){
+  if(sending || !bill || bill.status !== "OPEN") return;
+  const trx = (document.getElementById("trx").value||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(trx.length < 6) return alert("সঠিক TrxID লিখুন (অন্তত ৬ অক্ষর)।");
+  sending = true;
+  try{
+    if(!(await ensureLogin())){ sending = false; return; }
+    const u = auth.currentUser;
+    await db.collection("restaurants").doc(RID).collection("tableBills").doc(BID).collection("claims").add({
+      method, trxId:trx, amount:Number(bill.total)||0, customerName:String(u.displayName||"").slice(0,40), customerUid:u.uid,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp(), status:"PENDING", handledAt:null });
+  }catch(e){ alert("পাঠানো হয়নি ("+(e.code||"")+")। আবার চেষ্টা করুন বা ওয়েটারকে বলুন।"); }
+  sending = false;
+}
+
+(function(){
+  if(!RID || !BID){ app.innerHTML = '<div class="card">❌ বিলের লিংকটি ঠিক নয়। রসিদের QR আবার স্ক্যান করুন।</div>'; return; }
+  auth.getRedirectResult().catch(()=>{});
+  auth.onAuthStateChanged(u=>watchClaims(u));
+  db.collection("restaurants").doc(RID).collection("tableBills").doc(BID).onSnapshot(s=>{
+    if(!s.exists){ app.innerHTML = '<div class="card">❌ এই বিলটি পাওয়া যায়নি।</div>'; return; }
+    bill = s.data(); render();
+  }, e=>{ app.innerHTML = '<div class="card">❌ বিল খোলা যায়নি ('+esc(e.code||"")+')। ইন্টারনেট দেখে আবার চেষ্টা করুন।</div>'; });
+})();
+</script>
+</body>
+</html>
