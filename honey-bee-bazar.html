@@ -20275,7 +20275,112 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
         if(second) setTimeout(function(){ try{ say(second, pick(T.re), 2300); }catch(e){} }, 1500);
       }catch(e){}
     }
-    timer = setTimeout(turn, 3500);
+    /* বন্ধ — এখন গাইড মৌমাছি কার্ড ধরে ধরে কথা বলে (নিচের স্ক্রিপ্ট) */
+  }catch(e){}
+})();
+</script>
+
+<style>
+/* 🐝 গাইড মৌমাছি — এক এক কার্ডে বসে ওই কার্ডের কাজ নিয়ে কথা বলে */
+.homeSvcGrid .hbVineBee{ animation:none !important; offset-path:none !important; opacity:1 !important; z-index:7; }
+.hbVineBee .hbSay.g{ white-space:normal; width:max-content; max-width:min(64vw,250px); text-align:center; bottom:28px; }
+</style>
+<script>
+(function(){
+  try{
+    var grid = document.querySelector(".homeSvcGrid");
+    if(!grid || !grid.animate) return;
+    if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // ✏️ কোন কার্ডে কী বলবে — এখানেই বদলানো যাবে (data-svc অনুযায়ী)
+    var BN = {
+      transport:  ["Transport — গাড়ি বুক করে সহজে যাতায়াত করুন 🚕","অ্যাম্বুলেন্সের মতো জরুরি গাড়িও এখান থেকে বুক করা যায়"],
+      tailor:     ["সেলাই ঘর — পছন্দের ডিজাইনে নিজের কাপড় সেলাই করান ✂️","মাপ জমা রাখুন, অর্ডার কোথায় পৌঁছাল দেখুন"],
+      restaurant: ["রেস্টুরেন্ট — মেনু দেখে খাবার অর্ডার করুন 🍽️","নিবন্ধিত রেস্টুরেন্টগুলোই এখানে আসে"],
+      ekadashi:   ["একাদশী পণ্য — একাদশীর দিনের পণ্য এক জায়গায় 🛍️","ওপরের পঞ্জিকায় তিথি আর সূর্যোদয়-সূর্যাস্ত দেখুন 🕉️"],
+      smartwatch: ["Smart Watch — ঘড়ির মতো ড্যাশবোর্ডে সময় ও দরকারি তথ্য ⌚","এক নজরেই সব দেখে নিন"],
+      favmarket:  ["পছন্দের বাজার — আপনার প্রিয় বাজারে সরাসরি যান 🧺","দোকান ঘুরে দেখুন, পছন্দের জিনিস কার্টে তুলুন"],
+      jibontori:  ["আমার সুরক্ষা — ব্লাড ব্যাংক, অ্যাম্বুলেন্স আর ব্যক্তিগত যত্ন ❤️","জরুরি সময়ে এখানেই সব পাবেন"]
+    };
+    var EN = {
+      transport:  ["Transport — book a ride and get around easily 🚕","You can book urgent vehicles like ambulances here too"],
+      tailor:     ["Tailor — get your own cloth stitched to a design you like ✂️","Save your measurements and track your orders"],
+      restaurant: ["Restaurant — browse menus and order food 🍽️","Registered restaurants show up here"],
+      ekadashi:   ["Ekadashi products — everything for Ekadashi in one place 🛍️","Check tithi and sunrise/sunset in the panchang above 🕉️"],
+      smartwatch: ["Smart Watch — time and key info on a watch-style dashboard ⌚","Everything at a glance"],
+      favmarket:  ["Favourite market — go straight to your favourite bazaar 🧺","Browse shops and add items to your cart"],
+      jibontori:  ["My Safety — blood bank, ambulance and personal care ❤️","Help for urgent moments is right here"]
+    };
+
+    var el = grid.querySelector(".hbVineBee");
+    if(!el){ // লতা-মৌমাছি এখনো না এলে অল্প পরে আবার দেখি
+      var tries = 0, w = setInterval(function(){ el = grid.querySelector(".hbVineBee"); if(el || ++tries > 20){ clearInterval(w); if(el) boot(); } }, 500);
+      return;
+    }
+    boot();
+
+    function boot(){
+      var cur = null, idx = -1, busy = false, timer = null, card = null;
+
+      function cards(){ return Array.prototype.filter.call(grid.querySelectorAll(":scope > .serviceCard"), function(c){ return c.offsetWidth && c.querySelector(".svcHook"); }); }
+      function perch(c){
+        var h = c.querySelector(".svcHook"), g = grid.getBoundingClientRect(), r = h.getBoundingClientRect();
+        return { x: r.left - g.left + r.width/2 - 11 + 34, y: r.top - g.top - 16 };
+      }
+      function put(p){ cur = p; el.style.transform = "translate(" + p.x + "px," + p.y + "px)"; }
+      function onScreen(c){ var r = c.getBoundingClientRect(); return r.top > 72 && r.top < window.innerHeight - 140; }
+
+      function fly(to, done){
+        if(!cur){ put(to); done(); return; }
+        var fx = cur.x, fy = cur.y, dx = to.x - fx, dy = to.y - fy, len = Math.hypot(dx, dy) || 1;
+        var nx = -dy/len, ny = dx/len, amp = Math.min(28, len/6), kf = [], n = 10;
+        for(var i = 0; i <= n; i++){
+          var t = i/n, o = Math.sin(Math.PI*t)*amp + Math.sin(t*Math.PI*4)*4*Math.sin(Math.PI*t);
+          kf.push({ transform: "translate(" + (fx + dx*t + nx*o) + "px," + (fy + dy*t + ny*o) + "px)", offset: t });
+        }
+        var a = el.animate(kf, { duration: Math.min(4200, Math.max(2200, len*9)), easing: "ease-in-out", fill: "forwards" });
+        a.onfinish = function(){ a.cancel(); put(card ? perch(card) : to); done(); };
+      }
+
+      function say(text, ms, done){
+        var old = el.querySelector(".hbSay"); if(old) old.remove();
+        var b = document.createElement("span"); b.className = "hbSay g"; b.textContent = text;
+        el.appendChild(b);
+        var r = el.getBoundingClientRect(), W = document.documentElement.clientWidth, w = b.offsetWidth;
+        var cx = r.left + r.width/2, L = cx - w/2, R = cx + w/2, sh = 0;
+        if(L < 6) sh = 6 - L; else if(R > W - 6) sh = (W - 6) - R;
+        b.style.setProperty("--sh", Math.round(sh) + "px");
+        setTimeout(function(){ b.classList.add("out"); setTimeout(function(){ if(b.parentNode) b.remove(); done(); }, 300); }, ms);
+      }
+
+      function speak(lines, i, done){
+        if(i >= lines.length){ done(); return; }
+        if(document.hidden || !grid.offsetWidth){ done(); return; }
+        say(lines[i], 3800, function(){ speak(lines, i+1, done); });
+      }
+
+      function next(delay){ clearTimeout(timer); timer = setTimeout(step, delay); }
+
+      function step(){
+        if(busy) return;
+        if(document.hidden || !grid.offsetWidth){ next(2000); return; }
+        var cs = cards(), c = null;
+        for(var k = 0; k < cs.length; k++){
+          idx = (idx + 1) % cs.length;
+          if(onScreen(cs[idx])){ c = cs[idx]; break; }
+        }
+        if(!c){ next(3000); return; }
+        busy = true; card = c;
+        fly(perch(c), function(){
+          var T = window.hbLang === "en" ? EN : BN;
+          var lines = T[c.getAttribute("data-svc")] || [];
+          speak(lines, 0, function(){ busy = false; next(900); });
+        });
+      }
+
+      window.addEventListener("resize", function(){ if(!busy && card && card.offsetWidth) put(perch(card)); });
+      next(2500);
+    }
   }catch(e){}
 })();
 </script>
