@@ -562,6 +562,12 @@
   }
   .pCardFav{ transition:transform .15s ease; }
   .pCardFav.mfFavPop{ animation:pCardFavPop 0.5s cubic-bezier(.34,1.56,.64,1); }
+  /* 🤍 শুধু হার্টে ট্যাপ হলে কার্ড চেপে বসে না; ট্যাপের জায়গা বড় */
+  .pCard:has(.pCardFav:active){ transform:none; }
+  .pCardFav{ touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .pCardFav:active{ transform:scale(0.85); }
+  .pCardImgWrap > .pCardFav{ width:34px; height:34px; }
+  .pCardImgWrap > .pCardFav::after{ content:""; position:absolute; inset:-8px; }
 
   .mfEmpty{ text-align:center; padding:40px 16px; color:var(--muted); font-size:13px; grid-column:1/-1; }
 
@@ -13330,30 +13336,33 @@ function mfGetFilteredSortedList(){
   return mfSortList(list);
 }
 
-window.mfToggleFavoriteProduct = async function(ev, productId){
-  ev.stopPropagation();
+/* 🤍 পণ্যের লাইক — সাথে সাথে (ফিড আবার না এঁকে) হার্ট বদলায়, ব্যাকগ্রাউন্ডে সেভ হয়; সেভ না হলে আগের অবস্থায় ফেরে।
+   একজন গ্রাহকের favoriteProducts তালিকায় একটা পণ্য একবারই থাকে — তাই একজনের একটাই লাইক। */
+window.hbHeartSync = function(productId, on, pop){
+  Array.prototype.forEach.call(document.querySelectorAll(".pCardFav[data-pid]"), function(el){
+    if(el.dataset.pid !== productId) return;
+    el.textContent = on ? "❤️" : "🤍";
+    if(pop){ el.classList.remove("mfFavPop"); void el.offsetWidth; el.classList.add("mfFavPop"); }
+  });
+};
+window.hbFavToggle = async function(ev, productId){
+  if(ev){ ev.stopPropagation(); if(ev.cancelable) ev.preventDefault(); }
   if(!currentCustomer){ alert("প্রোডাক্ট সেভ করতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।"); return; }
-  const favs = currentCustomer.favoriteProducts || [];
-  const isFav = favs.includes(productId);
-  const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
+  const before = (currentCustomer.favoriteProducts || []).slice();
+  const wasFav = before.includes(productId);
+  const updated = wasFav ? before.filter(id=>id!==productId) : before.concat([productId]);
   currentCustomer.favoriteProducts = updated;
-  // ❤️ তাৎক্ষণিক ভিজ্যুয়াল ফিডব্যাক — গ্রিড রিরেন্ডার হওয়ার আগেই বাউন্স+পালস এনিমেশন দেখানো হয়,
-  // নাহলে renderMarketFeed() সাথে সাথে DOM রিপ্লেস করে দেওয়ায় এনিমেশনটা চোখেই পড়তো না
-  const heartEl = ev.currentTarget;
-  if(heartEl){
-    heartEl.textContent = updated.includes(productId) ? "❤️" : "🤍";
-    heartEl.classList.remove("mfFavPop");
-    void heartEl.offsetWidth;
-    heartEl.classList.add("mfFavPop");
-  }
-  setTimeout(()=>{
-    mfRenderFeatured();
-    renderMarketFeed();
-  }, 380);
+  hbHeartSync(productId, !wasFav, true);
   try{
     await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProducts: updated }, { merge: true });
-  }catch(e){ console.warn("favorite product save failed:", e); }
+  }catch(e){
+    console.warn("favorite product save failed:", e);
+    currentCustomer.favoriteProducts = before;
+    hbHeartSync(productId, wasFav, false);
+    if(typeof hbToastLite === "function") hbToastLite("সেভ হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন");
+  }
 };
+window.mfToggleFavoriteProduct = window.hbFavToggle;
 
 /* 🛒 Cart-এ যোগ হওয়ার সময় নিরব না থেকে ছোট একটা "3D" কনফার্মেশন এনিমেশন দেখানো হয় —
    বাটন পপ+ঘোরা+সবুজ রঙ, একটা উড়ে-যাওয়া "+1", আর ফুটার Cart আইকনের বাউন্স —
@@ -13467,7 +13476,7 @@ function mfCardHTML(p, idx){
           ${p.productType === 'package' ? '<span class="pCardOfferBadge" style="background:#be185d;">📦 প্যাকেজ</span>' : ''}
           ${om.hasOffer ? `<span class="pCardOfferBadge">${om.hasDiscount ? '🔥 অফার' : om.badgeText}</span>` : ''}
         </div>
-        <span class="pCardFav" onclick="mfToggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
+        <span class="pCardFav" data-pid="${p.id}" onclick="mfToggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
         ${p.private ? `<span style="position:absolute; left:8px; bottom:8px; background:rgba(236,72,153,.9); color:#fff; font-size:10.5px; font-weight:800; padding:4px 9px; border-radius:12px;">🔒 গোপনীয়</span>` : hbShareChip({ kind:"product", id:p.id, shopid:p.__shopId, name:p.name, price:om.finalPrice, shop:p.__shopName })}
         <button class="mfCartBtn" ${(outOfStock || shopClosed) ? 'disabled style="opacity:.45; cursor:not-allowed;"' : ''} onclick="${cartBtnClick}">${isVariant ? "👕" : "🛒"}</button>
       </div>
@@ -15475,7 +15484,7 @@ function renderProducts(products){
             ${om.highlight ? '<span class="pCardHighlightBadge">⭐</span>' : ''}
             ${om.hasOffer ? `<span class="pCardOfferBadge">${om.hasDiscount ? '🔥 অফার' : om.badgeText}</span>` : ''}
           </div>
-          <span class="pCardFav" onclick="toggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
+          <span class="pCardFav" data-pid="${p.id}" onclick="toggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
           ${hbShareChip({ kind:"product", id:p.id, shopid:currentShopId, name:p.name, price:om.finalPrice, shop:(($("currentShopName")&&$("currentShopName").textContent)||"").replace(/\s*🔴.*$/, "") })}
         </div>
         <div class="pCardBody">
@@ -15532,7 +15541,7 @@ window.hbOpenProductDetail = function(productId){
       <div style="display:flex; align-items:flex-start; gap:10px; margin-bottom:8px;">
         <div style="flex:1; font-size:17px; font-weight:800;">${om.highlight ? '<span style="color:#fbbf24;">⭐</span> ' : ''}${escapeHtml(p.name||"প্রোডাক্ট")}</div>
         <span class="pCardFav" style="position:static;" onclick="hbShareShopProduct('${p.id}')" title="শেয়ার করুন">↗️</span>
-        <span class="pCardFav" style="position:static;" onclick="toggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
+        <span class="pCardFav" data-pid="${p.id}" style="position:static;" onclick="toggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
       </div>
       <div style="display:flex; align-items:baseline; gap:8px; margin-bottom:4px;">
         <span style="font-size:22px; font-weight:800; color:var(--amber);">${HB_CUR}${om.finalPrice}</span>
@@ -15566,18 +15575,7 @@ $("hbProductDetailCloseBtn").addEventListener("click", ()=>{
 });
 
 
-window.toggleFavoriteProduct = async function(ev, productId){
-  ev.stopPropagation();
-  if(!currentCustomer){ alert("প্রোডাক্ট সেভ করতে আগে Google দিয়ে লগইন করুন (☰ Menu থেকে)।"); return; }
-  const favs = currentCustomer.favoriteProducts || [];
-  const isFav = favs.includes(productId);
-  const updated = isFav ? favs.filter(id=>id!==productId) : [...favs, productId];
-  currentCustomer.favoriteProducts = updated;
-  loadProducts(currentShopId);
-  try{
-    await db.collection("customers").doc(currentCustomer.uid).set({ favoriteProducts: updated }, { merge: true });
-  }catch(e){ console.warn("favorite product save failed:", e); }
-};
+window.toggleFavoriteProduct = window.hbFavToggle;
 
 /* ==================== 🛒🚚 Cart + Order Tracking — সম্পূর্ণ নতুন করে বানানো ====================
    ⚠️ Cart এই ফোনেই (localStorage-এ) সেভ থাকে — অন্য ফোনে সিঙ্ক হয় না।
@@ -20384,6 +20382,7 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   }catch(e){}
 })();
 </script>
+
 <style>
 /* ✨ হোম কার্ড সাজ — শুধু নতুন যোগ; আগের কোড/নিয়ম বদলানো হয়নি */
 .homeSvcGrid .serviceCard[data-svc="transport"]{ --acc:251,191,36; }
