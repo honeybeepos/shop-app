@@ -14626,7 +14626,7 @@ function hbPhoneToWaLink(localPhone, text){
    পাতায়, যেখানে সেগুলোর জায়গা।                                            */
 function hbShopTileHTML(s, onClickExpr, idx){
   const closed = s.isShopOpen === false;
-  const likes = s.logoLikeCount || 0;
+  const likes = Array.isArray(s.logoLikedBy) ? s.logoLikedBy.length : (s.logoLikeCount || 0);
   const cat = s.category || "";
   return `
     <div class="pCard mfCard" style="animation-delay:${Math.min(idx||0,12)*0.08}s;" onclick="${onClickExpr}">
@@ -14688,7 +14688,7 @@ function hbShopCardHTML(s, onClickExpr){
         ${desc ? `<div class="shopPostDesc" onclick="hbToggleDescExpand(event,this)">${escapeHtml(desc)}</div>${descLong ? `<span class="shopPostMore" onclick="hbToggleDescExpand(event,this)">...আরও পড়ুন</span>` : ''}` : ''}
       </div>
       <div class="shopCardSocial">
-        <button type="button" class="shopSocialBtn icoOnly${liked ? ' liked' : ''}" onclick="hbToggleShopLike(event,'${s.id}')">${liked ? '❤️' : '🤍'}${(s.logoLikeCount||0) ? ' ' + s.logoLikeCount : ''}</button>
+        <button type="button" class="shopSocialBtn icoOnly${liked ? ' liked' : ''}" data-shoplike="${s.id}" onclick="hbToggleShopLike(event,'${s.id}')">${liked ? '❤️' : '🤍'}${(Array.isArray(s.logoLikedBy) ? s.logoLikedBy.length : (s.logoLikeCount||0)) ? ' ' + (Array.isArray(s.logoLikedBy) ? s.logoLikedBy.length : s.logoLikeCount) : ''}</button>
         <button type="button" class="shopSocialBtn icoOnly" onclick="hbOpenShopComments(event,'${s.id}')">💬${(s.logoCommentCount||0) ? ' ' + s.logoCommentCount : ''}</button>
         <button type="button" class="shopSocialBtn icoOnly" onclick="hbShareShop(event,'${s.id}')">↗️</button>
         <button type="button" class="shopSocialBtn icoOnly${isFav ? ' saved' : ''}" onclick="toggleFavoriteShop(event,'${s.id}')">🔖</button>
@@ -14833,24 +14833,34 @@ window.toggleFavoriteShop = async function(ev, shopId){
    কমেন্ট shops/{shopId}/logoComments সাবকালেকশনে (publicStock/comments-এর
    একই কনভেনশনে — ইমিউটেবল, এডিট/ডিলিট নেই)। */
 window.hbToggleShopLike = async function(ev, shopId){
-  ev.stopPropagation();
+  if(ev){ ev.stopPropagation(); if(ev.cancelable) ev.preventDefault(); }
   if(!currentCustomer || !currentCustomer.uid){ alert("লাইক করতে Google দিয়ে লগইন করুন।"); return; }
+  const uid = currentCustomer.uid;
+  const btns = Array.prototype.filter.call(document.querySelectorAll("[data-shoplike]"), b=> b.dataset.shoplike === shopId);
+  if(btns.some(b=> b.dataset.busy === "1")) return;           // দ্রুত দুইবার ট্যাপে দুই লাইক হবে না
+  // সাথে সাথে দেখানো (সার্ভারের উত্তরের অপেক্ষা না করে)
+  const first = btns[0];
+  const wasLiked = first ? first.classList.contains("liked") : false;
+  const curN = first ? (parseInt((first.textContent.match(/\d+/)||[0])[0],10) || 0) : 0;
+  const paint = (on, n)=> btns.forEach(b=>{ b.classList.toggle("liked", on); b.textContent = (on ? "❤️" : "🤍") + (n > 0 ? " " + n : ""); });
+  btns.forEach(b=> b.dataset.busy = "1");
+  paint(!wasLiked, Math.max(0, curN + (wasLiked ? -1 : 1)));
   try{
-    const shop = hbAllShopsFind(s=> s.id === shopId);
-    const liked = !!(shop && (shop.logoLikedBy||[]).includes(currentCustomer.uid));
     const ref = db.collection("shops").doc(shopId);
-    if(liked){
-      await ref.update({
-        logoLikedBy: firebase.firestore.FieldValue.arrayRemove(currentCustomer.uid),
-        logoLikeCount: firebase.firestore.FieldValue.increment(-1)
-      });
-    }else{
-      await ref.update({
-        logoLikedBy: firebase.firestore.FieldValue.arrayUnion(currentCustomer.uid),
-        logoLikeCount: firebase.firestore.FieldValue.increment(1)
-      });
-    }
-  }catch(e){ console.warn("shop like toggle failed:", e); }
+    // সার্ভারের আসল তালিকা দেখে বদলায়; সংখ্যা সবসময় তালিকার দৈর্ঘ্যের সমান রাখে (সংখ্যা আর কমবেশি হয় না)
+    await db.runTransaction(async (tx)=>{
+      const snap = await tx.get(ref);
+      const arr = ((snap.exists && snap.data().logoLikedBy) || []).filter(x=> x !== uid);
+      const has = ((snap.exists && snap.data().logoLikedBy) || []).includes(uid);
+      if(!has) arr.push(uid);                                  // না থাকলে যোগ, থাকলে বাদ
+      tx.update(ref, { logoLikedBy: arr, logoLikeCount: arr.length });
+    });
+  }catch(e){
+    console.warn("shop like toggle failed:", e);
+    paint(wasLiked, curN);
+    if(typeof hbToastLite === "function") hbToastLite("লাইক হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন");
+  }
+  btns.forEach(b=> b.dataset.busy = "0");
 };
 
 let __shopCommentsCurrentShopId = null;
