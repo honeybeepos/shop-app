@@ -20279,6 +20279,64 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   }catch(e){}
 })();
 </script>
+<style>
+/* ✨ হোম কার্ড সাজ — শুধু নতুন যোগ; আগের কোড/নিয়ম বদলানো হয়নি */
+.homeSvcGrid .serviceCard[data-svc="transport"]{ --acc:251,191,36; }
+.homeSvcGrid .serviceCard[data-svc="tailor"]{ --acc:236,72,153; }
+.homeSvcGrid .serviceCard[data-svc="restaurant"]{ --acc:249,115,22; }
+.homeSvcGrid .serviceCard[data-svc="smartwatch"]{ --acc:56,189,248; }
+.homeSvcGrid .serviceCard[data-svc="favmarket"]{ --acc:74,222,128; }
+/* প্রতিটা কার্ডের নিজের রঙের হালকা আভা (একাদশী, সুরক্ষা আর ফার্মেসি কার্ডের নিজস্ব সাজ আগের মতোই) */
+.homeSvcGrid .serviceCard:is([data-svc="transport"],[data-svc="tailor"],[data-svc="restaurant"],[data-svc="smartwatch"],[data-svc="favmarket"]){
+  border-color:rgba(var(--acc),0.5);
+  background:linear-gradient(160deg, rgba(var(--acc),0.17), rgba(var(--acc),0.05) 55%, var(--card));
+  box-shadow:0 0 0 1px rgba(var(--acc),0.10), 0 6px 18px rgba(var(--acc),0.16);
+}
+/* 🏷️ "আজ একাদশী" — কোণায় সেঁটে, মৌমাছির উপরে, যাতে পুরো লেখা পড়া যায় */
+.homeSvcGrid .hbEkaTodayBadge{ top:0; right:0; z-index:6; padding:3px 9px; font-size:10px; border-radius:0 15px 0 10px; }
+/* 🌼 স্ক্রিন খুললে কার্ডগুলো একটার পর একটা ফুটে ওঠে (শুধু opacity — মৌমাছির জায়গা হিসাবে গোলমাল হয় না) */
+@media (prefers-reduced-motion:no-preference){
+  .homeSvcGrid > .serviceCard{ animation:hbCardIn .55s ease-out backwards; }
+  .homeSvcGrid > .serviceCard:nth-child(2){ animation-delay:.07s; }
+  .homeSvcGrid > .serviceCard:nth-child(3){ animation-delay:.14s; }
+  .homeSvcGrid > .serviceCard:nth-child(4){ animation-delay:.21s; }
+  .homeSvcGrid > .serviceCard:nth-child(5){ animation-delay:.28s; }
+  .homeSvcGrid > .serviceCard:nth-child(6){ animation-delay:.35s; }
+  .homeSvcGrid > .serviceCard:nth-child(7){ animation-delay:.42s; }
+  .homeSvcGrid > .serviceCard:nth-child(8){ animation-delay:.49s; }
+}
+@keyframes hbCardIn{ from{ opacity:0; } to{ opacity:1; } }
+/* 💧 ট্যাপ করলে যেখানে আঙুল পড়ল সেখান থেকে সোনালি ঢেউ */
+.hbRipBox{ position:absolute; inset:0; border-radius:inherit; overflow:hidden; pointer-events:none; z-index:2; }
+.hbRipBox i{ position:absolute; border-radius:50%; pointer-events:none; transform:scale(0);
+  background:radial-gradient(circle, rgba(255,214,120,0.40), rgba(255,214,120,0) 70%); animation:hbRip .6s ease-out forwards; }
+@keyframes hbRip{ to{ transform:scale(1); opacity:0; } }
+</style>
+<script>
+/* 💧 কার্ড ট্যাপের ঢেউ — ক্লিক ধরে না, থামায়ও না; স্ক্রল শুরু হলে সাথে সাথে মুছে যায়। সবটা try/catch-এ। */
+(function(){
+  try{
+    var grid = document.querySelector(".homeSvcGrid");
+    if(!grid) return;
+    if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    function clear(){ Array.prototype.forEach.call(grid.querySelectorAll(".hbRipBox"), function(b){ b.remove(); }); }
+    grid.addEventListener("pointerdown", function(e){
+      try{
+        var card = e.target.closest && e.target.closest(".serviceCard");
+        if(!card || !grid.contains(card)) return;
+        clear();
+        var r = card.getBoundingClientRect(), size = Math.max(r.width, r.height) * 1.3;
+        var box = document.createElement("span"); box.className = "hbRipBox";
+        var dot = document.createElement("i");
+        dot.style.cssText = "width:" + size + "px;height:" + size + "px;left:" + (e.clientX - r.left - size/2) + "px;top:" + (e.clientY - r.top - size/2) + "px";
+        box.appendChild(dot); card.appendChild(box);
+        setTimeout(function(){ if(box.parentNode) box.remove(); }, 650);
+      }catch(err){}
+    }, { passive:true });
+    grid.addEventListener("pointercancel", clear, { passive:true });
+  }catch(e){}
+})();
+</script>
 <script>
 /* 🌐 হানি বি বাজার — দুই ভাষা (বাংলা / English). আসল বাংলা কোডে হাত পড়েনি:
    English মোডে স্ক্রিনের লেখা এই অভিধান দিয়ে বদলায়; অভিধানে না থাকলে বাংলাই থাকে (কিছু ভাঙে না) */
