@@ -20209,6 +20209,76 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 })();
 </script>
 
+<style>
+/* 💬 মৌমাছির কথার বুদবুদ — শুধু নতুন যোগ; আগের কোডে হাত দেওয়া হয়নি */
+.hbSay{ position:absolute; left:50%; bottom:26px; z-index:6; pointer-events:none; white-space:nowrap; max-width:72vw;
+  padding:4px 10px; border-radius:12px; font-size:11.5px; font-weight:700; line-height:1.35; letter-spacing:0;
+  color:#3b2a06; background:#fff6dc; border:1px solid rgba(245,158,11,0.75); box-shadow:0 3px 10px rgba(0,0,0,0.4);
+  transform:translateX(calc(-50% + var(--sh,0px))); transform-origin:50% 100%; animation:hbSayIn .25s ease-out both; }
+.hbSay::after{ content:''; position:absolute; top:100%; left:calc(50% - var(--sh,0px)); margin-left:-5px; border:5px solid transparent; border-top-color:#fff6dc; }
+.hbSay.out{ animation:hbSayOut .25s ease-in both; }
+@keyframes hbSayIn{ from{ opacity:0; transform:translateX(calc(-50% + var(--sh,0px))) scale(.6); } to{ opacity:1; transform:translateX(calc(-50% + var(--sh,0px))) scale(1); } }
+@keyframes hbSayOut{ to{ opacity:0; transform:translateX(calc(-50% + var(--sh,0px))) scale(.8); } }
+</style>
+<script>
+/* 💬 মৌমাছিরা নিজেদের মধ্যে কথা বলে — লতা-মৌমাছি কিছু বলে, কাছের কার্ডের মৌমাছি উত্তর দেয়।
+   সবটা try/catch-এ; কোনো গোলমাল হলে চুপচাপ বন্ধ হয়ে যায়, বাকি অ্যাপে কোনো প্রভাব পড়ে না। */
+(function(){
+  try{
+    var grid = document.querySelector(".homeSvcGrid");
+    if(!grid) return;
+    if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var BN = {
+      hi: ["কেমন আছো সবাই? 🌼","আজকের বাজার কেমন?","কিছু লাগলে বলো!","ব্যাগ নিয়ে ঘুরছি 🛍️","এই যে, শুনছো?","আজ কী কী পেলে?","শুভ দিন! ☀️","ভিড় কেমন আজ?"],
+      re: ["ভালো আছি! 🐝","এসো এসো!","গুনগুন… ব্যস্ত!","ব্যাগটা সামলে! 😄","বাজার জমজমাট!","তুমি কেমন?","মধু লাগবে? 🍯","হুম, শুনছি!"]
+    };
+    var EN = {
+      hi: ["How's everyone? 🌼","How's the market today?","Need anything? Just ask!","Carrying my bag 🛍️","Hey, can you hear me?","Found anything good?","Good day! ☀️","Is it busy today?"],
+      re: ["Doing great! 🐝","Come on over!","Buzz… so busy!","Mind the bag! 😄","Market's lively!","And you?","Want some honey? 🍯","Yep, listening!"]
+    };
+    function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+    function say(host, text, ms){
+      var old = host.querySelector(":scope > .hbSay"); if(old) old.remove();
+      var b = document.createElement("span"); b.className = "hbSay"; b.textContent = text;
+      host.appendChild(b);
+      // স্ক্রিনের কিনারায় কেটে না যায়
+      var r = host.getBoundingClientRect(), W = document.documentElement.clientWidth, w = b.offsetWidth;
+      var cx = r.left + r.width/2, L = cx - w/2, R = cx + w/2, sh = 0;
+      if(L < 6) sh = 6 - L; else if(R > W - 6) sh = (W - 6) - R;
+      b.style.setProperty("--sh", Math.round(sh) + "px");
+      setTimeout(function(){ b.classList.add("out"); setTimeout(function(){ if(b.parentNode) b.remove(); }, 300); }, ms);
+    }
+    function center(el){ var r = el.getBoundingClientRect(); return { x:r.left + r.width/2, y:r.top + r.height/2 }; }
+    function nearest(from, list){
+      var c = center(from), best = null, bd = 1e9;
+      list.forEach(function(e){ if(e === from) return; var p = center(e), d = Math.hypot(p.x - c.x, p.y - c.y); if(d < bd){ bd = d; best = e; } });
+      return bd <= 260 ? best : null;
+    }
+    function onScreen(el){ var r = el.getBoundingClientRect(); return r.bottom > 40 && r.top < window.innerHeight - 40 && r.right > 0 && r.left < window.innerWidth; }
+    var timer = null;
+    function turn(){
+      clearTimeout(timer);
+      timer = setTimeout(turn, 5000 + Math.random()*3000);
+      try{
+        if(document.hidden || !grid.offsetWidth) return;
+        var T = window.hbLang === "en" ? EN : BN;
+        var vine = grid.querySelector(".hbVineBee");
+        var sw = Array.prototype.slice.call(grid.querySelectorAll(".hbSwBee"));
+        var vineOn = vine && parseFloat(getComputedStyle(vine).opacity) > 0.5 && onScreen(vine);
+        var first, second;
+        if(vineOn && (!sw.length || Math.random() < 0.7)){ first = vine; second = nearest(vine, sw); }
+        else if(sw.length){
+          var vis = sw.filter(onScreen); if(!vis.length) return;
+          first = pick(vis); second = (vineOn && nearest(first, [vine])) || nearest(first, sw);
+        } else return;
+        say(first, pick(T.hi), 2600);
+        if(second) setTimeout(function(){ try{ say(second, pick(T.re), 2300); }catch(e){} }, 1500);
+      }catch(e){}
+    }
+    timer = setTimeout(turn, 3500);
+  }catch(e){}
+})();
+</script>
 <script>
 /* 🌐 হানি বি বাজার — দুই ভাষা (বাংলা / English). আসল বাংলা কোডে হাত পড়েনি:
    English মোডে স্ক্রিনের লেখা এই অভিধান দিয়ে বদলায়; অভিধানে না থাকলে বাংলাই থাকে (কিছু ভাঙে না) */
