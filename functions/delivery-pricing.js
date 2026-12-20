@@ -134,7 +134,41 @@ module.exports = function makeDeliveryPricing(deps) {
 
   /* মূল হিসাব। sourceIds = কার্টের দোকান/রেস্টুরেন্ট id, dest = {lat,lng}, at = অর্ডারের সময়।
      ফেরত: { ok, status, groups: [...], totalCharge } */
-  async function computeQuote(sourceIds, dest, at) {
+  /* 🚚 Free Delivery অফার — সার্ভার নিজে যাচাই করে (গ্রাহকের অ্যাপের কথায় বিশ্বাস করে না)।
+     একটা ডেলিভারি-দলের (গ্রুপের) সব পণ্যে যদি চালু থাকা free_delivery অফার থাকে, তবেই
+     দলের ডেলিভারি ফ্রি। একটাও সাধারণ পণ্য থাকলে চার্জ আগের মতোই। */
+  async function isFreeDeliveryProduct(shopId, productId) {
+    if (!shopId || !productId || String(productId).startsWith("rx:")) return false;
+    try {
+      const d = await db.collection("shops").doc(String(shopId)).collection("publicStock").doc(String(productId)).get();
+      if (!d.exists) return false;
+      const p = d.data() || {};
+      if (p.offerLive !== true || p.offerType !== "free_delivery") return false;
+      if (p.offerEndAt && !(Date.parse(p.offerEndAt) > Date.now())) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  async function applyFreeDelivery(groups, items) {
+    const list = (Array.isArray(items) ? items : []).slice(0, 100)
+      .filter((it) => it && typeof it.shopId === "string" && it.productId != null);
+    if (!list.length) return;
+    for (const g of groups) {
+      if (g.status !== "ok" || !(g.total > 0)) continue;
+      const mine = list.filter((it) => g.sourceIds.includes(it.shopId));
+      if (!mine.length) continue;
+      // দলের প্রতিটা দোকানের অন্তত একটা পণ্য থাকতে হবে, আর সবগুলোই ফ্রি-ডেলিভারি হতে হবে
+      if (!g.sourceIds.every((sid) => mine.some((it) => it.shopId === sid))) continue;
+      const checks = await Promise.all(mine.map((it) => isFreeDeliveryProduct(it.shopId, it.productId)));
+      if (!checks.every(Boolean)) continue;
+      // গ্রাহকের চার্জ ০; রাইডারের পাওনা হিসাবের জন্য আসল চার্জ আলাদা রাখা হয়
+      g.freeDelivery = true;
+      g.originalCharge = g.total;
+      g.riderTotal = g.total;
+      g.total = 0; g.distanceCharge = 0; g.nightSurcharge = 0;
+    }
+  }
+
+  async function computeQuote(sourceIds, dest, at, items) {
     const ids = [...new Set((sourceIds || []).filter((x) => typeof x === "string" && x))].slice(0, 20);
     if (!ids.length) return { ok: false, status: "no_items", groups: [], totalCharge: 0 };
     if (!dest || !validLatLng(dest.lat, dest.lng)) {
@@ -193,6 +227,7 @@ module.exports = function makeDeliveryPricing(deps) {
       });
       groups.push(out);
     }
+    await applyFreeDelivery(groups, items);
     const allOk = groups.every((g) => g.status === "ok");
     const firstBad = groups.find((g) => g.status !== "ok");
     return {

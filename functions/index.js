@@ -583,7 +583,8 @@ async function dispatchOrderToNearestRider(orderId, orderData, excludeRiderIds) 
     if (dl.chargeId) {
       const cs = await db.collection("orderDeliveryCharges").doc(dl.chargeId).get();
       const g = cs.exists ? (cs.data().groups || []).find((x) => (x.sourceIds || []).includes(orderData.shopId)) : null;
-      if (g && typeof g.total === "number") deliveryCharge = g.total;
+      if (g && typeof g.riderTotal === "number") deliveryCharge = g.riderTotal; // 🚚 ফ্রি ডেলিভারিতেও রাইডার আসল চার্জ পায়
+      else if (g && typeof g.total === "number") deliveryCharge = g.total;
     }
     if (deliveryCharge == null && typeof dl.charge === "number" && dl.charge > 0) deliveryCharge = dl.charge;
   } catch (e) { console.warn("DELIVERY_CHARGE_LOOKUP_FAILED", String(e && e.message || e)); }
@@ -2084,6 +2085,8 @@ exports.adminUpdateShopOwnerEmail = onCall(async (request) => {
    এজেন্ট চার্জ বদলালেও এই অর্ডারের হিসাব আর বদলায় না। */
 const makeDeliveryPricing = require("./delivery-pricing");
 const deliveryPricing = makeDeliveryPricing({ db, haversineKm, getRoadDistanceKm });
+const TRIAL_MAX_ITEMS = 5;        // 🛍️ Try & Buy — একবারে সর্বোচ্চ পণ্য
+const TRIAL_MAX_TOTAL = 10000;    // 🛍️ Try & Buy — মোট দামের সীমা (ঝুঁকি কমাতে)
 const ROUTE_RETRY_WINDOW_MS = 5 * 60 * 1000; // Google না পেলে ৫ মিনিট পর্যন্ত আবার চেষ্টা
 
 exports.quoteDelivery = onCall({ secrets: [googleMapsApiKey] }, async (request) => {
@@ -2094,7 +2097,7 @@ exports.quoteDelivery = onCall({ secrets: [googleMapsApiKey] }, async (request) 
   const lat = Number(data.lat), lng = Number(data.lng);
   const ids = Array.isArray(data.sourceIds) ? data.sourceIds.slice(0, 20) : [];
   try {
-    return await deliveryPricing.computeQuote(ids, { lat, lng }, new Date());
+    return await deliveryPricing.computeQuote(ids, { lat, lng }, new Date(), Array.isArray(data.items) ? data.items.slice(0, 100) : []);
   } catch (e) {
     console.error(JSON.stringify({ event: "QUOTE_FAILED", error: String(e && e.message || e) }));
     throw new HttpsError("internal", "চার্জ হিসাব করা যায়নি");
@@ -2114,10 +2117,29 @@ async function sealDeliveryForReceipt(docs, now) {
 
   let quote;
   try {
-    quote = await deliveryPricing.computeQuote(sourceIds, dest, createdAt);
+    quote = await deliveryPricing.computeQuote(sourceIds, dest, createdAt,
+      docs.map((d) => ({ shopId: d.data().shopId, productId: d.data().productId })));
   } catch (e) {
     quote = { ok: false, status: "error", groups: [], totalCharge: 0, error: String(e && e.message || e) };
   }
+
+  // 🛍️ Try & Buy — গ্রাহক চাইলেও সার্ভার নিজে যাচাই করে (একই দোকান, ≤৫টা, মোট ≤সীমা,
+  //    সব পণ্যে দোকানদারের চালু করা tryBuy)। যাচাই পাশ না করলে সাধারণ অর্ডারই থাকে।
+  let trial = false;
+  try {
+    if (first.trialRequested === true && first.deliveryMode !== "pickup" && docs.length <= TRIAL_MAX_ITEMS) {
+      const all = docs.map((d) => d.data());
+      const oneShop = new Set(all.map((o) => o.shopId)).size === 1;
+      const total = all.reduce((s, o) => s + (Number(o.price) || 0) * (Number(o.qty) || 1), 0);
+      if (oneShop && total > 0 && total <= TRIAL_MAX_TOTAL && !all.some((o) => o.isPrivate || !o.productId)) {
+        const checks = await Promise.all(all.map(async (o) => {
+          const p = await db.collection("shops").doc(String(o.shopId)).collection("publicStock").doc(String(o.productId)).get();
+          return p.exists && p.data().tryBuy === true;
+        }));
+        trial = checks.every(Boolean);
+      }
+    }
+  } catch (e) { trial = false; }
 
   // Google সাময়িক না পেলে কিছুক্ষণ holding-এই রেখে আবার চেষ্টা
   const releaseAtMs = (first.releaseAt && first.releaseAt.toMillis) ? first.releaseAt.toMillis() : now.getTime();
@@ -2141,6 +2163,7 @@ async function sealDeliveryForReceipt(docs, now) {
         charge: g.total, distanceCharge: g.distanceCharge, nightSurcharge: g.nightSurcharge,
         distanceMeters: g.distanceMeters, approximate: g.approximate,
       });
+      if (g.freeDelivery) Object.assign(delivery, { freeDelivery: true, originalCharge: g.originalCharge, riderCharge: g.riderTotal });
     }
     perDoc[d.id] = delivery;
   });
@@ -2154,9 +2177,10 @@ async function sealDeliveryForReceipt(docs, now) {
     pricedAt: createdAt, calculatedAt: FieldValue.serverTimestamp(),
     timezone: quote.timezone || "Asia/Dhaka",
     clientShownCharge: typeof first.clientDeliveryCharge === "number" ? first.clientDeliveryCharge : null,
+    trial, // 🛍️ শুধু সার্ভার লেখে — trialSettle এটা দেখেই বিশ্বাস করে
   };
   if (quote.error) snapshot.error = quote.error;
-  return { chargeId, snapshot, perDoc };
+  return { chargeId, snapshot, perDoc, trial };
 }
 
 exports.releaseHeldOrders = onSchedule({ schedule: "every 1 minutes", secrets: [googleMapsApiKey] }, async () => {
@@ -2200,6 +2224,7 @@ exports.releaseHeldOrders = onSchedule({ schedule: "every 1 minutes", secrets: [
     for (const d of docs) {
       const upd = { status: "pending", releasedAt: FieldValue.serverTimestamp() };
       if (sealed) upd.delivery = sealed.perDoc[d.id];
+      if (sealed) upd.trial = !!sealed.trial; // 🛍️ শুধু সার্ভারের যাচাই — গ্রাহকের পাঠানো ফিল্ড মুছে যায়
       // 💰 অর্ডার-ফি চালু থাকলে গ্রাহকের তথ্য গ্রহণ পর্যন্ত লুকানো (billing.js)
       try {
         const hide = await __billing.maskOnRelease(d, batch, sealed ? sealed.perDoc[d.id] : (d.data().delivery || null));
@@ -2211,6 +2236,70 @@ exports.releaseHeldOrders = onSchedule({ schedule: "every 1 minutes", secrets: [
   }
   if (released) await batch.commit();
   console.log(JSON.stringify({ event: "HELD_ORDERS_RELEASED", count: released, waitingForRoute: waiting }));
+});
+
+/* 🛍️ Try & Buy — গ্রাহক পণ্য হাতে পেয়ে প্রতিটা পণ্যে "রাখব"/"ফেরত" জানায়।
+   সার্ভার বিল বানায়: রাখা পণ্যের দাম + আসার ডেলিভারি + (কিছু ফেরত গেলে) ফেরতের ডেলিভারি।
+   রাখা পণ্য → delivered, ফেরত পণ্য → cancelled (trialReturned)। একবারই চলে। */
+exports.trialSettle = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "লগইন দরকার");
+  const uid = request.auth.uid;
+  const data = request.data || {};
+  const orderCode = String(data.orderCode || "").slice(0, 80);
+  const decisions = (data.decisions && typeof data.decisions === "object") ? data.decisions : {};
+  if (!orderCode) throw new HttpsError("invalid-argument", "অর্ডার নম্বর নেই");
+
+  const snap = await db.collection("orderRequests")
+    .where("customerUid", "==", uid).where("orderCode", "==", orderCode).get();
+  if (snap.empty) throw new HttpsError("not-found", "অর্ডার পাওয়া যায়নি");
+  const docs = snap.docs;
+
+  const chargeId = docs.map((d) => d.data().delivery && d.data().delivery.chargeId).find(Boolean);
+  if (!chargeId) throw new HttpsError("failed-precondition", "এটা Try & Buy অর্ডার না");
+  const csRef = db.collection("orderDeliveryCharges").doc(chargeId);
+  const cs = await csRef.get();
+  if (!cs.exists || cs.data().trial !== true || cs.data().customerUid !== uid) {
+    throw new HttpsError("failed-precondition", "এটা Try & Buy অর্ডার না");
+  }
+  if (cs.data().trialBill) return { ok: true, already: true, bill: cs.data().trialBill }; // আগেই হয়ে গেছে
+
+  if (!docs.every((d) => d.data().status === "shipped")) {
+    throw new HttpsError("failed-precondition", "পণ্য হাতে পাওয়ার পর (পথে থাকা অবস্থায়) সিদ্ধান্ত দিন");
+  }
+  let keptTotal = 0, oneWay = 0, returned = 0, kept = 0;
+  for (const d of docs) {
+    const dec = decisions[d.id];
+    if (dec !== "keep" && dec !== "return") throw new HttpsError("invalid-argument", "প্রতিটা পণ্যে রাখব/ফেরত বাছুন");
+    const o = d.data();
+    if (dec === "keep") { keptTotal += (Number(o.price) || 0) * (Number(o.qty) || 1); kept++; } else returned++;
+    if (o.delivery && typeof o.delivery.charge === "number") oneWay += o.delivery.charge;
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const returnFee = returned > 0 ? oneWay : 0;   // কিছু ফেরত গেলে ফেরতের পথের চার্জ আসার চার্জের সমান
+  const bill = {
+    keptCount: kept, returnedCount: returned,
+    itemsTotal: r2(keptTotal), deliveryFee: r2(oneWay), returnFee: r2(returnFee),
+    total: r2(keptTotal + oneWay + returnFee),
+  };
+  const returnNames = docs.filter((d) => decisions[d.id] === "return").map((d) => String(d.data().productName || "পণ্য").slice(0, 60));
+  const batch = db.batch();
+  for (const d of docs) {
+    const keep = decisions[d.id] === "keep";
+    const upd = { trialDecision: keep ? "keep" : "return", trialBill: bill, trialDecidedAt: FieldValue.serverTimestamp() };
+    if (keep) { upd.status = "delivered"; upd.deliveredAt = FieldValue.serverTimestamp(); }
+    else {
+      upd.status = "cancelled"; upd.cancelledAt = FieldValue.serverTimestamp();
+      upd.cancelledBy = "trial_return"; upd.cancelReason = "Try & Buy — গ্রাহক ফেরত দিয়েছেন";
+      upd.trialReturned = true; upd.trialReturnPending = true; // দোকানে ফেরত পৌঁছানো বাকি
+    }
+    // রাইডারের "টাকা নিন / ফেরত নিন" কার্ড — রসিদের প্রথম নথিতে একবারই
+    if (d.id === docs[0].id) Object.assign(upd, { trialHolder: true, trialCollectPending: true, trialReturnNames: returnNames, trialCollected: false, trialReturnedToShop: false });
+    batch.set(d.ref, upd, { merge: true });
+  }
+  batch.set(csRef, { trialBill: bill, trialSettledAt: FieldValue.serverTimestamp() }, { merge: true });
+  await batch.commit();
+  console.log(JSON.stringify({ event: "TRIAL_SETTLED", orderCode, kept, returned, total: bill.total }));
+  return { ok: true, bill };
 });
 
 // 🔔 অর্ডারের অবস্থা বদলালে গ্রাহককে জানানো — "পথে আছে", "পৌঁছে গেছে",
@@ -2237,6 +2326,7 @@ exports.notifyCustomerOrderStatus = onDocumentUpdated(
       const msg = OO_CUSTOMER_MSG[after.status];
       if (!msg) return;                 // অন্য অবস্থায় কিছু পাঠানোর নেই
       if (!after.customerUid) return;   // কে অর্ডার করেছে জানা নেই
+      if (after.trialReturned === true) return; // 🛍️ Try & Buy-তে ফেরত দেওয়া — "দোকান নেয়নি" বার্তা ভুল হতো
 
       const seller = await sellerDisplayName(after.shopId);
       await sendOrderPushToCustomer(
@@ -3788,7 +3878,7 @@ exports.onOrderPushHub = onDocumentWritten("orderRequests/{orderId}", async (eve
     }
 
     // ৬) রাইডার বসানোর পরে অর্ডার বাতিল
-    if (after.status === "cancelled" && b.status && b.status !== "cancelled" && after.assignedRiderId) {
+    if (after.status === "cancelled" && b.status && b.status !== "cancelled" && after.assignedRiderId && after.trialReturned !== true) { // 🛍️ Try & Buy ফেরতে রাইডারকে "আর যেতে হবে না" বলা ভুল
       const seller = await sellerDisplayName(after.shopId);
       jobs.push(pushToRiderHub(after.assignedRiderId, { type: "rider-cancelled", tag: `rider-cancel-${receipt}`, orderId,
         title: "❌ ডেলিভারি বাতিল হয়েছে", body: `${seller}-এর ${item} অর্ডারটি বাতিল — আর যেতে হবে না।` }));
