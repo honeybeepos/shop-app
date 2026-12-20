@@ -5347,6 +5347,15 @@ window.hbLoadLib = function(name){
           </div>
         </div>
 
+        <div class="bccMkSection">
+          <h4>🛍️ Try &amp; Buy — ঘরে দেখে নিন</h4>
+          <p class="hint">চালু করলে Customer এই পণ্য বাসায় আনিয়ে দেখে পছন্দ হলে রাখতে পারবে, না হলে রাইডারের হাতে ফেরত দেবে। যাওয়া-আসার ডেলিভারি খরচ Customer দেয়। জামা-কাপড়, জুতা, গহনার মতো পণ্যে ভালো কাজ করে (একবারে সর্বোচ্চ ৫টা পণ্য, মোট ৳১০,০০০ পর্যন্ত)।</p>
+          <div class="bccMkToggleRow">
+            <span id="bccMkTryBuyStatusTxt" style="font-size:12px; color:#9aa5c4;">বন্ধ আছে</span>
+            <label class="bccPublishSwitch"><input type="checkbox" id="bccMkTryBuyToggle"><span></span></label>
+          </div>
+        </div>
+
         <button class="bccMkPreviewBtn" id="bccMkPreviewBtn">👁 Market Preview — Customer যেভাবে দেখবে</button>
         <button class="bccBtnPrimary" id="bccMkSaveBtn" style="width:100%; margin-top:12px;">✅ সেভ করুন</button>
       </div>
@@ -7961,9 +7970,36 @@ function glListen(session){
   }, (err)=>{ el.innerHTML = '<div class="ordEmpty">লোড করা যায়নি। ' + escapeAttr(err.message||'') + '</div>'; });
 }
 
+/* 🛍️ Try & Buy — ক্রেতা ফেরত দিয়েছেন এমন পণ্য: দোকানদার হাতে বুঝে পেলে "বুঝে পেয়েছি" চাপবেন */
+let __ordTrialUnsub = null;
+function ordTrialReturnListen(session){
+  if(__ordTrialUnsub) return;
+  __ordTrialUnsub = db.collection('orderRequests')
+    .where('shopId','==',session.shopId).where('trialReturnPending','==',true)
+    .onSnapshot((qs)=>{
+      const listEl = document.getElementById('ordList'); if(!listEl) return;
+      let box = document.getElementById('ordTrialReturnBox');
+      if(!box){ box = document.createElement('div'); box.id = 'ordTrialReturnBox'; listEl.parentNode.insertBefore(box, listEl); }
+      if(qs.empty){ box.innerHTML = ''; return; }
+      box.innerHTML = `<div style="margin:0 0 10px; padding:11px 12px; border-radius:12px; border:1px solid rgba(45,212,191,0.5); background:rgba(45,212,191,0.08);">
+        <div style="font-weight:800; color:#2dd4bf; font-size:13px; margin-bottom:6px;">🛍️ Try &amp; Buy — ফেরত আসা পণ্য (${qs.size}টা)</div>
+        ${qs.docs.map(d=>{ const o = d.data(); return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px solid rgba(255,255,255,0.08);">
+          <div style="font-size:12.5px;"><b>${escapeAttr(o.productName||'পণ্য')}</b>${o.qty>1 ? ' × ' + o.qty : ''}<div style="font-size:11px; color:#8ec9a8;">${o.orderCode ? '🧾 ' + escapeAttr(o.orderCode) + ' · ' : ''}👤 ${escapeAttr(o.customerName||'কাস্টমার')}</div></div>
+          <button class="ordTrialGotBtn" data-oid="${d.id}" style="padding:8px 10px; border:none; border-radius:8px; background:#2dd4bf; color:#062b27; font-weight:800; font-size:12px; cursor:pointer; flex-shrink:0;">✅ বুঝে পেয়েছি</button></div>`; }).join('')}
+        <div style="font-size:11px; color:#8ec9a8; margin-top:6px;">রাইডার পণ্য ফেরত দিলে দেখে বুঝে নিয়ে চাপুন। পণ্য নষ্ট/অসম্পূর্ণ হলে চাপার আগে গ্রাহক বা সাপোর্টের সাথে কথা বলুন।</div></div>`;
+      box.querySelectorAll('.ordTrialGotBtn').forEach(btn=> btn.addEventListener('click', async ()=>{
+        if(!confirm('পণ্য ঠিকঠাক ফেরত পেয়েছেন?')) return;
+        btn.disabled = true;
+        try{ await db.collection('orderRequests').doc(btn.dataset.oid).update({ trialReturnPending:false, trialReturnReceivedAt: firebase.firestore.FieldValue.serverTimestamp() }); }
+        catch(e){ btn.disabled = false; alert('হয়নি — আবার চেষ্টা করুন।'); }
+      }));
+    }, (err)=> console.warn('trial return listener:', err));
+}
+
 function ordListen(){
   const session = (typeof getSession === 'function') ? getSession() : null;
   if(!session || !session.shopId) return;
+  try{ ordTrialReturnListen(session); }catch(e){ console.warn(e); }
   if(__ordUnsub) __ordUnsub();
   if(__ordCurrentStatus === 'glist'){ document.getElementById('ordList').innerHTML = '<div class="ordEmpty">লোড হচ্ছে...</div>'; return glListen(session); }
   document.getElementById('ordList').innerHTML = '<div class="ordEmpty">লোড হচ্ছে...</div>';
@@ -8570,6 +8606,12 @@ async function ordRenderGrouped(orders){
       btn.addEventListener('click', ()=> ordUpdateStatus(btn.dataset.oid, 'delivered'));
     });
   }
+  // 🛍️ Try & Buy রসিদ হলে কার্ডে চিহ্ন — দোকানদার যেন আগে থেকে জানে ফেরত আসতে পারে
+  groups.forEach(g=>{
+    if(!g.items.some(o=> o.trial === true)) return;
+    const el = listEl.querySelector('[data-gkey="' + String(g.key).replace(/"/g,'') + '"]'); if(!el) return;
+    el.insertAdjacentHTML('beforebegin', '<div style="margin:6px 0; padding:7px 10px; border-radius:9px; background:rgba(45,212,191,0.12); color:#2dd4bf; font-size:12px; font-weight:700;">🛍️ Try &amp; Buy — গ্রাহক পণ্য দেখে পছন্দেরটা রাখবেন, বাকিটা রাইডারের হাতে ফেরত দেবেন।</div>');
+  });
 }
 
 // 🚚/✅/❌ "পথে আছে"/"ডেলিভার্ড"/"বাতিল" ট্যাব — এগুলো এখনো প্রতি-প্রোডাক্ট
@@ -8595,7 +8637,7 @@ async function ordRenderFlat(orders){
           <div style="width:46px; height:46px; border-radius:8px; overflow:hidden; background:rgba(255,255,255,0.06); flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:20px;">${thumb}</div>
           <div style="flex:1; min-width:0;">
             <div style="display:flex; justify-content:space-between; gap:6px;">
-              <div style="font-weight:800; font-size:13.5px;">${escapeAttr(o.productName||'প্রোডাক্ট')}</div>
+              <div style="font-weight:800; font-size:13.5px;">${escapeAttr(o.productName||'প্রোডাক্ট')}${o.trial === true ? ' <span style="font-size:10.5px; background:#0d9488; color:#fff; padding:2px 6px; border-radius:6px; vertical-align:middle;">🛍️ Try &amp; Buy</span>' : ''}</div>
               <div style="font-size:11px; color:#8ec9a8; flex-shrink:0;">${time}</div>
             </div>
             ${prod ? `<div style="font-size:11.5px; color:#fbbf24; font-weight:700;">${typeof fmt === 'function' ? fmt(prod.sell) : prod.sell}${o.qty>1 ? ` × ${o.qty}` : ''}</div>` : ''}
@@ -12396,9 +12438,11 @@ async function bccSyncProductToBazar(p){
       variants: (p.productType === 'variant' && p.variants && p.variants.length) ? p.variants : null,
       // 🐝 Market Products — Highlight/Offer স্ট্যাটাস (POS-এর "Market" ট্যাব থেকে কন্ট্রোল হয়)
       highlight: bccMarketHighlightActive(p),
+      tryBuy: !!m.tryBuy, // 🛍️ Try & Buy — সার্ভার এটা দেখে যাচাই করে
       offerLive: bccMarketOfferActive(p),
       offerType: bccMarketOfferActive(p) ? (m.offerType || 'discount') : null,
       offerNote: bccMarketOfferActive(p) ? (m.offerNote || null) : null,
+      offerEndAt: bccMarketOfferActive(p) ? (m.offerEndAt || null) : null, // ⏱️ সার্ভার Free Delivery-র মেয়াদ নিজে যাচাই করে
       // 🛍️ একাদশী পণ্য — Bazar-এর একাদশী পাতা এগুলো দেখে পণ্য দেখায়
       ekadashi: !!p.ekadashi,
       ekaGroup: p.ekadashi ? (p.ekaGroup || null) : null,
@@ -13681,12 +13725,17 @@ function bccOpenMarketDetail(id){
   const ofChip = document.querySelector(`#bccMkOfferDuration .bccMkChip[data-days="${ofSelectDays}"]`);
   (ofChip || document.querySelector('#bccMkOfferDuration .bccMkChip[data-days="7"]')).classList.add('active');
 
+  document.getElementById('bccMkTryBuyToggle').checked = !!m.tryBuy;
+  document.getElementById('bccMkTryBuyStatusTxt').textContent = m.tryBuy ? '🟢 চালু আছে' : 'বন্ধ আছে';
   document.getElementById('bccMarketDetailOverlay').classList.add('show');
 }
 document.getElementById('bccMarketDetailClose').addEventListener('click', ()=> document.getElementById('bccMarketDetailOverlay').classList.remove('show'));
 
 document.getElementById('bccMkHighlightToggle').addEventListener('change', (e)=>{
   document.getElementById('bccMkHighlightStatusTxt').textContent = e.target.checked ? '🟢 চালু আছে' : 'বন্ধ আছে';
+});
+document.getElementById('bccMkTryBuyToggle').addEventListener('change', (e)=>{
+  document.getElementById('bccMkTryBuyStatusTxt').textContent = e.target.checked ? '🟢 চালু আছে' : 'বন্ধ আছে';
 });
 document.getElementById('bccMkOfferToggle').addEventListener('change', (e)=>{
   document.getElementById('bccMkOfferStatusTxt').textContent = e.target.checked ? '🟢 চালু আছে' : 'বন্ধ আছে';
@@ -13720,7 +13769,8 @@ function bccReadMarketForm(){
   const offerNote = document.getElementById('bccMkOfferNote').value.trim();
   const offerDaysEl = document.querySelector('#bccMkOfferDuration .bccMkChip.active');
   const offerDays = offerDaysEl ? Number(offerDaysEl.dataset.days) : 7;
-  return { highlightOn, highlightDays, offerOn, offerType, offerNote, offerDays };
+  const tryBuy = document.getElementById('bccMkTryBuyToggle').checked;
+  return { highlightOn, highlightDays, offerOn, offerType, offerNote, offerDays, tryBuy };
 }
 
 document.getElementById('bccMkSaveBtn').addEventListener('click', async ()=>{
@@ -13738,6 +13788,7 @@ document.getElementById('bccMkSaveBtn').addEventListener('click', async ()=>{
 
   m.highlightOn = f.highlightOn;
   m.highlightEndAt = f.highlightOn ? bccMarketDurationToEndAt(f.highlightDays) : m.highlightEndAt;
+  m.tryBuy = !!f.tryBuy;
   m.offerOn = f.offerOn;
   m.offerType = f.offerType;
   m.offerNote = f.offerNote;
@@ -23771,8 +23822,52 @@ function tlOfferLabels(o){
 let __rmBazarDeliveryUnsub = null;
 let __rmBazarDeliveryFirstLoad = true;
 
+/* 🛍️ Try & Buy — ক্রেতার সিদ্ধান্তের পর রাইডারের "টাকা নিন / ফেরত পণ্য জমা দিন" কার্ড */
+let __rmTrialUnsub = null;
+function rmStartTrialSettleListener(riderUid){
+  if(__rmTrialUnsub) return;
+  __rmTrialUnsub = db.collection("orderRequests")
+    .where("assignedRiderId","==",riderUid).where("trialCollectPending","==",true)
+    .onSnapshot((qs)=>{
+      let box = document.getElementById("rmTrialBox");
+      if(!box){
+        const anchor = document.getElementById("rmBazarDeliveryCard"); if(!anchor) return;
+        box = document.createElement("div"); box.id = "rmTrialBox"; anchor.parentNode.insertBefore(box, anchor);
+      }
+      box.innerHTML = qs.docs.map(d=>{
+        const o = d.data(), b = o.trialBill || {}, names = Array.isArray(o.trialReturnNames) ? o.trialReturnNames : [];
+        const btn = !o.trialCollected
+          ? `<button class="rmTrialCollect" data-oid="${d.id}" data-amt="${Number(b.total)||0}" data-noreturn="${names.length ? 0 : 1}" style="width:100%; margin-top:10px; padding:10px; border:none; border-radius:9px; background:#FFC107; color:#241605; font-weight:800; cursor:pointer;">💵 ৳${b.total||0} নিয়েছি</button>`
+          : `<button class="rmTrialShop" data-oid="${d.id}" style="width:100%; margin-top:10px; padding:10px; border:none; border-radius:9px; background:#2dd4bf; color:#062b27; font-weight:800; cursor:pointer;">🏪 ফেরত পণ্য দোকানে জমা দিয়েছি</button>`;
+        return `<div style="background:#212121; border-radius:12px; padding:12px; margin-bottom:10px; border:1px solid rgba(45,212,191,0.5);">
+          <div style="font-weight:800; font-size:13px; color:#2dd4bf;">🛍️ Try &amp; Buy — হিসাব ${o.orderCode ? '· 🧾 ' + escapeAttr(o.orderCode) : ''}</div>
+          <div style="font-size:12px; color:#a8a8a8; margin-top:4px;">👤 ${escapeAttr(o.customerName||'কাস্টমার')}</div>
+          <div style="font-size:12px; margin-top:6px;">রাখা পণ্য ৳${b.itemsTotal||0} + ডেলিভারি ৳${b.deliveryFee||0}${names.length ? ' + ফেরতের ডেলিভারি ৳' + (b.returnFee||0) : ''}</div>
+          <div style="font-size:13px; font-weight:800; color:#FFC107; margin-top:4px;">💵 গ্রাহকের কাছ থেকে নিন: ৳${b.total||0}</div>
+          ${names.length ? `<div style="font-size:12px; margin-top:4px;">↩️ ফেরত নিন: ${names.map(escapeAttr).join(', ')}</div>` : ''}
+          ${btn}</div>`;
+      }).join("");
+      box.querySelectorAll(".rmTrialCollect").forEach(btn=> btn.addEventListener("click", async ()=>{
+        btn.disabled = true;
+        try{
+          await db.collection("orderRequests").doc(btn.dataset.oid).update(Object.assign(
+            { trialCollected:true, trialCollectedAt: firebase.firestore.FieldValue.serverTimestamp(), trialCollectedAmount: Number(btn.dataset.amt)||0 },
+            btn.dataset.noreturn === "1" ? { trialCollectPending:false } : {}));
+        }catch(e){ btn.disabled = false; alert("হয়নি — আবার চেষ্টা করুন।"); }
+      }));
+      box.querySelectorAll(".rmTrialShop").forEach(btn=> btn.addEventListener("click", async ()=>{
+        btn.disabled = true;
+        try{
+          await db.collection("orderRequests").doc(btn.dataset.oid).update({
+            trialReturnedToShop:true, trialReturnedToShopAt: firebase.firestore.FieldValue.serverTimestamp(), trialCollectPending:false });
+        }catch(e){ btn.disabled = false; alert("হয়নি — আবার চেষ্টা করুন।"); }
+      }));
+    }, (err)=> console.warn("rider trial listener:", err));
+}
+
 function rmStartBazarDeliveryListener(riderUid){
   if(__rmBazarDeliveryUnsub) return;
+  try{ rmStartTrialSettleListener(riderUid); }catch(e){ console.warn(e); }
   __rmBazarDeliveryFirstLoad = true;
   __rmBazarDeliveryUnsub = db.collection("orderRequests")
     .where("assignedRiderId","==",riderUid).where("status","==","shipped")
@@ -23837,7 +23932,7 @@ function rmStartBazarDeliveryListener(riderUid){
             <div style="font-size:11.5px; color:#a8a8a8; margin-top:3px;">👤 ${escapeAttr(o.customerName||'কাস্টমার')} · পরিমাণ: ${o.qty||1}</div>
             ${o.deliveryAddress ? `<div style="font-size:12px; color:#fff; margin-top:6px;">📍 ${escapeAttr(o.deliveryAddress)}</div>${o.deliveryLat!=null ? `<a href="https://www.google.com/maps/search/?api=1&query=${o.deliveryLat},${o.deliveryLng}" target="_blank" style="display:inline-block; font-size:12px; color:#0ea5e9; margin-top:4px; text-decoration:none;">🗺️ ম্যাপে দেখুন (নেভিগেশন)</a>` : ''}${distBadge}` : '<div style="font-size:11px; color:#f87171; margin-top:6px;">⚠️ কাস্টমার কোনো ঠিকানা দেননি</div>'}
             ${o.deliveryPhone ? `<a href="tel:${escapeAttr(o.deliveryPhone)}" style="display:inline-block; font-size:12px; color:#FFC107; margin-top:4px; text-decoration:none;">📞 ${escapeAttr(o.deliveryPhone)}</a>` : ''}
-            <button class="rmBazarDeliveredBtn" data-oid="${o.id}" style="width:100%; margin-top:10px; padding:10px; border:none; border-radius:9px; background:#2fbf71; color:#0a2416; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit;"><span class="rmHoldFill"></span><span class="rmHoldLabel">✅ ৩ সেকেন্ড চেপে ধরুন — ডেলিভারি সম্পন্ন</span></button>
+            ${(o.trial === true && !o.trialBill) ? '<div style="margin-top:10px; padding:9px 10px; border-radius:9px; background:rgba(45,212,191,0.12); color:#2dd4bf; font-size:12px; font-weight:700;">🛍️ Try &amp; Buy — গ্রাহক পণ্য দেখে রাখা/ফেরত ঠিক করবেন। অপেক্ষা করুন, সিদ্ধান্তের পর টাকার হিসাব আসবে।</div>' : `<button class="rmBazarDeliveredBtn" data-oid="${o.id}" style="width:100%; margin-top:10px; padding:10px; border:none; border-radius:9px; background:#2fbf71; color:#0a2416; font-weight:800; font-size:12.5px; cursor:pointer; font-family:inherit;"><span class="rmHoldFill"></span><span class="rmHoldLabel">✅ ৩ সেকেন্ড চেপে ধরুন — ডেলিভারি সম্পন্ন</span></button>`}
           </div>`;
         }).join("");
         listEl.querySelectorAll(".rmPickedUpBtn").forEach(btn=>{

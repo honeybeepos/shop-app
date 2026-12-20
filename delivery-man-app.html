@@ -797,6 +797,7 @@ function tlOfferLabels(o){
 function listenForJobs(){
   if(jobsUnsub) jobsUnsub();
   firstJobsLoad = true;
+  try{ listenForTrialSettle(); }catch(e){ console.warn(e); }
   jobsUnsub = db.collection("orderRequests")
     .where("assignedRiderId", "==", RIDER.uid)
     .where("status", "==", "shipped")
@@ -841,6 +842,7 @@ function jobCardHTML(o){
      pickedUp ফিল্ডটা না থাকলে (এই সংস্করণের আগের অর্ডার) আগের মতোই
      সরাসরি গ্রাহকের ধাপ দেখানো হয় — চলতি ডেলিভারি ভাঙে না। */
   const picked = o.pickedUp !== false;
+  const isTrial = o.trial === true && !o.trialBill; // 🛍️ Try & Buy — ক্রেতা সিদ্ধান্ত না দেওয়া পর্যন্ত "সম্পন্ন" নেই
   const isRst = o.pickupIsRestaurant === true;
   const pLbl = isRst ? "রেস্টুরেন্ট" : "দোকান";
   const pIcon = isRst ? "🍽️" : "🏪";
@@ -883,10 +885,67 @@ function jobCardHTML(o){
       <div class="jobLine">📦 ${item}</div>
       ${o.deliveryAddress ? `<div class="jobLine">📍 ${esc(o.deliveryAddress)}</div>` : ""}
       <div class="actRow">${map}${phone}</div>
-      <button class="bigAct done doneBtn" data-oid="${o.id}">
+      ${isTrial
+        ? `<div class="jobLine" style="margin-top:8px; padding:9px 10px; border-radius:10px; background:rgba(45,212,191,0.12); color:#2dd4bf; font-weight:700;">🛍️ Try &amp; Buy — গ্রাহক পণ্য দেখে রাখা/ফেরত ঠিক করবেন। অপেক্ষা করুন, সিদ্ধান্তের পর এখানে টাকার হিসাব আসবে।</div>`
+        : `<button class="bigAct done doneBtn" data-oid="${o.id}">
         <span class="holdFill"></span>
         <span class="holdLabel">✅ ৩ সেকেন্ড চেপে ধরুন — ডেলিভারি সম্পন্ন</span>
-      </button>
+      </button>`}
+    </div>`;
+}
+
+/* 🛍️ Try & Buy — ক্রেতার সিদ্ধান্তের পর: টাকা নিন + ফেরত পণ্য দোকানে পৌঁছান */
+let trialUnsub = null;
+function listenForTrialSettle(){
+  if(trialUnsub) trialUnsub();
+  trialUnsub = db.collection("orderRequests")
+    .where("assignedRiderId", "==", RIDER.uid)
+    .where("trialCollectPending", "==", true)
+    .onSnapshot((qs)=>{
+      let box = document.getElementById("trialArea");
+      if(!box){ box = document.createElement("div"); box.id = "trialArea"; $("jobsArea").parentNode.insertBefore(box, $("jobsArea")); }
+      box.innerHTML = qs.docs.map(d=> trialCardHTML({ id:d.id, ...d.data() })).join("");
+      box.querySelectorAll(".trialCollectBtn").forEach(btn=> btn.addEventListener("click", async ()=>{
+        btn.disabled = true;
+        try{
+          const done = btn.dataset.noreturn === "1";
+          await db.collection("orderRequests").doc(btn.dataset.oid).update({
+            trialCollected: true, trialCollectedAt: fbNow(), trialCollectedAmount: Number(btn.dataset.amt) || 0,
+            ...(done ? { trialCollectPending: false } : {})
+          });
+          toast("💵 টাকা নেওয়া রেকর্ড হয়েছে");
+        }catch(e){ btn.disabled = false; toast("হয়নি — আবার চাপুন"); }
+      }));
+      box.querySelectorAll(".trialShopBtn").forEach(btn=> btn.addEventListener("click", async ()=>{
+        btn.disabled = true;
+        try{
+          await db.collection("orderRequests").doc(btn.dataset.oid).update({
+            trialReturnedToShop: true, trialReturnedToShopAt: fbNow(), trialCollectPending: false
+          });
+          toast("🏪 ফেরত পণ্য জমা — দোকানদার বুঝে নেবেন");
+        }catch(e){ btn.disabled = false; toast("হয়নি — আবার চাপুন"); }
+      }));
+    }, (e)=> console.warn("trial listener:", e));
+}
+function trialCardHTML(o){
+  const b = o.trialBill || {};
+  const names = Array.isArray(o.trialReturnNames) ? o.trialReturnNames : [];
+  const hasRet = names.length > 0;
+  const code = o.orderCode ? `<span class="codeChip">🧾 ${esc(o.orderCode)}</span>` : "";
+  let btn;
+  if(!o.trialCollected){
+    btn = `<button class="bigAct pick trialCollectBtn" data-oid="${o.id}" data-amt="${Number(b.total)||0}" data-noreturn="${hasRet ? 0 : 1}">💵 ৳${bn(b.total || 0)} নিয়েছি</button>`;
+  }else{
+    btn = `<button class="bigAct pick trialShopBtn" data-oid="${o.id}">🏪 ফেরত পণ্য দোকানে জমা দিয়েছি</button>`;
+  }
+  return `
+    <div class="jobCard" style="border-color:rgba(45,212,191,0.5);">
+      <div class="jobHead"><span class="jobStage" style="color:#2dd4bf;">🛍️ Try &amp; Buy — হিসাব</span>${code}</div>
+      <div class="jobPlace">${esc(o.customerName || "গ্রাহক")}</div>
+      <div class="jobLine">রাখা পণ্য ৳${bn(b.itemsTotal || 0)} + ডেলিভারি ৳${bn(b.deliveryFee || 0)}${hasRet ? ` + ফেরতের ডেলিভারি ৳${bn(b.returnFee || 0)}` : ""}</div>
+      <div class="jobLine" style="font-weight:800; color:var(--gold);">💵 গ্রাহকের কাছ থেকে নিন: ৳${bn(b.total || 0)}</div>
+      ${hasRet ? `<div class="jobLine">↩️ ফেরত নিন: ${names.map(esc).join(", ")}</div>` : ""}
+      ${btn}
     </div>`;
 }
 

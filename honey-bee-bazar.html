@@ -3699,6 +3699,13 @@
       </div>
       <label style="display:block; font-size:11.5px; color:var(--muted); margin-bottom:6px; font-weight:700;">📞 যোগাযোগ নম্বর *</label>
       <input type="tel" inputmode="tel" autocomplete="tel" id="hbCartPhoneInput" placeholder="01XXXXXXXXX" style="width:100%; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff8e8; font-family:inherit; font-size:13px; margin-bottom:14px;">
+      <!-- 🛍️ Try & Buy — কার্টের সব পণ্য Try & Buy হলে দেখায় -->
+      <div id="hbCartTrialBox" style="display:none; margin-bottom:12px; padding:11px 12px; border-radius:12px; border:1px solid rgba(45,212,191,0.45); background:rgba(45,212,191,0.08); font-size:12.5px; line-height:1.6;">
+        <label style="display:flex; gap:9px; align-items:flex-start; cursor:pointer;">
+          <input type="checkbox" id="hbCartTrialChk" style="margin-top:3px; width:18px; height:18px;">
+          <span><b style="color:#2dd4bf;">🛍️ Try &amp; Buy — আগে দেখে নিন</b><br>পণ্য বাসায় এসে হাতে নিয়ে দেখবেন। যেটা পছন্দ রাখবেন, বাকিটা রাইডারকে ফেরত দেবেন। রাখা পণ্যের দাম + ডেলিভারি দেবেন; কিছু ফেরত দিলে ফেরতের ডেলিভারি চার্জও (আসার চার্জের সমান) লাগবে।</span>
+        </label>
+      </div>
       <!-- 🧾 দামের হিসাব — ডেলিভারি চার্জ সার্ভার থেকে আসে (quoteDelivery) -->
       <div id="hbCartBill" style="font-size:12.5px; border-top:1px dashed var(--border); padding-top:10px; margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>পণ্যের মূল্য</span><span id="hbCartItemsTotalTxt">৳ 0</span></div>
@@ -13473,6 +13480,7 @@ function mfCardHTML(p, idx){
         <div class="pCardBadges">
           ${shopClosed ? '<span class="pCardOfferBadge" style="background:#6b7280;">🔴 দোকান বন্ধ</span>' : ''}
           ${om.highlight ? '<span class="pCardHighlightBadge">⭐</span>' : ''}
+          ${p.tryBuy ? '<span class="pCardOfferBadge" style="background:#0d9488;">🛍️ Try &amp; Buy</span>' : ''}
           ${p.productType === 'package' ? '<span class="pCardOfferBadge" style="background:#be185d;">📦 প্যাকেজ</span>' : ''}
           ${om.hasOffer ? `<span class="pCardOfferBadge">${om.hasDiscount ? '🔥 অফার' : om.badgeText}</span>` : ''}
         </div>
@@ -15492,6 +15500,7 @@ function renderProducts(products){
           <div class="pCardBadges">
             ${shopClosed ? '<span class="pCardOfferBadge" style="background:#6b7280;">🔴 দোকান বন্ধ</span>' : ''}
             ${om.highlight ? '<span class="pCardHighlightBadge">⭐</span>' : ''}
+          ${p.tryBuy ? '<span class="pCardOfferBadge" style="background:#0d9488;">🛍️ Try &amp; Buy</span>' : ''}
             ${om.hasOffer ? `<span class="pCardOfferBadge">${om.hasDiscount ? '🔥 অফার' : om.badgeText}</span>` : ''}
           </div>
           <span class="pCardFav" data-pid="${p.id}" onclick="toggleFavoriteProduct(event,'${p.id}')">${isFav ? "❤️" : "🤍"}</span>
@@ -15869,6 +15878,8 @@ $("hbCartCheckoutBtn").addEventListener("click", async ()=>{
     return;
   }
 
+  const __trial = !!(__hbTrialOn && __hbTrialOk && !__pickup);
+  if(__trial && !confirm("🛍️ Try & Buy অর্ডার\n\n• পণ্য বাসায় এলে হাতে নিয়ে দেখে প্রতিটায় \"রাখব\" বা \"ফেরত\" বাছবেন।\n• রাখা পণ্যের দাম + আসার ডেলিভারি চার্জ দেবেন।\n• কিছু ফেরত দিলে ফেরতের ডেলিভারি চার্জও (আসার চার্জের সমান) লাগবে।\n• ফেরত পণ্য রাইডারের হাতেই দিয়ে দিতে হবে।\n\nঅর্ডার করবেন?")) return;
   const btn = $("hbCartCheckoutBtn");
   btn.disabled = true; btn.textContent = "অর্ডার হচ্ছে...";
   // এই রসিদের সব পণ্যের জন্য একটাই নম্বর
@@ -15901,6 +15912,7 @@ $("hbCartCheckoutBtn").addEventListener("click", async ()=>{
       packLabel: __priv ? __priv.label : null,
       selfReceive: __priv ? __priv.self : null,
       deliveryMode: __pickup ? "pickup" : "delivery",
+      trialRequested: __trial, // 🛍️ Try & Buy — সার্ভার নিজে যাচাই করে সিদ্ধান্ত নেয়
       // 🚚 ক্রেতাকে যে চার্জ দেখানো হয়েছিল — শুধু মিলিয়ে দেখার জন্য।
       //    আসল চার্জ সার্ভার নিজে হিসাব করে সিল করে (releaseHeldOrders)।
       clientDeliveryCharge: __quote.totalCharge,
@@ -16094,9 +16106,11 @@ function hbOpenPinMap(center){
 function hbCartQuoteKey(){
   const c = __hbDeliveryGpsCoords;
   if(!c) return null;
-  const ids = [...new Set(hbCartGet().map(it=> it.shopId))].sort();
+  const cart = hbCartGet();
+  const ids = [...new Set(cart.map(it=> it.shopId))].sort();
   if(!ids.length) return null;
-  return ids.join(",") + "@" + c.lat.toFixed(5) + "," + c.lng.toFixed(5);
+  const pids = cart.map(it=> it.shopId + ":" + it.productId).sort().join("|"); // Free Delivery পণ্য বদলালে চার্জও বদলাতে পারে
+  return ids.join(",") + "#" + pids + "@" + c.lat.toFixed(5) + "," + c.lng.toFixed(5);
 }
 function hbCartRequestQuote(now){
   clearTimeout(__hbQuoteTimer);
@@ -16109,6 +16123,7 @@ async function hbCartEnsureQuote(){
   if(__hbQuotePromise && __hbQuotePromise.key === key) return __hbQuotePromise;
   const c = __hbDeliveryGpsCoords;
   const ids = [...new Set(hbCartGet().map(it=> it.shopId))];
+  const qItems = hbCartGet().map(it=> ({ shopId: it.shopId, productId: it.productId })).slice(0, 100);
   if(!__hbCartPickup) $("hbCartDeliveryMsg").innerHTML = '<span style="color:var(--muted);">⏳ ডেলিভারি চার্জ হিসাব হচ্ছে...</span>';
   const p = (async ()=>{
     try{
@@ -16117,12 +16132,12 @@ async function hbCartEnsureQuote(){
       if(!auth.currentUser){ const er = new Error("no-auth"); er.code = "unauthenticated"; throw er; }
       let res;
       try{
-        res = await functionsInstance.httpsCallable("quoteDelivery", { timeout: 30000 })({ sourceIds: ids, lat: c.lat, lng: c.lng });
+        res = await functionsInstance.httpsCallable("quoteDelivery", { timeout: 30000 })({ sourceIds: ids, items: qItems, lat: c.lat, lng: c.lng });
       }catch(e1){
         // নেট/কোল্ড-স্টার্টের সাময়িক ঝামেলায় একবার নিঃশব্দে আবার চেষ্টা
         if(e1 && (e1.code === "functions/unavailable" || e1.code === "functions/deadline-exceeded" || e1.code === "functions/internal")){
           await new Promise(r=> setTimeout(r, 1200));
-          res = await functionsInstance.httpsCallable("quoteDelivery", { timeout: 30000 })({ sourceIds: ids, lat: c.lat, lng: c.lng });
+          res = await functionsInstance.httpsCallable("quoteDelivery", { timeout: 30000 })({ sourceIds: ids, items: qItems, lat: c.lat, lng: c.lng });
         }else throw e1;
       }
       if(hbCartQuoteKey() !== key) return null;   // এর মধ্যে কার্ট/লোকেশন বদলেছে
@@ -16166,7 +16181,33 @@ function hbQuoteProblemText(q){
   }
 }
 
+/* 🛍️ Try & Buy — কার্ট যোগ্য হলে (এক দোকান, ≤৫টা, সব পণ্যে দোকানদারের tryBuy চালু) বক্স দেখায়।
+   আসল যাচাই সার্ভারে হয় — এটা শুধু গ্রাহককে বিকল্প দেখানোর জন্য। */
+let __hbTrialOn = false, __hbTrialOk = false, __hbTrialKey = "", __hbTrialRes = false;
+document.addEventListener("change", (e)=>{ if(e.target && e.target.id === "hbCartTrialChk") __hbTrialOn = !!e.target.checked; });
+async function hbCartTrialRefresh(){
+  const box = $("hbCartTrialBox"); if(!box) return;
+  const items = hbCartGet();
+  const shops = new Set(items.map(i=> i.shopId));
+  const total = items.reduce((s,i)=> s + (Number(i.price)||0) * (Number(i.qty)||1), 0);
+  const maybe = !__hbCartPickup && items.length >= 1 && items.length <= 5 && shops.size === 1 && total > 0 && total <= 10000 && !items.some(i=> i.isPrivate || !i.productId);
+  if(!maybe){ __hbTrialOk = false; __hbTrialOn = false; box.style.display = "none"; return; }
+  const key = items.map(i=> i.shopId + ":" + i.productId).sort().join("|");
+  if(key !== __hbTrialKey){
+    __hbTrialKey = key; __hbTrialRes = false;
+    try{
+      const res = await Promise.all(items.map(i=> db.collection("shops").doc(i.shopId).collection("publicStock").doc(i.productId).get()));
+      if(__hbTrialKey !== key) return; // এর মধ্যে কার্ট বদলেছে
+      __hbTrialRes = res.every(d=> d.exists && d.data().tryBuy === true);
+    }catch(e){ __hbTrialRes = false; }
+  }
+  __hbTrialOk = __hbTrialRes;
+  if(!__hbTrialOk) __hbTrialOn = false;
+  box.style.display = __hbTrialOk ? "block" : "none";
+  const chk = $("hbCartTrialChk"); if(chk) chk.checked = __hbTrialOn;
+}
 function hbCartShowTotals(){
+  try{ hbCartTrialRefresh(); }catch(e){}
   const rowsEl = $("hbCartDeliveryRows"), msgEl = $("hbCartDeliveryMsg");
   const items = __hbCartItemsTotal;
   const q = (__hbQuote && __hbQuoteKey === hbCartQuoteKey()) ? __hbQuote : null;
@@ -16190,6 +16231,9 @@ function hbCartShowTotals(){
       return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;color:#f87171;"><span>ডেলিভারি চার্জ' + who + '</span><span>—</span></div>';
     }
     const km = (g.distanceMeters/1000).toFixed(1);
+    if(g.freeDelivery){
+      return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>🚚 ফ্রি ডেলিভারি' + who + '</span><span><s style="opacity:.55;">' + HB_CUR + ' ' + g.originalCharge + '</s> <b style="color:#4ade80;">ফ্রি</b></span></div>';
+    }
     if(g.mode === "courier"){
       return '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>📦 কুরিয়ার ডেলিভারি — দূরের অর্ডার (' + km + ' কিমি)' + who + '</span><span>' + HB_CUR + ' ' + g.distanceCharge + '</span></div>';
     }
@@ -16677,6 +16721,52 @@ $("hbCartOrdersFilterClear").addEventListener("click", ()=>{
 let __hbTrackerRiderUnsub = null;
 let __hbTrackerMapObj = null, __hbTrackerShopMarker = null, __hbTrackerRiderMarker = null, __hbTrackerCustomerMarker = null, __hbTrackerRouteLine = null;
 
+/* 🛍️ Try & Buy প্যানেল — পণ্য হাতে পেয়ে প্রতিটায় রাখব/ফেরত, তারপর সার্ভারের বানানো বিল */
+function hbTrialBillHtml(b){
+  const r = n=> Math.round(Number(n||0) * 100) / 100;
+  return `<div style="line-height:1.9;">
+    <div style="display:flex; justify-content:space-between;"><span>রাখা পণ্য (${b.keptCount}টা)</span><span>${HB_CUR} ${r(b.itemsTotal)}</span></div>
+    <div style="display:flex; justify-content:space-between;"><span>🚚 আসার ডেলিভারি</span><span>${HB_CUR} ${r(b.deliveryFee)}</span></div>
+    ${b.returnedCount > 0 ? `<div style="display:flex; justify-content:space-between;"><span>↩️ ফেরতের ডেলিভারি (${b.returnedCount}টা ফেরত)</span><span>${HB_CUR} ${r(b.returnFee)}</span></div>` : ""}
+    <div style="display:flex; justify-content:space-between; font-weight:800; font-size:14px; color:var(--amber); border-top:1px dashed var(--border); margin-top:3px; padding-top:3px;"><span>রাইডারকে দিন</span><span>${HB_CUR} ${r(b.total)}</span></div>
+    ${b.returnedCount > 0 ? `<div style="font-size:11.5px; color:#fbbf24; margin-top:4px;">↩️ ফেরত পণ্যগুলো এখনই রাইডারের হাতে দিন।</div>` : ""}
+  </div>`;
+}
+function hbTrialPanelHtml(order){
+  if(!order || !order.trial) return "";
+  const box = (inner)=> `<div id="hbTrialPanel" style="margin-top:10px; padding:11px 12px; border-radius:12px; border:1px solid rgba(45,212,191,0.45); background:rgba(45,212,191,0.07); font-size:12.5px;"><div style="font-weight:800; color:#2dd4bf; margin-bottom:6px;">🛍️ Try &amp; Buy</div>${inner}</div>`;
+  if(order.trialBill) return box(hbTrialBillHtml(order.trialBill));
+  const items = __hbOrdersData.filter(x=> x.orderCode === order.orderCode && x.shopId === order.shopId && x.trial);
+  if((order.status || "pending") !== "shipped"){
+    return box('<span style="color:var(--muted);">পণ্য বাসায় পৌঁছালে হাতে নিয়ে দেখে প্রতিটায় "রাখব" বা "ফেরত" বাছবেন। ফেরত দিলে ফেরতের ডেলিভারি চার্জ লাগবে।</span>');
+  }
+  const rows = items.map(o=> `<div style="padding:7px 0; border-top:1px solid rgba(255,255,255,0.07);">
+      <div style="font-weight:700;">${escapeHtml(o.productName || "পণ্য")} <span style="color:var(--muted); font-weight:400;">× ${o.qty||1} · ${HB_CUR} ${(Number(o.price)||0) * (Number(o.qty)||1)}</span></div>
+      <div style="display:flex; gap:14px; margin-top:4px;">
+        <label style="cursor:pointer;"><input type="radio" name="trial_${escapeHtml(o.id)}" value="keep"> ✅ রাখব</label>
+        <label style="cursor:pointer;"><input type="radio" name="trial_${escapeHtml(o.id)}" value="return"> ↩️ ফেরত</label>
+      </div></div>`).join("");
+  return box(`<div style="color:var(--muted); margin-bottom:4px;">পণ্য হাতে পেয়ে সিদ্ধান্ত দিন:</div>${rows}
+    <button type="button" onclick="hbTrialSubmit('${escapeHtml(order.orderCode)}','${escapeHtml(order.shopId)}')" style="width:100%; margin-top:8px; padding:11px; border:none; border-radius:10px; font-weight:800; font-family:inherit; background:#0d9488; color:#fff; cursor:pointer;">বিল দেখুন ও নিশ্চিত করুন</button>`);
+}
+async function hbTrialSubmit(orderCode, shopId){
+  const items = __hbOrdersData.filter(x=> x.orderCode === orderCode && x.shopId === shopId && x.trial);
+  const decisions = {};
+  for(const o of items){
+    const el = document.querySelector('input[name="trial_' + o.id + '"]:checked');
+    if(!el){ alert("প্রতিটা পণ্যে \"রাখব\" বা \"ফেরত\" বাছুন।"); return; }
+    decisions[o.id] = el.value;
+  }
+  if(!confirm("নিশ্চিত করবেন? এরপর আর বদলানো যাবে না।")) return;
+  try{
+    const res = await functionsInstance.httpsCallable("trialSettle", { timeout: 30000 })({ orderCode, decisions });
+    const p = $("hbTrialPanel");
+    if(p && res.data && res.data.bill) p.innerHTML = '<div style="font-weight:800; color:#2dd4bf; margin-bottom:6px;">🛍️ Try &amp; Buy</div>' + hbTrialBillHtml(res.data.bill);
+  }catch(e){
+    alert("⚠️ " + ((e && e.message) || "নিশ্চিত করা যায়নি — আবার চেষ্টা করুন।"));
+  }
+}
+
 /* 🧾 গ্রাহকের বিল — এই দোকানের এই রসিদের সব পণ্য + ডেলিভারি চার্জ = মোট (নিজে নিলে চার্জ ০) */
 function hbTrackerBillHtml(order){
   const items = order.orderCode
@@ -16737,6 +16827,7 @@ function hbOpenTracker(order){
     </div>
     ${order.orderCode ? `<div style="font-size:12px; margin-top:8px;">🧾 অর্ডার নম্বর: <b style="color:var(--amber);">${escapeHtml(order.orderCode)}</b></div>` : ""}
     ${hbTrackerBillHtml(order)}
+    ${hbTrialPanelHtml(order)}
     ${hbShopContactHtml(order.shopId, order)}
     ${(order.delivery && order.delivery.mode === "courier") ? `<div style="margin-top:10px; padding:10px 12px; border-radius:12px; border:1px solid rgba(251,191,36,0.4); background:rgba(251,191,36,0.08); font-size:12.5px; line-height:1.7;">
       <div style="font-weight:800; color:#fbbf24;">📦 কুরিয়ার ডেলিভারি</div>
@@ -16778,8 +16869,8 @@ function hbOpenTracker(order){
   if(status === "cancelled"){
     $("hbTrackerSteps").innerHTML = `
       <div style="text-align:center; padding:20px 0;">
-        <div style="font-size:36px; margin-bottom:10px;">❌</div>
-        <div style="font-weight:800; color:#f87171;">এই অর্ডারটি বাতিল হয়ে গেছে</div>
+        ${order.trialReturned ? '' : '<div style="font-size:36px; margin-bottom:10px;">❌</div>'}
+        ${order.trialReturned ? '<div style="font-size:36px; margin-bottom:10px;">↩️</div><div style="font-weight:800; color:#2dd4bf;">Try &amp; Buy — আপনি এই পণ্য ফেরত দিয়েছেন</div>' : '<div style="font-weight:800; color:#f87171;">এই অর্ডারটি বাতিল হয়ে গেছে</div>'}
       </div>`;
   }else{
     const stepIndex0 = HB_STATUS_STEPS.findIndex(s=> s.key === status);

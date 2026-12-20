@@ -1141,7 +1141,12 @@ service cloud.firestore {
           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['contactHidden','feePaid','feePaidAt','feeAmount','approxKm']) &&
           (resource.data.get('contactHidden', false) != true ||
            request.resource.data.status in ['pending','cancelled','rejected'])) ||
-         resource.data.assignedRiderId == request.auth.uid ||
+          // 🛍️ Try & Buy অর্ডারে রাইডার নিজে "delivered" করতে বা trial-ফিল্ড বদলাতে পারবে না —
+          //    ক্রেতার সিদ্ধান্ত (trialSettle) ছাড়া বিল হয় না
+          (resource.data.assignedRiderId == request.auth.uid &&
+           (resource.data.get('trial', false) != true ||
+            (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trial','trialBill','trialDecision','trialReturned','trialReturnPending','trialReturnNames','trialHolder']) &&
+             !(request.resource.data.status == 'delivered' && !('trialBill' in resource.data))))) ||
          // 👤 গ্রাহক নিজের অর্ডারে শুধু দুইটা কাজ পারেন:
          //   ১) নিজের তালিকা থেকে সরানো (hiddenForCustomer) — শেষ হওয়া অর্ডার
          //   ২) "পথে আছে" অর্ডার হাতে পেলে "পেয়েছি" (shipped → delivered)
