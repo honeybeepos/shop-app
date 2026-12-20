@@ -431,7 +431,7 @@
   .mfLocationPill .mfLocTxt{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; font-weight:700; text-align:left; color:inherit; }
   .mfLocationPill .mfChev{ font-size:10px; color:var(--muted); }
 
-  .mfBannerCarousel{ display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:2px; margin-bottom:8px; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+  .mfBannerCarousel{ display:flex; gap:10px; overflow-x:auto; padding-bottom:2px; margin-bottom:8px; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
   .mfBannerCarousel.mfAnimating{ scroll-snap-type:none; }
   .mfBannerCarousel::-webkit-scrollbar{ display:none; }
   .mfBannerCard{
@@ -13121,53 +13121,53 @@ function mfRenderBanners(){
   wrap.onscroll = ()=>{
     const card = wrap.querySelector(".mfBannerCard");
     if(!card) return;
-    const idx = Math.round(wrap.scrollLeft / (card.offsetWidth + 10));
+    const idx = Math.round(wrap.scrollLeft / (card.offsetWidth + 10)) % banners.length;
     dotsWrap.querySelectorAll(".dot").forEach((d,i)=> d.classList.toggle("on", i===idx));
   };
   $("mfOfferDot") && ($("mfOfferDot").style.display = offerCount > 0 ? "block" : "none");
   mfBannerAutoPlay(wrap);
 }
 
-/* ---------- 🎞️ ব্যানার অটো-প্লে + মসৃণ (eased) স্লাইড ---------- */
-let __mfBannerTimer = null, __mfBannerRaf = null, __mfBannerPaused = false, __mfBannerResume = null, __mfBannerIO = null, __mfBannerVisible = true;
-function mfBannerGoTo(wrap, idx, duration){
-  const cards = wrap.querySelectorAll(".mfBannerCard");
-  if(!cards[idx]) return;
-  const from = wrap.scrollLeft, to = cards[idx].offsetLeft - wrap.offsetLeft;
-  if(Math.abs(to - from) < 2) return;
-  cancelAnimationFrame(__mfBannerRaf);
-  wrap.classList.add("mfAnimating");
-  const t0 = performance.now(), dur = duration || 1500;
-  const ease = t => -(Math.cos(Math.PI * t) - 1) / 2; // easeInOutSine — খুব নরম
-  const step = now=>{
-    const t = Math.min(1, (now - t0) / dur);
-    wrap.scrollLeft = from + (to - from) * ease(t);
-    if(t < 1) __mfBannerRaf = requestAnimationFrame(step);
-    else wrap.classList.remove("mfAnimating");
-  };
-  __mfBannerRaf = requestAnimationFrame(step);
-}
+/* ---------- 🎞️ ব্যানার — একটানা, খুব ধীরে ডান থেকে বামে চলা (ticker), লুপ হয় ---------- */
+let __mfBannerRaf = null, __mfBannerPaused = false, __mfBannerResume = null, __mfBannerIO = null, __mfBannerVisible = true;
+const MF_BANNER_SPEED = 14; // px/সেকেন্ড — কম = আরও ধীর
 function mfBannerAutoPlay(wrap){
-  clearInterval(__mfBannerTimer); cancelAnimationFrame(__mfBannerRaf);
-  clearTimeout(__mfBannerResume);
+  cancelAnimationFrame(__mfBannerRaf); clearTimeout(__mfBannerResume);
   if(__mfBannerIO){ try{ __mfBannerIO.disconnect(); }catch(e){} __mfBannerIO = null; }
-  wrap.classList.remove("mfAnimating");
-  const cards = wrap.querySelectorAll(".mfBannerCard");
+  wrap.querySelectorAll(".mfBannerCard[data-clone]").forEach(c=> c.remove());
+  const cards = Array.from(wrap.querySelectorAll(".mfBannerCard"));
   if(cards.length < 2) return;
-  const current = ()=>{ const c = wrap.querySelector(".mfBannerCard"); return c ? Math.round(wrap.scrollLeft / (c.offsetWidth + 10)) : 0; };
-  const pause = ()=>{ __mfBannerPaused = true; cancelAnimationFrame(__mfBannerRaf); wrap.classList.remove("mfAnimating"); clearTimeout(__mfBannerResume); };
-  const resume = ()=>{ clearTimeout(__mfBannerResume); __mfBannerResume = setTimeout(()=>{ __mfBannerPaused = false; }, 4000); };
+  // লুপের জন্য কার্ডগুলোর একটা কপি শেষে জোড়া হয়
+  cards.forEach(c=>{
+    const cl = c.cloneNode(true); cl.setAttribute("data-clone","1");
+    cl.addEventListener("click", ()=> c.click());
+    wrap.appendChild(cl);
+  });
+  const firstClone = wrap.querySelector(".mfBannerCard[data-clone]");
+  let pos = wrap.scrollLeft, last = 0;
+  const pause = ()=>{ __mfBannerPaused = true; clearTimeout(__mfBannerResume); };
+  const resume = ()=>{ clearTimeout(__mfBannerResume); __mfBannerResume = setTimeout(()=>{ pos = wrap.scrollLeft; last = 0; __mfBannerPaused = false; }, 2500); };
   wrap.ontouchstart = wrap.onpointerdown = wrap.onwheel = pause;
   wrap.ontouchend = wrap.ontouchcancel = wrap.onpointerup = resume;
   if("IntersectionObserver" in window){
-    __mfBannerIO = new IntersectionObserver(es=>{ __mfBannerVisible = es[0].isIntersecting; }, {threshold:0.3});
+    __mfBannerIO = new IntersectionObserver(es=>{ __mfBannerVisible = es[0].isIntersecting; last = 0; }, {threshold:0.2});
     __mfBannerIO.observe(wrap);
   }
-  __mfBannerTimer = setInterval(()=>{
-    if(__mfBannerPaused || document.hidden || !__mfBannerVisible || !wrap.isConnected) return;
-    const next = (current() + 1) % cards.length;
-    mfBannerGoTo(wrap, next, next === 0 ? 1800 : 1500);
-  }, 5000);
+  const tick = now=>{
+    if(!wrap.isConnected) return;
+    if(!__mfBannerPaused && !document.hidden && __mfBannerVisible){
+      if(last){
+        const dt = Math.min(now - last, 50) / 1000;
+        const setW = firstClone.offsetLeft - cards[0].offsetLeft;
+        pos += MF_BANNER_SPEED * dt;
+        if(setW > 0 && pos >= setW) pos -= setW;   // ঝটকা ছাড়া শুরুতে ফেরা
+        wrap.scrollLeft = pos;
+      }
+      last = now;
+    } else last = 0;
+    __mfBannerRaf = requestAnimationFrame(tick);
+  };
+  __mfBannerRaf = requestAnimationFrame(tick);
 }
 
 /* ---------- ⭐ ফিচার্ড/জনপ্রিয় পণ্য — Highlight করা প্রোডাক্টের হরাইজন্টাল রো
