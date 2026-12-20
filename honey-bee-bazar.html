@@ -806,6 +806,20 @@
 
   .productImgWrap{ width:44px; height:44px; border-radius:10px; overflow:hidden; flex-shrink:0; background:rgba(255,255,255,0.05); display:flex; align-items:center; justify-content:center; font-size:20px; }
   .productImgWrap img{ width:100%; height:100%; object-fit:cover; }
+  /* 🏷️ টাইটেল বার — "Honey Bee Bazar" + ট্যাগলাইন এক লাইনে, একই স্টাইলে, ধীরে বামে চলে */
+  .hbHdrTrack{ display:flex; width:max-content; }
+  .hbHdrSet{ display:flex; flex-direction:column; flex:0 0 auto; }
+  .hbHdrClone{ display:none; }
+  .hbHdrTicking{ -webkit-mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent); mask-image:linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent); }
+  .hbHdrTicking .hbHdrTrack{ animation:hbHdrScroll var(--hbHdrDur,20s) linear infinite; will-change:transform; }
+  .hbHdrTicking .hbHdrSet{ flex-direction:row; align-items:center; gap:10px; white-space:nowrap; padding-right:26px; }
+  .hbHdrTicking .hbHdrSet::after{ content:"•"; margin-left:16px; opacity:.45; }
+  .hbHdrTicking .hbHdrClone{ display:flex; }
+  .hbHdrTicking #appHeaderTitle, .hbHdrTicking #appHeaderTagline, .hbHdrTicking .hbHdrClone h1, .hbHdrTicking .hbHdrClone p{
+    margin:0; font-size:15px; font-weight:800; letter-spacing:0; text-transform:none; color:#fff8e8; opacity:1; animation:none; }
+  body.rstActive .hbHdrClone, body.tlrActive .hbHdrClone, body.phActive .hbHdrClone, body.ambActive .hbHdrClone, body.favActive .hbHdrClone{ display:none !important; }
+  @keyframes hbHdrScroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+  @media (prefers-reduced-motion:reduce){ .hbHdrTicking .hbHdrTrack{ animation:none; } }
   header .hex{ font-size:34px; }
   header h1{ margin:0; font-size:18px; font-weight:800; }
   header p{ margin:2px 0 0; font-size:10.5px; color:var(--amber); letter-spacing:1.3px; text-transform:uppercase; opacity:0.85; }
@@ -1025,8 +1039,10 @@
     </a>
     </div>
     <div style="overflow:hidden; flex:1;" id="appHeaderTextWrap">
-      <h1 class="slideText" id="appHeaderTitle">Honey Bee Bazar</h1>
-      <p id="appHeaderTagline">আপনার এলাকার সবকিছু, এক জায়গায়</p>
+      <div class="hbHdrTrack" id="hbHdrTrack"><div class="hbHdrSet" id="hbHdrSetA">
+        <h1 class="slideText" id="appHeaderTitle">Honey Bee Bazar</h1>
+        <p id="appHeaderTagline">আপনার এলাকার সবকিছু, এক জায়গায়</p>
+      </div></div>
       <button type="button" id="hdrRegBtn">🔁 নিয়মিত তালিকা<small>যে জিনিস রোজ কেনেন, একবার রেখে দিন</small></button>
       <button type="button" id="hdrTlrAreaBtn">📍 এলাকার দর্জি খুঁজুন ▾</button>
       <button type="button" id="hdrRstAreaBtn">📍 এলাকা বেছে রেস্টুরেন্ট খুঁজুন ▾</button>
@@ -21040,6 +21056,30 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   new MutationObserver(sync).observe(a, {childList:true, characterData:true, subtree:true});
   window.addEventListener("resize", sync);
   setTimeout(sync, 1500);
+})();
+</script>
+<script>
+/* 🏷️ টাইটেল বার টিকার — শুধু হোমের মূল টাইটেলে চলে; অন্য স্ক্রিনের লেখা আগের মতোই থাকে */
+(function(){
+  var SPEED = 20; // px/সেকেন্ড — কম = আরও ধীর
+  var wrap = document.getElementById("appHeaderTextWrap"), track = document.getElementById("hbHdrTrack"), a = document.getElementById("hbHdrSetA");
+  var t = document.getElementById("appHeaderTitle"), g = document.getElementById("appHeaderTagline");
+  if(!wrap || !track || !a || !t || !g) return;
+  var b = document.createElement("div"); b.className = "hbHdrSet hbHdrClone"; b.setAttribute("aria-hidden","true"); track.appendChild(b);
+  var lastDur = "";
+  function sync(){
+    var tick = t.textContent.trim() === "Honey Bee Bazar" && g.textContent.trim() !== "";
+    wrap.classList.toggle("hbHdrTicking", tick);
+    b.innerHTML = a.innerHTML.replace(/\sid="[^"]*"/g, "");
+    if(tick){
+      var w = a.offsetWidth;
+      if(w > 0){ var d = (w / SPEED).toFixed(1) + "s"; if(d !== lastDur){ lastDur = d; track.style.setProperty("--hbHdrDur", d); } }
+    }
+  }
+  sync();
+  new MutationObserver(sync).observe(a, {childList:true, characterData:true, subtree:true});
+  window.addEventListener("resize", sync);
+  setTimeout(sync, 1200);
 })();
 </script>
 </body>
