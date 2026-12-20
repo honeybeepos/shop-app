@@ -805,6 +805,7 @@ function listenForJobs(){
       const jobs = qs.docs.map(d=> ({ id:d.id, ...d.data() }))
         .sort((a,b)=> (b.shippedAt ? b.shippedAt.toMillis() : 0) - (a.shippedAt ? a.shippedAt.toMillis() : 0));
       renderJobs(jobs);
+      custodyJobs = jobs; renderCustody();
 
       // পেজ খোলার মুহূর্তে পুরনো অর্ডার দেখে বাজা ঠিক না — শুধু নতুন এলেই
       if(!firstJobsLoad){
@@ -894,9 +895,39 @@ function jobCardHTML(o){
     </div>`;
 }
 
+/* 🛍️ Try & Buy হেফাজত — রাইডারের হাতে এই মুহূর্তে কোন দোকানের কোন পণ্য, কত টাকার।
+   (১) গ্রাহকের কাছে দেখানো হচ্ছে — মাল তোলা হয়ে গেছে, সিদ্ধান্ত বাকি  (২) ফেরত পণ্য — দোকানে জমা বাকি */
+let custodyJobs = [], custodyRet = [], custodyRetUnsub = null;
+function renderCustody(){
+  let box = document.getElementById("custodyBox");
+  if(!box){ box = document.createElement("div"); box.id = "custodyBox"; $("jobsArea").parentNode.insertBefore(box, $("jobsArea")); }
+  const rows = custodyJobs.filter(o=> o.trial === true && !o.trialBill && o.pickedUp !== false).map(o=> ({ o, st:"out" }))
+    .concat(custodyRet.map(o=> ({ o, st:"ret" })));
+  if(!rows.length){ box.innerHTML = ""; return; }
+  const val = o=> (Number(o.price)||0) * (Number(o.qty)||1);
+  const groups = {};
+  rows.forEach(r=>{ const k = r.o.shopId || "x"; (groups[k] = groups[k] || { name: r.o.pickupName || r.o.shopName || "দোকান", rows: [] }).rows.push(r); });
+  const cnt = rows.reduce((n,r)=> n + (Number(r.o.qty)||1), 0), tot = rows.reduce((n,r)=> n + val(r.o), 0);
+  box.innerHTML = `<div class="jobCard" style="border-color:rgba(45,212,191,0.5);">
+    <div class="jobHead"><span class="jobStage" style="color:#2dd4bf;">🛍️ আপনার হাতে Try &amp; Buy পণ্য</span></div>
+    <div class="jobLine" style="font-weight:800;">মোট ${bn(cnt)}টা পণ্য · ৳${bn(tot)} — দোকানে ফেরত/জমা না দেওয়া পর্যন্ত এগুলোর দায় আপনার</div>
+    ${Object.keys(groups).map(k=>{ const g = groups[k];
+      const gv = g.rows.reduce((n,r)=> n + val(r.o), 0), gc = g.rows.reduce((n,r)=> n + (Number(r.o.qty)||1), 0);
+      return `<div style="border-top:1px solid rgba(255,255,255,0.1); margin-top:8px; padding-top:6px;">
+        <div class="jobPlace" style="font-size:14px;">🏪 ${esc(g.name)} — ${bn(gc)}টা · ৳${bn(gv)}</div>
+        ${g.rows.map(r=> `<div class="jobLine">• ${esc(r.o.productName||"পণ্য")} × ${bn(r.o.qty||1)} · ৳${bn(val(r.o))} <span style="color:${r.st==="ret" ? "#fbbf24" : "#2dd4bf"};">${r.st==="ret" ? "↩️ ফেরত — দোকানে দিন" : "🏠 গ্রাহকের কাছে"}</span></div>`).join("")}
+      </div>`; }).join("")}
+  </div>`;
+}
+
 /* 🛍️ Try & Buy — ক্রেতার সিদ্ধান্তের পর: টাকা নিন + ফেরত পণ্য দোকানে পৌঁছান */
 let trialUnsub = null;
 function listenForTrialSettle(){
+  if(custodyRetUnsub) custodyRetUnsub();
+  custodyRetUnsub = db.collection("orderRequests")
+    .where("assignedRiderId", "==", RIDER.uid).where("trialReturnPending", "==", true)
+    .onSnapshot((qs)=>{ custodyRet = qs.docs.map(d=> ({ id:d.id, ...d.data() })); renderCustody(); },
+      (e)=> console.warn("custody listener:", e));
   if(trialUnsub) trialUnsub();
   trialUnsub = db.collection("orderRequests")
     .where("assignedRiderId", "==", RIDER.uid)

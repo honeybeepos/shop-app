@@ -7970,30 +7970,55 @@ function glListen(session){
   }, (err)=>{ el.innerHTML = '<div class="ordEmpty">লোড করা যায়নি। ' + escapeAttr(err.message||'') + '</div>'; });
 }
 
-/* 🛍️ Try & Buy — ক্রেতা ফেরত দিয়েছেন এমন পণ্য: দোকানদার হাতে বুঝে পেলে "বুঝে পেয়েছি" চাপবেন */
-let __ordTrialUnsub = null;
+/* 🛍️ Try & Buy হেফাজত — কোন রাইডারের হাতে আমার কোন পণ্য, কত টাকার।
+   দুই অবস্থা: ১) গ্রাহকের কাছে দেখানো হচ্ছে (shipped)  ২) ফেরত এসেছে/আসছে, দোকানদার এখনো বুঝে পায়নি।
+   গ্রাহক যেটা রাখে সেটা এখান থেকে সরে বিক্রির হিসাবে যায়; ফেরতটা "বুঝে পেয়েছি" চাপলে সরে। */
+let __ordTrialUnsubs = [], __ordTrialOut = [], __ordTrialRet = [];
+function ordTrialRender(){
+  const listEl = document.getElementById('ordList'); if(!listEl) return;
+  let box = document.getElementById('ordTrialReturnBox');
+  if(!box){ box = document.createElement('div'); box.id = 'ordTrialReturnBox'; listEl.parentNode.insertBefore(box, listEl); }
+  const rows = __ordTrialOut.map(o=> ({ o, st:'out' })).concat(__ordTrialRet.map(o=> ({ o, st:'ret' })));
+  if(!rows.length){ box.innerHTML = ''; return; }
+  const val = o=> (Number(o.price)||0) * (Number(o.qty)||1);
+  const groups = {};
+  rows.forEach(r=>{
+    const k = r.o.assignedRiderId || 'self';
+    (groups[k] = groups[k] || { name: r.o.assignedRiderName || (r.o.selfDelivery ? '🤝 নিজে/অন্য মাধ্যম' : 'রাইডার'), rows: [] }).rows.push(r);
+  });
+  const totalCnt = rows.reduce((n,r)=> n + (Number(r.o.qty)||1), 0);
+  const totalVal = rows.reduce((n,r)=> n + val(r.o), 0);
+  box.innerHTML = `<div style="margin:0 0 10px; padding:11px 12px; border-radius:12px; border:1px solid rgba(45,212,191,0.5); background:rgba(45,212,191,0.08);">
+    <div style="font-weight:800; color:#2dd4bf; font-size:13px;">🛍️ Try &amp; Buy — রাইডারদের হাতে আপনার পণ্য</div>
+    <div style="font-size:12px; margin:3px 0 8px; color:#cfeee9;">মোট ${totalCnt}টা পণ্য · ৳${totalVal}</div>
+    ${Object.keys(groups).map(k=>{
+      const g = groups[k];
+      const gv = g.rows.reduce((n,r)=> n + val(r.o), 0), gc = g.rows.reduce((n,r)=> n + (Number(r.o.qty)||1), 0);
+      return `<div style="border-top:1px solid rgba(255,255,255,0.1); padding:8px 0;">
+        <div style="font-weight:800; font-size:12.5px;">🛵 ${escapeAttr(g.name)} — ${gc}টা · ৳${gv}</div>
+        ${g.rows.map(r=>{ const o = r.o; return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:5px;">
+          <div style="font-size:12px; min-width:0;"><b>${escapeAttr(o.productName||'পণ্য')}</b>${o.qty>1 ? ' × ' + o.qty : ''} · ৳${val(o)}
+            <div style="font-size:10.5px; color:${r.st==='ret' ? '#fbbf24' : '#8ec9a8'};">${r.st==='ret' ? '↩️ ফেরত এসেছে/আসছে' : '🏠 গ্রাহকের কাছে — সিদ্ধান্তের অপেক্ষা'}${o.orderCode ? ' · 🧾 ' + escapeAttr(o.orderCode) : ''}</div></div>
+          ${r.st==='ret' ? `<button class="ordTrialGotBtn" data-oid="${o.id}" style="padding:7px 9px; border:none; border-radius:8px; background:#2dd4bf; color:#062b27; font-weight:800; font-size:11.5px; cursor:pointer; flex-shrink:0;">✅ বুঝে পেয়েছি</button>` : ''}</div>`; }).join('')}
+      </div>`;
+    }).join('')}
+    <div style="font-size:11px; color:#8ec9a8; margin-top:4px;">ফেরত পণ্য হাতে পেয়ে দেখে "বুঝে পেয়েছি" চাপুন। নষ্ট/অসম্পূর্ণ হলে চাপার আগে গ্রাহক বা সাপোর্টের সাথে কথা বলুন।</div></div>`;
+  box.querySelectorAll('.ordTrialGotBtn').forEach(btn=> btn.addEventListener('click', async ()=>{
+    if(!confirm('পণ্য ঠিকঠাক ফেরত পেয়েছেন?')) return;
+    btn.disabled = true;
+    try{ await db.collection('orderRequests').doc(btn.dataset.oid).update({ trialReturnPending:false, trialReturnReceivedAt: firebase.firestore.FieldValue.serverTimestamp() }); }
+    catch(e){ btn.disabled = false; alert('হয়নি — আবার চেষ্টা করুন।'); }
+  }));
+}
 function ordTrialReturnListen(session){
-  if(__ordTrialUnsub) return;
-  __ordTrialUnsub = db.collection('orderRequests')
+  if(__ordTrialUnsubs.length) return;
+  const pack = qs=> qs.docs.map(d=> ({ id:d.id, ...d.data() }));
+  __ordTrialUnsubs.push(db.collection('orderRequests')
+    .where('shopId','==',session.shopId).where('trial','==',true).where('status','==','shipped')
+    .onSnapshot(qs=>{ __ordTrialOut = pack(qs); ordTrialRender(); }, err=> console.warn('trial out listener:', err)));
+  __ordTrialUnsubs.push(db.collection('orderRequests')
     .where('shopId','==',session.shopId).where('trialReturnPending','==',true)
-    .onSnapshot((qs)=>{
-      const listEl = document.getElementById('ordList'); if(!listEl) return;
-      let box = document.getElementById('ordTrialReturnBox');
-      if(!box){ box = document.createElement('div'); box.id = 'ordTrialReturnBox'; listEl.parentNode.insertBefore(box, listEl); }
-      if(qs.empty){ box.innerHTML = ''; return; }
-      box.innerHTML = `<div style="margin:0 0 10px; padding:11px 12px; border-radius:12px; border:1px solid rgba(45,212,191,0.5); background:rgba(45,212,191,0.08);">
-        <div style="font-weight:800; color:#2dd4bf; font-size:13px; margin-bottom:6px;">🛍️ Try &amp; Buy — ফেরত আসা পণ্য (${qs.size}টা)</div>
-        ${qs.docs.map(d=>{ const o = d.data(); return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px solid rgba(255,255,255,0.08);">
-          <div style="font-size:12.5px;"><b>${escapeAttr(o.productName||'পণ্য')}</b>${o.qty>1 ? ' × ' + o.qty : ''}<div style="font-size:11px; color:#8ec9a8;">${o.orderCode ? '🧾 ' + escapeAttr(o.orderCode) + ' · ' : ''}👤 ${escapeAttr(o.customerName||'কাস্টমার')}</div></div>
-          <button class="ordTrialGotBtn" data-oid="${d.id}" style="padding:8px 10px; border:none; border-radius:8px; background:#2dd4bf; color:#062b27; font-weight:800; font-size:12px; cursor:pointer; flex-shrink:0;">✅ বুঝে পেয়েছি</button></div>`; }).join('')}
-        <div style="font-size:11px; color:#8ec9a8; margin-top:6px;">রাইডার পণ্য ফেরত দিলে দেখে বুঝে নিয়ে চাপুন। পণ্য নষ্ট/অসম্পূর্ণ হলে চাপার আগে গ্রাহক বা সাপোর্টের সাথে কথা বলুন।</div></div>`;
-      box.querySelectorAll('.ordTrialGotBtn').forEach(btn=> btn.addEventListener('click', async ()=>{
-        if(!confirm('পণ্য ঠিকঠাক ফেরত পেয়েছেন?')) return;
-        btn.disabled = true;
-        try{ await db.collection('orderRequests').doc(btn.dataset.oid).update({ trialReturnPending:false, trialReturnReceivedAt: firebase.firestore.FieldValue.serverTimestamp() }); }
-        catch(e){ btn.disabled = false; alert('হয়নি — আবার চেষ্টা করুন।'); }
-      }));
-    }, (err)=> console.warn('trial return listener:', err));
+    .onSnapshot(qs=>{ __ordTrialRet = pack(qs); ordTrialRender(); }, err=> console.warn('trial return listener:', err)));
 }
 
 function ordListen(){
