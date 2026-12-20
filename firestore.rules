@@ -1144,6 +1144,7 @@ service cloud.firestore {
           // 🛍️ Try & Buy অর্ডারে রাইডার নিজে "delivered" করতে বা trial-ফিল্ড বদলাতে পারবে না —
           //    ক্রেতার সিদ্ধান্ত (trialSettle) ছাড়া বিল হয় না
           (resource.data.assignedRiderId == request.auth.uid &&
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['riderOwesShop','riderSettled','riderSettledAt']) &&
            (resource.data.get('trial', false) != true ||
             (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['trial','trialBill','trialDecision','trialReturned','trialReturnPending','trialReturnNames','trialHolder']) &&
              !(request.resource.data.status == 'delivered' && !('trialBill' in resource.data))))) ||

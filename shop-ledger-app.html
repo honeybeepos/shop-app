@@ -8010,8 +8010,48 @@ function ordTrialRender(){
     catch(e){ btn.disabled = false; alert('হয়নি — আবার চেষ্টা করুন।'); }
   }));
 }
+/* 💰 রাইডারদের কাছে আমার পাওনা — ডেলিভারিতে রাইডার যে টাকা নিয়েছে, দোকানে জমা না দেওয়া পর্যন্ত */
+let __ordCashUnsub = null;
+function ordCashRiderListen(session){
+  if(__ordCashUnsub) return;
+  __ordCashUnsub = db.collection('orderRequests')
+    .where('shopId','==',session.shopId).where('riderSettled','==',false)
+    .onSnapshot((qs)=>{
+      const listEl = document.getElementById('ordList'); if(!listEl) return;
+      let box = document.getElementById('ordRiderCashBox');
+      if(!box){ box = document.createElement('div'); box.id = 'ordRiderCashBox'; listEl.parentNode.insertBefore(box, listEl); }
+      const docs = qs.docs.map(d=> ({ id:d.id, ...d.data() })).filter(o=> Number(o.riderOwesShop) > 0);
+      if(!docs.length){ box.innerHTML = ''; return; }
+      const groups = {};
+      docs.forEach(o=>{ const k = o.assignedRiderId || 'x'; (groups[k] = groups[k] || { name: o.assignedRiderName || 'রাইডার', rows: [] }).rows.push(o); });
+      const grand = docs.reduce((n,o)=> n + Number(o.riderOwesShop), 0);
+      box.innerHTML = `<div style="margin:0 0 10px; padding:11px 12px; border-radius:12px; border:1px solid rgba(255,193,7,0.55); background:rgba(255,193,7,0.08);">
+        <div style="font-weight:800; color:#FFC107; font-size:13px;">💰 রাইডারদের কাছে আপনার পাওনা</div>
+        <div style="font-size:12px; margin:3px 0 8px;">মোট ৳${grand} · ${docs.length}টা অর্ডার</div>
+        ${Object.keys(groups).map(k=>{ const g = groups[k];
+          const sum = g.rows.reduce((n,o)=> n + Number(o.riderOwesShop), 0);
+          const asked = g.rows.some(o=> o.riderHandoverRequested === true);
+          return `<div style="border-top:1px solid rgba(255,255,255,0.1); padding:8px 0;">
+            <div style="font-weight:800; font-size:12.5px;">🛵 ${escapeAttr(g.name)} — ৳${sum} ${asked ? '<span style="color:#FFC107; font-weight:700;">🔔 জমা দিয়েছে বলছে</span>' : ''}</div>
+            ${g.rows.map(o=> `<div style="font-size:11.5px; margin-top:3px; color:#cfd6c8;">• ${escapeAttr(o.productName||'পণ্য')}${o.qty>1 ? ' × ' + o.qty : ''} · ৳${o.riderOwesShop}${o.orderCode ? ' · 🧾 ' + escapeAttr(o.orderCode) : ''}</div>`).join('')}
+            <button class="ordCashGotBtn" data-ids="${g.rows.map(o=>o.id).join(',')}" data-sum="${sum}" data-name="${escapeAttr(g.name)}" style="width:100%; margin-top:7px; padding:9px; border:none; border-radius:9px; background:#FFC107; color:#241605; font-weight:800; font-size:12.5px; cursor:pointer;">✅ ${escapeAttr(g.name)}-এর কাছ থেকে ৳${sum} বুঝে পেয়েছি</button>
+          </div>`; }).join('')}
+      </div>`;
+      box.querySelectorAll('.ordCashGotBtn').forEach(btn=> btn.addEventListener('click', async ()=>{
+        if(!confirm('হাতে ৳' + btn.dataset.sum + ' টাকা সত্যিই বুঝে পেয়েছেন? (' + btn.dataset.name + ')')) return;
+        btn.disabled = true;
+        try{
+          const b = db.batch();
+          btn.dataset.ids.split(',').forEach(id=> b.update(db.collection('orderRequests').doc(id), { riderSettled:true, riderSettledAt: firebase.firestore.FieldValue.serverTimestamp() }));
+          await b.commit();
+        }catch(e){ btn.disabled = false; alert('হয়নি — আবার চেষ্টা করুন।'); }
+      }));
+    }, (err)=> console.warn('rider cash listener:', err));
+}
+
 function ordTrialReturnListen(session){
   if(__ordTrialUnsubs.length) return;
+  try{ ordCashRiderListen(session); }catch(e){ console.warn(e); }
   const pack = qs=> qs.docs.map(d=> ({ id:d.id, ...d.data() }));
   __ordTrialUnsubs.push(db.collection('orderRequests')
     .where('shopId','==',session.shopId).where('trial','==',true).where('status','==','shipped')
