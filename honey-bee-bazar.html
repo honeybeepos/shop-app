@@ -722,12 +722,10 @@
   .hbPanDate{ font-size:14.5px; font-weight:800; color:#fff8e8; line-height:1.35; }
   .hbPanTithi{ font-size:12.5px; color:#e4d6ff; margin-top:3px; line-height:1.4; }
   /* 🎞️ পঞ্জিকা টিকার — একটানা ধীরে ডান থেকে বামে */
-  .hbPanTicker{ overflow:hidden; -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent); mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent); }
+  .hbPanTicker{ overflow:hidden; -webkit-mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); mask-image:linear-gradient(90deg,transparent,#000 4%,#000 96%,transparent); }
   .hbPanTrack{ display:flex; width:max-content; animation:hbPanScroll var(--hbPanDur,40s) linear infinite; will-change:transform; }
-  .hbPanSet{ display:flex; align-items:center; gap:14px; padding-right:14px; flex:0 0 auto; white-space:nowrap; min-width:100vw; box-sizing:border-box; }
-  .hbPanItem{ font-size:13.5px; color:#fff8e8; font-weight:700; }
-  .hbPanItem.hbPanTithi{ font-size:12.5px; color:#e4d6ff; font-weight:600; margin:0; }
-  .hbPanSet .hbPanPill{ flex:0 0 auto; min-width:0; }
+  .hbPanSet{ flex:0 0 auto; box-sizing:border-box; width:calc(var(--hbPanW,300px) + 28px); padding-right:28px; }
+  .hbPanUnit{ width:100%; }
   @keyframes hbPanScroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
   @media (prefers-reduced-motion:reduce){ .hbPanTrack{ animation:none; } }
   .hbPanSun{ display:flex; gap:8px; margin-top:11px; flex-wrap:wrap; }
@@ -1061,10 +1059,19 @@
       <div class="hbPanTicker">
         <div class="hbPanTrack" id="hbPanTrack">
           <div class="hbPanSet" id="hbPanSetA">
-            <span class="hbPanItem">📅 <b id="hbHomePanDateLine" class="hbPanDate">লোড হচ্ছে…</b></span>
-            <span id="hbHomePanTithiLine" class="hbPanItem hbPanTithi">…</span>
-            <span class="hbPanPill rise">☀️ সূর্যোদয় <b id="hbHomePanSunrise">…</b></span>
-            <span class="hbPanPill set">🌇 সূর্যাস্ত <b id="hbHomePanSunset">…</b></span>
+            <div class="hbPanUnit">
+              <div class="hbPanBody">
+                <div class="hbPanCal">📅</div>
+                <div class="hbPanTxt">
+                  <div id="hbHomePanDateLine" class="hbPanDate">লোড হচ্ছে…</div>
+                  <div id="hbHomePanTithiLine" class="hbPanTithi">…</div>
+                </div>
+              </div>
+              <div class="hbPanSun">
+                <span class="hbPanPill rise">☀️ সূর্যোদয় <b id="hbHomePanSunrise">…</b></span>
+                <span class="hbPanPill set">🌇 সূর্যাস্ত <b id="hbHomePanSunset">…</b></span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -21023,8 +21030,11 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   track.appendChild(b);
   function sync(){
     b.innerHTML = a.innerHTML.replace(/\sid="[^"]*"/g, "");
-    var w = a.offsetWidth;
-    if(w > 0) track.style.setProperty("--hbPanDur", (w / PAN_SPEED).toFixed(1) + "s");
+    var cw = track.parentNode.clientWidth;
+    if(cw > 0){
+      track.style.setProperty("--hbPanW", cw + "px");
+      track.style.setProperty("--hbPanDur", ((cw + 28) / PAN_SPEED).toFixed(1) + "s");
+    }
   }
   sync();
   new MutationObserver(sync).observe(a, {childList:true, characterData:true, subtree:true});
