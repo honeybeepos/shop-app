@@ -431,16 +431,17 @@
   .mfLocationPill .mfLocTxt{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; font-weight:700; text-align:left; color:inherit; }
   .mfLocationPill .mfChev{ font-size:10px; color:var(--muted); }
 
-  .mfBannerCarousel{ display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:2px; margin-bottom:8px; -webkit-overflow-scrolling:touch; }
+  .mfBannerCarousel{ display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:2px; margin-bottom:8px; -webkit-overflow-scrolling:touch; overscroll-behavior-x:contain; }
+  .mfBannerCarousel.mfAnimating{ scroll-snap-type:none; }
   .mfBannerCarousel::-webkit-scrollbar{ display:none; }
   .mfBannerCard{
-    scroll-snap-align:start; flex:0 0 82%; min-height:76px; border-radius:16px; padding:14px 16px;
+    transition:transform .35s ease; scroll-snap-align:start; flex:0 0 82%; min-height:76px; border-radius:16px; padding:14px 16px;
     display:flex; flex-direction:column; justify-content:center; color:#fff; cursor:pointer;
   }
   .mfBannerCard .big{ font-size:14.5px; font-weight:800; margin-bottom:2px; }
   .mfBannerCard .small{ font-size:11px; opacity:0.9; }
   .mfBannerDots{ display:flex; justify-content:center; gap:5px; margin-bottom:16px; }
-  .mfBannerDots .dot{ width:6px; height:6px; border-radius:50%; background:var(--border); transition:.2s; }
+  .mfBannerDots .dot{ width:6px; height:6px; border-radius:50%; background:var(--border); transition:width .45s cubic-bezier(.4,0,.2,1), background .45s ease; }
   .mfBannerDots .dot.on{ background:var(--gold); width:16px; border-radius:4px; }
 
   .mfSectionHead{ display:flex; align-items:center; justify-content:space-between; margin:6px 0 10px; }
@@ -13124,6 +13125,49 @@ function mfRenderBanners(){
     dotsWrap.querySelectorAll(".dot").forEach((d,i)=> d.classList.toggle("on", i===idx));
   };
   $("mfOfferDot") && ($("mfOfferDot").style.display = offerCount > 0 ? "block" : "none");
+  mfBannerAutoPlay(wrap);
+}
+
+/* ---------- 🎞️ ব্যানার অটো-প্লে + মসৃণ (eased) স্লাইড ---------- */
+let __mfBannerTimer = null, __mfBannerRaf = null, __mfBannerPaused = false, __mfBannerResume = null, __mfBannerIO = null, __mfBannerVisible = true;
+function mfBannerGoTo(wrap, idx, duration){
+  const cards = wrap.querySelectorAll(".mfBannerCard");
+  if(!cards[idx]) return;
+  const from = wrap.scrollLeft, to = cards[idx].offsetLeft - wrap.offsetLeft;
+  if(Math.abs(to - from) < 2) return;
+  cancelAnimationFrame(__mfBannerRaf);
+  wrap.classList.add("mfAnimating");
+  const t0 = performance.now(), dur = duration || 700;
+  const ease = t => t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)/2; // easeInOutCubic
+  const step = now=>{
+    const t = Math.min(1, (now - t0) / dur);
+    wrap.scrollLeft = from + (to - from) * ease(t);
+    if(t < 1) __mfBannerRaf = requestAnimationFrame(step);
+    else wrap.classList.remove("mfAnimating");
+  };
+  __mfBannerRaf = requestAnimationFrame(step);
+}
+function mfBannerAutoPlay(wrap){
+  clearInterval(__mfBannerTimer); cancelAnimationFrame(__mfBannerRaf);
+  clearTimeout(__mfBannerResume);
+  if(__mfBannerIO){ try{ __mfBannerIO.disconnect(); }catch(e){} __mfBannerIO = null; }
+  wrap.classList.remove("mfAnimating");
+  const cards = wrap.querySelectorAll(".mfBannerCard");
+  if(cards.length < 2) return;
+  const current = ()=>{ const c = wrap.querySelector(".mfBannerCard"); return c ? Math.round(wrap.scrollLeft / (c.offsetWidth + 10)) : 0; };
+  const pause = ()=>{ __mfBannerPaused = true; cancelAnimationFrame(__mfBannerRaf); wrap.classList.remove("mfAnimating"); clearTimeout(__mfBannerResume); };
+  const resume = ()=>{ clearTimeout(__mfBannerResume); __mfBannerResume = setTimeout(()=>{ __mfBannerPaused = false; }, 4000); };
+  wrap.ontouchstart = wrap.onpointerdown = wrap.onwheel = pause;
+  wrap.ontouchend = wrap.ontouchcancel = wrap.onpointerup = resume;
+  if("IntersectionObserver" in window){
+    __mfBannerIO = new IntersectionObserver(es=>{ __mfBannerVisible = es[0].isIntersecting; }, {threshold:0.3});
+    __mfBannerIO.observe(wrap);
+  }
+  __mfBannerTimer = setInterval(()=>{
+    if(__mfBannerPaused || document.hidden || !__mfBannerVisible || !wrap.isConnected) return;
+    const next = (current() + 1) % cards.length;
+    mfBannerGoTo(wrap, next, next === 0 ? 900 : 700);
+  }, 3500);
 }
 
 /* ---------- ⭐ ফিচার্ড/জনপ্রিয় পণ্য — Highlight করা প্রোডাক্টের হরাইজন্টাল রো
