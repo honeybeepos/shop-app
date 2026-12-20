@@ -2314,6 +2314,31 @@ const OO_CUSTOMER_MSG = {
   cancelled: { title: "❌ অর্ডার বাতিল হয়েছে",   verb: "দুঃখিত, অর্ডারটি নিতে পারেনি।" },
 };
 
+/* 💰 রাইডার হিসাব খাতা — রাইডার ডেলিভারি দিলে ক্রেতার কাছ থেকে পণ্যের দাম নগদে নেয়।
+   সেই টাকা দোকানের পাওনা (রাইডার ডেলিভারি চার্জ নিজে রাখে, তাই শুধু পণ্যের দাম)।
+   সার্ভার একবারই riderOwesShop বসায় — রাইডার/দোকান এটা বদলাতে পারে না (rules)।
+   দোকানদার "বুঝে পেয়েছি" চাপলে riderSettled=true হয়। */
+exports.riderCashLedger = onDocumentUpdated(
+  "orderRequests/{orderId}",
+  async (event) => {
+    try {
+      const before = event.data.before.data();
+      const after = event.data.after.data();
+      if (!before || !after) return;
+      if (after.status !== "delivered" || before.status === "delivered") return;
+      if (!after.assignedRiderId || after.selfDelivery === true) return;   // রাইডার ছাড়া → ক্যাশ হাতবদল নেই
+      if (typeof after.riderOwesShop === "number") return;                  // আগেই বসানো
+      const amount = (Number(after.price) || 0) * (Number(after.qty) || 1);
+      if (!(amount > 0)) return;
+      await event.data.after.ref.set({
+        riderOwesShop: amount, riderSettled: false, riderOwesAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    } catch (e) {
+      console.error("riderCashLedger failed:", e);
+    }
+  }
+);
+
 exports.notifyCustomerOrderStatus = onDocumentUpdated(
   "orderRequests/{orderId}",
   async (event) => {
