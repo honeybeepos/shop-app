@@ -823,6 +823,11 @@
     margin:0; font-size:15px; font-weight:800; letter-spacing:0; text-transform:none; color:#fff8e8; opacity:1; animation:none; }
   body.rstActive .hbHdrClone, body.tlrActive .hbHdrClone, body.phActive .hbHdrClone, body.ambActive .hbHdrClone, body.favActive .hbHdrClone{ display:none !important; }
   @keyframes hbHdrScroll{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+  /* 📅 হেডারে পঞ্জিকা টিকার (টাইটেল টিকারের বদলে) */
+  .hbHdrPan{ display:none; cursor:pointer; }
+  #appHeaderTextWrap.hbHdrPanOn .hbHdrTrack{ display:none; }
+  #appHeaderTextWrap.hbHdrPanOn .hbHdrPan{ display:block; }
+  body.hbPanInHdr #hbHomePanWidget{ display:none !important; }
   @media (prefers-reduced-motion:reduce){ .hbHdrTicking .hbHdrTrack{ animation:none; } }
   header .hex{ font-size:34px; }
   header h1{ margin:0; font-size:18px; font-weight:800; }
@@ -21065,27 +21070,37 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 })();
 </script>
 <script>
-/* 🏷️ টাইটেল বার টিকার — শুধু হোমের মূল টাইটেলে চলে; অন্য স্ক্রিনের লেখা আগের মতোই থাকে */
+/* 📅 হেডারে পঞ্জিকা টিকার — হোমে টাইটেলের জায়গায় পঞ্জিকার লাইনটা ধীরে বামে চলে।
+   নিচের পঞ্জিকা কার্ড তখন লুকানো থাকে (লেখা সেখান থেকেই কপি হয়); চাপলে পঞ্জিকা পেজ খোলে।
+   অন্য স্ক্রিনে (টাইটেল বদলালে) আগের মতোই টাইটেল দেখায়। */
 (function(){
-  var SPEED = 20; // px/সেকেন্ড — কম = আরও ধীর
-  var wrap = document.getElementById("appHeaderTextWrap"), track = document.getElementById("hbHdrTrack"), a = document.getElementById("hbHdrSetA");
+  var SPEED = 18; // px/সেকেন্ড — কম = আরও ধীর
+  var wrap = document.getElementById("appHeaderTextWrap"), hdrTrack = document.getElementById("hbHdrTrack");
+  var src = document.getElementById("hbPanSetA");
   var t = document.getElementById("appHeaderTitle"), g = document.getElementById("appHeaderTagline");
-  if(!wrap || !track || !a || !t || !g) return;
-  var b = document.createElement("div"); b.className = "hbHdrSet hbHdrClone"; b.setAttribute("aria-hidden","true"); track.appendChild(b);
-  var lastDur = "";
+  if(!wrap || !hdrTrack || !src || !t || !g) return;
+  var pan = document.createElement("div");
+  pan.className = "hbHdrPan"; pan.id = "hbHdrPan";
+  pan.innerHTML = '<div class="hbPanTicker"><div class="hbPanTrack"><div class="hbPanSet"></div><div class="hbPanSet" aria-hidden="true"></div></div></div>';
+  hdrTrack.parentNode.insertBefore(pan, hdrTrack.nextSibling);
+  var track = pan.querySelector(".hbPanTrack"), sets = pan.querySelectorAll(".hbPanSet");
+  pan.addEventListener("click", function(){ var w = document.getElementById("hbHomePanWidget"); if(w) w.click(); });
+  var lastHtml = "", lastDur = "";
   function sync(){
-    var tick = t.textContent.trim() === "Honey Bee Bazar" && g.textContent.trim() !== "";
-    wrap.classList.toggle("hbHdrTicking", tick);
-    b.innerHTML = a.innerHTML.replace(/\sid="[^"]*"/g, "");
-    if(tick){
-      var w = a.offsetWidth;
-      if(w > 0){ var d = (w / SPEED).toFixed(1) + "s"; if(d !== lastDur){ lastDur = d; track.style.setProperty("--hbHdrDur", d); } }
-    }
+    var home = t.textContent.trim() === "Honey Bee Bazar" && g.textContent.trim() !== "";
+    wrap.classList.toggle("hbHdrPanOn", home);
+    document.body.classList.toggle("hbPanInHdr", home);
+    if(!home) return;
+    var html = src.innerHTML.replace(/\sid="[^"]*"/g, "");
+    if(html !== lastHtml){ lastHtml = html; sets[0].innerHTML = html; sets[1].innerHTML = html; }
+    var w = sets[0].offsetWidth;
+    if(w > 0){ var d = (w / SPEED).toFixed(1) + "s"; if(d !== lastDur){ lastDur = d; track.style.setProperty("--hbPanDur", d); } }
   }
   sync();
-  new MutationObserver(sync).observe(a, {childList:true, characterData:true, subtree:true});
+  new MutationObserver(sync).observe(src, {childList:true, characterData:true, subtree:true});
+  new MutationObserver(sync).observe(hdrTrack, {childList:true, characterData:true, subtree:true});
   window.addEventListener("resize", sync);
-  setTimeout(sync, 1200);
+  setTimeout(sync, 800); setTimeout(sync, 2500);
 })();
 </script>
 </body>
