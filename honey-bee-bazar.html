@@ -13220,6 +13220,53 @@ function mfRenderFeatured(){
   if(list.length === 0){ sec.style.display = "none"; return; }
   sec.style.display = "block";
   row.innerHTML = list.slice(0, 12).map((p,i)=> mfCardHTML(p,i)).join("");
+  mfFeaturedTicker(row);
+}
+
+/* ---------- 🔥 জনপ্রিয় পণ্য — একের পর এক, একটানা ধীরে ডান থেকে বামে আসে (লুপ) ---------- */
+let __mfFeatRaf = null, __mfFeatPaused = false, __mfFeatResume = null, __mfFeatIO = null, __mfFeatVisible = true, __mfFeatPos = 0;
+const MF_FEAT_SPEED = 18; // px/সেকেন্ড — কম = আরও ধীর
+function mfFeaturedTicker(row){
+  cancelAnimationFrame(__mfFeatRaf); clearTimeout(__mfFeatResume);
+  if(__mfFeatIO){ try{ __mfFeatIO.disconnect(); }catch(e){} __mfFeatIO = null; }
+  const cards = Array.from(row.querySelectorAll(".pCard"));
+  if(cards.length < 2) return;
+  const gap = 12;
+  const unitW = cards[cards.length-1].offsetLeft + cards[cards.length-1].offsetWidth - cards[0].offsetLeft + gap;
+  if(unitW <= gap) return;
+  // স্ক্রিন ভরতে যতগুলো কপি লাগে, ততগুলো কপি শেষে জোড়া হয়
+  const need = Math.ceil(row.clientWidth / unitW) + 1;
+  for(let k=0; k<need; k++){
+    cards.forEach(c=>{
+      const cl = c.cloneNode(true); cl.setAttribute("data-clone","1"); cl.style.animationDelay = "0s";
+      row.appendChild(cl);
+    });
+  }
+  let pos = __mfFeatPos % unitW, last = 0;
+  row.scrollLeft = pos;
+  const pause = ()=>{ __mfFeatPaused = true; clearTimeout(__mfFeatResume); };
+  const resume = ()=>{ clearTimeout(__mfFeatResume); __mfFeatResume = setTimeout(()=>{ pos = row.scrollLeft; last = 0; __mfFeatPaused = false; }, 2500); };
+  row.ontouchstart = row.onpointerdown = row.onwheel = pause;
+  row.ontouchend = row.ontouchcancel = row.onpointerup = resume;
+  if("IntersectionObserver" in window){
+    __mfFeatIO = new IntersectionObserver(es=>{ __mfFeatVisible = es[0].isIntersecting; last = 0; }, {threshold:0.1});
+    __mfFeatIO.observe(row);
+  }
+  const tick = now=>{
+    if(!row.isConnected) return;
+    if(!__mfFeatPaused && !document.hidden && __mfFeatVisible){
+      if(last){
+        const dt = Math.min(now - last, 50) / 1000;
+        pos += MF_FEAT_SPEED * dt;
+        if(pos >= unitW) pos -= unitW;      // ঝটকা ছাড়া শুরুতে ফেরা
+        row.scrollLeft = pos;
+        __mfFeatPos = pos;
+      }
+      last = now;
+    } else last = 0;
+    __mfFeatRaf = requestAnimationFrame(tick);
+  };
+  __mfFeatRaf = requestAnimationFrame(tick);
 }
 $("mfFeaturedSeeAll") && $("mfFeaturedSeeAll").addEventListener("click", ()=>{
   $("marketFeedGrid") && $("marketFeedGrid").scrollIntoView({ behavior:"smooth", block:"start" });
