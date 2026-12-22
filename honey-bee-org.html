@@ -467,7 +467,7 @@ function viewGuide(){
       "<b>টাকার হিসাব মোছা যায় না</b> — ভুল হলে \"বাতিল\" হিসেবে থেকে যায়, তাই পরে কেউ বলতে পারেন না \"এটা ছিল না\"।",
       "<b>কাজের খাতা</b> — কে, কখন, কী করলেন (অনুমোদন, জমা, খরচ, পোস্ট, এডিট) সব লেখা থাকে। কেউ বদলাতে বা মুছতে পারেন না — অ্যাডমিনও না।",
       `<b>ভোট গোপন আর ন্যায্য</b> — কে কী ভোট দিলেন কেউ দেখেন না। কমপক্ষে ${bn(q)}% সদস্য ভোট না দিলে প্রস্তাব পাস হয় না। প্রস্তাব আসার পরে যোগ দেওয়া কেউ সেই প্রস্তাবে ভোট দিতে পারেন না — তাই হঠাৎ লোক ঢুকিয়ে ভোট জেতা যায় না।`,
-      "<b>ভুল চাপে ভোট হয় না</b> — ভোটের বোতাম ১.৫ সেকেন্ড চেপে ধরতে হয়। ভোট শেষ হওয়ার আগে মত বদলানো যায়।",
+      "<b>ভুল চাপে ভোট হয় না</b> — ভোটের বোতাম ১.৫ সেকেন্ড চেপে ধরতে হয়। একবার ভোট দিলে আর বদলানো যায় না।",
       "<b>সব অ্যাডমিনের ক্ষমতা সমান</b> — সভাপতি, সম্পাদক, কোষাধ্যক্ষ — পদবি শুধু নাম, কেউ বাড়তি ক্ষমতা পান না। একজন অ্যাডমিন আরেকজনকে একা সরাতে পারেন না।",
       "<b>সংগঠন হঠাৎ মুছে ফেলা যায় না</b> — অনুরোধের পর সবাই সতর্কবার্তা দেখেন, ১২ ঘণ্টা অপেক্ষা; এর মধ্যে যেকোনো অ্যাডমিন বাতিল করতে পারেন। মুছলেও টাকার হিসাব আর কাজের খাতা থেকে যায়।"
     ]))}
@@ -1198,7 +1198,7 @@ function tabVotes(){
   $("tabBody").querySelectorAll("[data-vs]").forEach(b=> b.onclick = ()=>{ if(VOTE_SUB === b.dataset.vs) return; VOTE_SUB = b.dataset.vs; stopTab(); tabVotes(); });
   if(VOTE_SUB === "elections") return tabElections();
   $("voteSub").innerHTML = `${isAdmin() ? `<div class="card" style="padding:12px"><button class="btn full" type="button" id="newProp">＋ নতুন খরচের প্রস্তাব</button></div>` : ""}
-    <div class="card" style="padding:12px 14px"><div class="small">খরচের আগে প্রস্তাব আসে, সদস্যরা আলোচনা করেন আর গোপনে ভোট দেন। পাস হলে খরচটা নিজে থেকেই হিসাবে ওঠে। ভুল ভোট এড়াতে বোতাম <b>১.৫ সেকেন্ড চেপে ধরে</b> রাখতে হয়। ভোট শেষ হওয়ার আগে মত বদলাতে পারবেন।</div></div>
+    <div class="card" style="padding:12px 14px"><div class="small">খরচের আগে প্রস্তাব আসে, সদস্যরা আলোচনা করেন আর গোপনে ভোট দেন। পাস হলে খরচটা নিজে থেকেই হিসাবে ওঠে। ভুল ভোট এড়াতে বোতাম <b>১.৫ সেকেন্ড চেপে ধরে</b> রাখতে হয়। একবার ভোট দিলে আর বদলানো যাবে না।</div></div>
     <div id="propList"><div class="empty"><span class="spin"></span></div></div>`;
   if($("newProp")) $("newProp").onclick = openNewProposal;
   __tabUnsubs.push(db.collection("orgs").doc(ORG.id).collection("proposals").limit(100).onSnapshot(qs=>{
@@ -1409,7 +1409,7 @@ function drawProps(){
     const total = (p.yes || 0) + (p.no || 0), needVotes = Math.ceil((p.eligible || 1) * (p.quorumPct || 30) / 100);
     const my = MYVOTES[p.id];
     const canVote = live && MYMEM && ms(MYMEM.joinedAt) <= ms(p.createdAt);
-    const vbtn = (c, label, sub, col, bg)=> `<button type="button" class="btn vhold" data-v="${esc(p.id)}:${c}" ${canVote ? "" : "disabled"} style="flex:1; position:relative; overflow:hidden; background:${my === c ? col : bg}; color:${my === c ? "#fff" : col}; border:${my === c ? "2px solid #fff" : "1px solid " + col}; touch-action:none; user-select:none; -webkit-user-select:none">${label}<br><small style="font-weight:600">${sub}${my === c ? " · ✓ আপনার ভোট" : ""}</small><i class="vfill"></i></button>`;
+    const vbtn = (c, label, sub, col, bg)=> my && my !== c ? "" : `<button type="button" class="btn vhold" data-v="${esc(p.id)}:${c}" ${canVote && !my ? "" : "disabled"} style="opacity:${my ? 1 : ''}; flex:1; position:relative; overflow:hidden; background:${my === c ? col : bg}; color:${my === c ? "#fff" : col}; border:${my === c ? "2px solid #fff" : "1px solid " + col}; touch-action:none; user-select:none; -webkit-user-select:none">${label}<br><small style="font-weight:600">${sub}${my === c ? " · ✓ আপনার ভোট" : ""}</small><i class="vfill"></i></button>`;
     return `<div class="card" ${notStarted ? `style="border-color:var(--amber); box-shadow:0 0 0 2px rgba(255,209,102,.18)"` : ""}>
       <div class="row"><span class="chip">${esc(p.category || "")}</span>${st ? `<span class="chip ${st[0]}">${st[1]}</span>` : notStarted ? `<span class="chip wait">⏳ শিগগির শুরু</span>` : live ? `<span class="chip ok">● ভোট চলছে</span>` : waiting ? `<span class="chip wait">ফলাফল হিসাব হচ্ছে…</span>` : ""}<span class="small" style="margin-left:auto">PR-${esc(p.id.slice(-5).toUpperCase())}</span></div>
       <div style="font-size:17px; font-weight:800; margin-top:10px">${esc(p.title)}</div>
@@ -1418,6 +1418,7 @@ function drawProps(){
       ${notStarted ? `<div class="chip wait" style="margin-top:10px; font-size:13px; padding:7px 12px">⏳ ভোট শুরু হতে বাকি: <b data-cd="${ms(p.startAt)}">${left(ms(p.startAt) - now)}</b></div>` : live ? `<div class="chip ok" style="margin-top:10px; font-size:13px; padding:7px 12px">● শেষ হতে বাকি: <b data-cd="${ms(p.endAt)}">${left(ms(p.endAt) - now)}</b></div>` : ""}
       <div class="small" style="margin-top:8px">পাসের শর্ত: কমপক্ষে ${bn(needVotes)} জনের ভোট (${bn(p.quorumPct || 30)}%), আর "হ্যাঁ" "না"-এর চেয়ে ${bn(p.thresholdPct || 5)}% বেশি · ভোটের সময় ${bn(p.hours || 24)} ঘণ্টা</div>
       ${p.status === "open" ? `<div class="row" style="margin-top:10px; flex-wrap:nowrap">${vbtn("yes", "👍 হ্যাঁ", "অনুমোদন", "#16a34a", "rgba(22,163,74,.12)")}${vbtn("no", "👎 না", "প্রত্যাখ্যান", "#ef4444", "rgba(239,68,68,.1)")}</div>
+        ${my ? `<div class="notice" style="margin-top:8px">✅ আপনার ভোট হয়ে গেছে, এখন ফলাফলের অপেক্ষা।</div>` : ""}
         ${live && MYMEM && !canVote ? `<div class="small" style="margin-top:6px; color:#fca5a5">এই প্রস্তাব আসার পরে যোগ দিয়েছেন — এতে ভোট দিতে পারবেন না।</div>` : ""}` : ""}
       <div style="height:10px; background:rgba(255,255,255,.08); border-radius:99px; overflow:hidden; display:flex; margin-top:12px"><div style="width:${total ? p.yes / total * 100 : 0}%; background:#16a34a"></div><div style="width:${total ? p.no / total * 100 : 0}%; background:#ef4444"></div></div>
       <div class="row" style="justify-content:space-between; margin-top:6px"><span class="small" style="color:#86efac">হ্যাঁ: ${bn(p.yes || 0)}</span><span class="small" style="color:#fca5a5">না: ${bn(p.no || 0)}</span><span class="small">মোট: ${bn(total)} / ${bn(p.eligible || 0)} জন</span></div>
@@ -1448,7 +1449,7 @@ function wireHold(btn){
       const [pid, choice] = btn.dataset.v.split(":");
       if(navigator.vibrate) try{ navigator.vibrate(40); }catch(e){}
       const r = await busy(btn, ()=> api("vote", { orgId: ORG.id, proposalId: pid, choice }));
-      if(r){ MYVOTES[pid] = choice; toast(r.same ? "আপনি আগেই এই ভোট দিয়েছেন" : "🗳️ আপনার ভোট জমা হয়েছে (গোপন)"); drawProps(); }
+      if(r){ MYVOTES[pid] = r.choice || choice; toast(r.same ? "আপনি আগেই এই ভোট দিয়েছেন" : "🗳️ আপনার ভোট জমা হয়েছে (গোপন)"); drawProps(); }
     }, 1500);
   });
   ["pointerup","pointerleave","pointercancel"].forEach(ev=> btn.addEventListener(ev, ()=>{ if(t) stop(); }));
