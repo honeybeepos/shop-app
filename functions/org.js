@@ -509,10 +509,9 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
       if (joined > created) throw new HttpsError("permission-denied", "এই প্রস্তাব আসার পরে যোগ দিয়েছেন — এতে ভোট দিতে পারবেন না");
       const v = await tx.get(vref);
       const old = v.exists ? v.data().choice : null;
-      if (old === choice) return { ok: true, same: true };
+      if (old) return { ok: true, same: true, choice: old }; // 🔒 একবার ভোট দিলে আর বদলানো যায় না
       const upd = {};
       upd[choice] = FieldValue.increment(1);
-      if (old) upd[old] = FieldValue.increment(-1);
       tx.update(pref, upd);
       tx.set(vref, { choice, at: FieldValue.serverTimestamp() });
       return { ok: true, choice };
