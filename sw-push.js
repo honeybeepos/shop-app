@@ -89,8 +89,8 @@ self.addEventListener("notificationclick", (event) => {
       clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
         for (const c of list) {
           if (!c.url.includes(file)) continue;
-          if (isBooking && "navigate" in c) return c.navigate(link).then((w) => w && w.focus());
-          if (!isBooking && "focus" in c) {
+          if ((isBooking || type === "org-vote") && "navigate" in c) return c.navigate(link).then((w) => w && w.focus());
+          if (!isBooking && type !== "org-vote" && "focus" in c) {
             try { c.postMessage({ hbPushOpen: event.notification.data || {} }); } catch (e) {}
             return c.focus();
           }

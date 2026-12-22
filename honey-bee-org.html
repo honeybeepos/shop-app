@@ -180,6 +180,8 @@ textarea.in{min-height:84px; resize:vertical}
 })();
 </script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
+<script src="hb-native-push.js"></script>
 <script src="bd-locations.js"></script>
 </head>
 <body>
@@ -331,6 +333,8 @@ function chooseCtx(){
   if(!want && saved && (mine.includes(saved) || !ME)) want = saved;
   if(!want && mine.length) want = mine[0];
   const pm = /[#&]post=([A-Za-z0-9]+)/.exec(location.hash);
+  const vm = /[?&]v=(props|elections)/.exec(location.search);
+  if(vm) PENDING_VOTE = vm[1];
   openCtx(want, pm ? "posts" : (hm ? "home" : ORG_TAB));
 }
 function openCtx(id, view){
@@ -354,6 +358,7 @@ function openCtx(id, view){
       const m = d.exists ? d.data() : null; const before = ROLE();
       MYMEM = (m && m.status === "active") ? m : null;
       if(isMember()) saveCtx(CTX);
+      if(PENDING_VOTE && isMember()){ VOTE_SUB = PENDING_VOTE; PENDING_VOTE = null; ORG_TAB = "votes"; if(gotOrg && gotMem) setTimeout(drawView, 0); }
       const first = !gotMem; gotMem = true;
       if(isAdmin() && (first || before !== "admin")) watchAdminBits();
       if(!ready()) return;
@@ -488,9 +493,50 @@ function viewGuide(){
    ===================================================================== */
 function viewHome(){
   const r = ROLE();
-  if(r === "admin") return adminHome();
-  if(r === "member") return memberHome();
+  if(r === "admin"){ adminHome(); return liveVotes(); }
+  if(r === "member"){ memberHome(); return liveVotes(); }
   return publicHome();
+}
+/* 🗳️ হোমের উপরেই চলমান ভোট + নোটিফিকেশন চালুর বোতাম */
+let PENDING_VOTE = null;
+function liveVotes(){
+  if(!ORG || !ME) return;
+  $("tabBody").insertAdjacentHTML("afterbegin", `<div id="pushAsk"></div><div id="live_elections"></div><div id="live_proposals"></div>`);
+  [["elections","elections",["open","runoff"],"নির্বাচন"], ["proposals","props",["open"],"খরচের প্রস্তাব"]].forEach(([col, sub, st, label])=>{
+    __tabUnsubs.push(db.collection("orgs").doc(ORG.id).collection(col).where("status","in",st).onSnapshot(qs=>{
+      const el = $("live_" + col); if(!el) return;
+      el.innerHTML = qs.docs.map(d=>{
+        const x = d.data(), now = Date.now();
+        const start = ms(col === "elections" ? x.voteStartAt : x.startAt), end = ms(col === "elections" ? x.voteEndAt : x.endAt);
+        if(end <= now) return "";
+        const on = start <= now;
+        return `<div class="card" style="border-color:#ffd166"><div class="small">🗳️ ${label}: ${on ? "ভোট চলছে" : "ভোট শিগগিরই"}</div><div class="h">${esc(x.title)}</div><button type="button" class="btn full" data-live="${sub}">${on ? "ভোট দিন" : "দেখুন"}</button></div>`;
+      }).join("");
+      el.querySelectorAll("[data-live]").forEach(b=> b.onclick = ()=>{ VOTE_SUB = b.dataset.live; setView("votes"); });
+    }, ()=>{}));
+  });
+  drawPushAsk();
+}
+let PUSH_LISTENING = false;
+async function savePushToken(){
+  const reg = await navigator.serviceWorker.register("firebase-messaging-sw.js");
+  const token = await firebase.messaging().getToken({ vapidKey: "BCEdpLGNUIBG2IW9lTVGcaM7qbFrbaEnGg9N1CYGNCojCVUIruqqcWP4cdX3YietIJ1kWe1ZUulbCQpvSQXAIKg", serviceWorkerRegistration: reg });
+  if(!token) throw new Error("no-token");
+  await db.collection("customers").doc(ME.uid).set({ fcmToken: token }, { merge:true });
+  if(!PUSH_LISTENING){ PUSH_LISTENING = true; firebase.messaging().onMessage(p=>{ const d = p.data || {}; if(d.type === "org-vote") toast(d.title + " — " + d.body); }); }
+}
+function drawPushAsk(){
+  const el = $("pushAsk"); if(!el || !("Notification" in window)) return;
+  let off = false; try{ off = localStorage.getItem("hb-notif-off") === "1"; }catch(e){}
+  if(Notification.permission === "granted" && !off){ el.innerHTML = ""; savePushToken().catch(()=>{}); return; }
+  el.innerHTML = `<div class="card"><div class="small">ভোট শুরু ও ফলাফলের খবর ফোনে পেতে নোটিফিকেশন চালু করুন।</div><button type="button" class="btn full" id="pushOn">🔔 নোটিফিকেশন চালু করুন</button></div>`;
+  $("pushOn").onclick = async ()=>{
+    try{
+      if(await Notification.requestPermission() !== "granted"){ toast("ফোনের সেটিংস থেকে নোটিফিকেশনের অনুমতি দিন"); return; }
+      try{ localStorage.removeItem("hb-notif-off"); }catch(e){}
+      await savePushToken(); el.innerHTML = ""; toast("✅ নোটিফিকেশন চালু হয়েছে");
+    }catch(e){ toast("চালু হয়নি, আবার চেষ্টা করুন"); }
+  };
 }
 function heroHtml(){
   if(!ORG) return "";
@@ -1331,6 +1377,7 @@ function openNewElection(){
       <div style="flex:1; min-width:150px"><label class="f">🗳️ ভোট শুরু *</label><input class="in" id="nVs" type="datetime-local" value="${h(60)}"></div>
       <div style="flex:1; min-width:150px"><label class="f">🗳️ ভোট শেষ *</label><input class="in" id="nVe" type="datetime-local" value="${h(84)}"></div>
     </div>
+    <label class="f" style="display:flex; gap:8px; align-items:center"><input type="checkbox" id="nAd" checked> জয়ীরা অ্যাডমিন হবেন</label>
     <label class="f">নিয়ম / বিস্তারিত (ঐচ্ছিক)</label><textarea class="in" id="nN" maxlength="800" placeholder="যেমন: মেয়াদ ১ বছর; প্রার্থীকে কমপক্ষে ৬ মাসের সদস্য হতে হবে"></textarea>
     <div class="small" style="margin-top:8px">সমান ভোট হলে শুধু তাঁদের মধ্যে ২৪ ঘণ্টার আবার ভোট। প্রার্থী আসনের সমান বা কম হলে বিনা প্রতিদ্বন্দ্বিতায় জয়ী। কমপক্ষে ${bn(ORG.quorumPct || 30)}% সদস্য ভোট না দিলে নির্বাচন বাতিল।</div>
     <div id="nMsg" class="small" style="color:#fca5a5; min-height:18px; margin-top:8px"></div>
@@ -1347,7 +1394,7 @@ function openNewElection(){
     if(!(a > Date.now() + 10 * 60000)) return msg("আবেদনের শেষ সময় এখন থেকে অন্তত ১০ মিনিট পরে দিন");
     if(!(vs >= a)) return msg("ভোট শুরু হবে আবেদন বন্ধ হওয়ার পরে");
     if(!(ve >= vs + 3600000)) return msg("ভোট অন্তত ১ ঘণ্টা চলবে");
-    const r = await busy($("nGo"), ()=> api("electionCreate", { orgId: ORG.id, title, post, seats, maxChoices, applyEndAt: a, voteStartAt: vs, voteEndAt: ve, note: $("nN").value.trim() }));
+    const r = await busy($("nGo"), ()=> api("electionCreate", { orgId: ORG.id, title, post, seats, maxChoices, applyEndAt: a, voteStartAt: vs, voteEndAt: ve, note: $("nN").value.trim(), makesAdmin: $("nAd").checked }));
     if(r){ closeModal(); toast("💾 খসড়া তৈরি — এবার \"চালু করুন\" চাপুন"); }
   };
 }
