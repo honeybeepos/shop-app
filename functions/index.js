@@ -4469,7 +4469,7 @@ async function markTailorLegDone(o) {
 }
 
 /* 🤝🐝 Honey Bee Org — সংগঠন (আলাদা ফাইল: org.js) */
-Object.assign(exports, require("./org")({ db, FieldValue, Timestamp, onCall, HttpsError, onSchedule, onDocumentWritten, getStorage }));
+Object.assign(exports, require("./org")({ db, FieldValue, Timestamp, onCall, HttpsError, onSchedule, onDocumentWritten, getStorage, messaging: hbMessaging }));
 
 /* 💰 আয়ের পথ — ক্রেডিট, সেটিংস, দিনের সারাংশ (আলাদা ফাইল: billing.js) — সব শুরুতে বন্ধ */
 const __billing = require("./billing")({ db, FieldValue, Timestamp, onCall, HttpsError, onDocumentCreated, onDocumentWritten });

@@ -18,11 +18,36 @@
    · সব কাজ auditLogs-এ — কে, কখন, কী। কেউ বদলাতে/মুছতে পারেন না।
    ===================================================================== */
 
-module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsError, onSchedule, onDocumentWritten, getStorage }) {
+module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsError, onSchedule, onDocumentWritten, getStorage, messaging }) {
   const ORG_MAX_PER_FOUNDER = 3;
   const REAPPLY_AFTER_MS = 24 * 3600000;
   const DELETE_WAIT_MS = 12 * 3600000;
   const POST_IMG_MAX = 100 * 1024;
+
+  /* 🔔 সব সক্রিয় সদস্যকে ভোটের খবর। orgNotified/{key} থাকলে আবার যায় না। ভুল হলেও মূল কাজ আটকায় না। */
+  async function notifyMembers(oid, key, view, title, body) {
+    try {
+      await db.collection("orgNotified").doc(`${oid}_${key}`).create({ at: FieldValue.serverTimestamp() });
+      const org = await orgRef(oid).get();
+      const mems = await orgRef(oid).collection("members").where("status", "==", "active").get();
+      if (!mems.size) return;
+      const users = await db.getAll(...mems.docs.map((m) => db.collection("customers").doc(m.id)));
+      const tokens = [...new Set(users.map((u) => u.exists && u.data().fcmToken).filter(Boolean))];
+      const data = { type: "org-vote", tag: `org-${key}`, title, body: `${org.data().name}: ${body}`, link: `https://honeybeebazar.com/honey-bee-org.html?v=${view}#org=${oid}` };
+      for (let i = 0; i < tokens.length; i += 500) {
+        await messaging().sendEachForMulticast({ tokens: tokens.slice(i, i + 500), data, webpush: { headers: { Urgency: "high" } } });
+      }
+    } catch (e) {
+      if (e && e.code === 6) return; // আগেই পাঠানো হয়েছে
+      console.warn(JSON.stringify({ event: "ORG_NOTIFY_FAILED", oid, key, error: String(e && e.message || e) }));
+    }
+  }
+  async function notifyStart(oid, kind, refId) {
+    const prop = kind === "proposals";
+    const s = await orgRef(oid).collection(kind).doc(refId).get();
+    if (!s.exists || s.data().status !== "open") return;
+    await notifyMembers(oid, `${refId}_start`, prop ? "props" : "elections", "🗳️ ভোট শুরু হয়েছে", `${s.data().title} — এখনই ভোট দিন`);
+  }
 
   /* ---------------- ছোট হেল্পার ---------------- */
   function needUser(request) {
@@ -447,7 +472,9 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
       });
       timer(tx, "proposal_close", oid, ref.id, endAt);
       audit(tx, oid, me, "proposal_create", { amount, detail: title });
+      if (startAt > now + 60000) timer(tx, "proposal_start", oid, ref.id, startAt);
     });
+    await notifyMembers(oid, `${ref.id}_new`, "props", "📝 নতুন প্রস্তাব", startAt > now + 60000 ? `${title} — ভোট শিগগিরই শুরু` : `${title} — ভোট শুরু হয়েছে, ভোট দিন`);
     return { ok: true, proposalId: ref.id };
   }
   async function proposalCancel(me, d) {
@@ -492,6 +519,12 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
     });
   }
   async function closeProposal(oid, pid) {
+    await closeProposalRun(oid, pid);
+    const s = await orgRef(oid).collection("proposals").doc(pid).get();
+    const p = s.exists ? s.data() : null;
+    if (p && ["approved", "rejected"].includes(p.status)) await notifyMembers(oid, `${pid}_result`, "props", "📊 ভোট শেষ, ফলাফল এসেছে", `${p.title} — ${p.status === "approved" ? "পাস" : "পাস হয়নি"} (হ্যাঁ ${p.yes || 0}, না ${p.no || 0})`);
+  }
+  async function closeProposalRun(oid, pid) {
     await db.runTransaction(async (tx) => {
       const oref = orgRef(oid);
       const os = await tx.get(oref);
@@ -740,7 +773,7 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
       const org = await getOrg(tx, oid);
       await needAdmin(tx, oid, me.uid);
       tx.set(ref, {
-        title, post, seats, maxChoices, note, status: "draft",
+        title, post, seats, maxChoices, note, makesAdmin: d.makesAdmin === true, status: "draft",
         applyEndAt: Timestamp.fromMillis(t.a), voteStartAt: Timestamp.fromMillis(t.vs), voteEndAt: Timestamp.fromMillis(t.ve),
         quorumPct: org.quorumPct || 30, round: 1, winners: [], candidateCount: 0, ballotCount: 0,
         createdBy: me.uid, createdByName: me.name, publishBy: [], publishNames: [], createdAt: FieldValue.serverTimestamp(),
@@ -750,6 +783,14 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
     return { ok: true, electionId: ref.id };
   }
   async function electionPublish(me, d) {
+    const r = await electionPublishRun(me, d);
+    if (r.status === "open") {
+      const s = await elRef(d.orgId, d.electionId).get();
+      await notifyMembers(d.orgId, `${d.electionId}_new`, "elections", "🗳️ নতুন নির্বাচন", `${s.data().title} — প্রার্থী হতে বা দেখতে চাপুন`);
+    }
+    return r;
+  }
+  async function electionPublishRun(me, d) {
     const oid = id(d.orgId, "সংগঠন"), eid = id(d.electionId, "নির্বাচন");
     return db.runTransaction(async (tx) => {
       const org = await getOrg(tx, oid);
@@ -769,6 +810,7 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
       tx.update(es.ref, { status: "open", publishBy: newBy, publishNames: names, publishedAt: FieldValue.serverTimestamp(), publishedMs: Date.now(), eligible: org.memberCount || 1 });
       timer(tx, "election_apply_close", oid, eid, e.applyEndAt.toMillis());
       timer(tx, "election_close", oid, eid, e.voteEndAt.toMillis());
+      timer(tx, "election_vote_start", oid, eid, e.voteStartAt.toMillis());
       audit(tx, oid, me, "election_publish", { detail: e.title });
       return { ok: true, status: "open" };
     });
@@ -906,20 +948,35 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
   // জয়ীদের পদবি দেওয়া; আগে যাঁরা এই পদে ছিলেন (জয়ী নন) তাঁরা "সদস্য" (প্রতিষ্ঠাতা হলে "প্রতিষ্ঠাতা")
   function applyWinners(tx, oid, org, e, winners, mems) {
     return () => {
+      let added = 0;
       mems.docs.forEach((m) => {
         const x = m.data();
-        if (winners.includes(m.id)) tx.update(m.ref, { title: e.post });
+        if (winners.includes(m.id)) {
+          const promote = e.makesAdmin === true && x.role !== "admin";
+          tx.update(m.ref, promote ? { title: e.post, role: "admin" } : { title: e.post });
+          if (promote) { added++; tx.set(idx(m.id), { orgs: { [e.orgId]: { name: org.name, role: "admin" } } }, { merge: true }); }
+        }
         else if (x.title === e.post) tx.update(m.ref, { title: m.id === org.createdBy ? "প্রতিষ্ঠাতা" : (x.role === "admin" ? "অ্যাডমিন" : "সদস্য") });
       });
+      if (added) tx.update(orgRef(e.orgId), { adminCount: FieldValue.increment(added) });
     };
   }
   async function electionStep(oid, eid) {
+    await electionStepRun(oid, eid);
+    const s = await elRef(oid, eid).get();
+    const e = s.exists ? s.data() : null;
+    if (!e) return;
+    const recent = (t) => t && Date.now() - t.toMillis() < 15 * 60000;
+    if (e.status === "runoff" && recent(e.voteStartAt)) await notifyMembers(oid, `${eid}_runoff${e.round}`, "elections", "🗳️ সমান ভোট, আবার ভোট দিন", e.title);
+    if (["done", "void"].includes(e.status) && recent(e.decidedAt)) await notifyMembers(oid, `${eid}_result`, "elections", "📊 নির্বাচন শেষ", e.status === "done" ? `${e.title} — জয়ী: ${(e.winnerNames || []).join(", ")}` : `${e.title} — বাতিল: ${e.voidReason || ""}`);
+  }
+  async function electionStepRun(oid, eid) {
     const sys = { uid: "system", name: "নির্বাচনের ফলাফল" };
     await db.runTransaction(async (tx) => {
       const os = await tx.get(orgRef(oid));
       const es = await tx.get(elRef(oid, eid));
       if (!os.exists || !es.exists) return;
-      const org = os.data(), e = es.data(), now = Date.now();
+      const org = os.data(), e = { ...es.data(), orgId: oid }, now = Date.now();
       if (!["open", "runoff"].includes(e.status)) return;
       const cands = await tx.get(elRef(oid, eid).collection("candidates"));
       const ok = cands.docs.filter((c) => c.data().status === "ok").map((c) => ({ id: c.id, ...c.data() }));
@@ -1023,6 +1080,8 @@ module.exports = function makeOrg({ db, FieldValue, Timestamp, onCall, HttpsErro
       const { kind, orgId: oid, refId } = t.data();
       try {
         if (kind === "proposal_close") await closeProposal(oid, refId);
+        else if (kind === "proposal_start") await notifyStart(oid, "proposals", refId);
+        else if (kind === "election_vote_start") await notifyStart(oid, "elections", refId);
         else if (kind === "election_apply_close" || kind === "election_close") await electionStep(oid, refId);
         else if (kind === "post_publish" || kind === "post_expire") {
           const pref = orgRef(oid).collection("posts").doc(refId);
