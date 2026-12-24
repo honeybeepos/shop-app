@@ -21153,6 +21153,10 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
 </script>
 
 <!-- ঋতুর আবহাওয়া ইফেক্ট: কুয়াশা / বৃষ্টি / গরম -->
+<style>
+body.hb-snow .footerNav::before{content:"";position:absolute;left:0;right:0;bottom:calc(100% - 7px);height:20px;pointer-events:none;
+background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 20' preserveAspectRatio='none'%3E%3Cpath fill='%23f2f6fa' d='M0 9Q30 1 70 7T150 6Q190 1 230 8T310 6Q360 0 400 8V14Q340 20 280 15T160 16Q80 21 0 14Z'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+</style>
 <canvas id="hbFxCanvas" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:99"></canvas>
 <script>
 (function(){
@@ -21161,7 +21165,7 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   function season(){ var m=new Date().getMonth()+1; return (m>=11||m<=2)?"fog":(m<=5?"heat":"rain"); }
   function make(){
     W=c.width=innerWidth; H=c.height=innerHeight; P=[];
-    var n=mode==="rain"?90:mode==="fog"?9:mode==="heat"?22:0;
+    var n=mode==="rain"?90:mode==="fog"?60:mode==="heat"?22:0;
     for(var i=0;i<n;i++) P.push({x:Math.random()*W,y:Math.random()*H,r:Math.random(),v:Math.random()});
   }
   function puff(px,py,r,col){
@@ -21178,8 +21182,9 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
         x.strokeStyle="rgba(180,215,255,"+(0.25+p.r*0.35)+")"; x.lineWidth=1.2;
         x.beginPath(); x.moveTo(p.x,p.y); x.lineTo(p.x-2.5,p.y+12+p.r*10); x.stroke();
       }else if(mode==="fog"){
-        p.x+=0.3+p.v*0.5; var r=W*(0.45+p.r*0.35); if(p.x-r>W) p.x=-r;
-        puff(p.x,p.y,r,"225,232,240,0.13");
+        p.y+=0.4+p.v*0.9; p.x+=Math.sin(t/900+p.r*6)*0.35; if(p.y>H){p.y=-5;p.x=Math.random()*W;}
+        x.fillStyle="rgba(255,255,255,"+(0.4+p.v*0.45)+")";
+        x.beginPath(); x.arc(p.x,p.y,1+p.r*2,0,7); x.fill();
       }else{
         p.y-=0.5+p.v; if(p.y<0){p.y=H;p.x=Math.random()*W;}
         puff(p.x+Math.sin(t/600+p.r*6)*8,p.y,4+p.r*5,"255,200,90,0.5");
@@ -21188,7 +21193,7 @@ body.favActive #appHeaderTitle, body.favActive #appHeaderTagline{display:none;}
   }
   function loop(t){ raf=requestAnimationFrame(loop); if(t-last<33) return; last=t; draw(t); }
   function set(m){
-    mode=m; cancelAnimationFrame(raf); make();
+    mode=m; cancelAnimationFrame(raf); make(); document.body.classList.toggle("hb-snow",m==="fog");
     if(calm){ x.clearRect(0,0,W,H); return; }
     if(mode) raf=requestAnimationFrame(loop);
   }
