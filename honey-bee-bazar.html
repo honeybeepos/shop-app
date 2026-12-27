@@ -3925,6 +3925,18 @@ const db = firebase.firestore();
 try{ db.enablePersistence({ synchronizeTabs:true }).catch(()=>{}); }catch(e){} // 📴 অফলাইনে আগে দেখা ডাটা দেখাবে
 const auth = firebase.auth();
 const googleProvider = new firebase.auth.GoogleAuthProvider();
+// Facebook/Instagram/Messenger-এর ভেতরের ব্রাউজারে Gmail অ্যাকাউন্ট থাকে না, তাই লগইনের সময় Chrome-এ খোলা হয়
+if(/FBAN|FBAV|FB_IAB|Instagram/i.test(navigator.userAgent)){
+  auth.signInWithPopup = function(){
+    if(/Android/i.test(navigator.userAgent)){
+      location.href = "intent://" + location.host + location.pathname + location.search +
+        "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(location.href) + ";end";
+    }else{
+      alert("লগইন করতে ওপরের মেনু (⋯) থেকে \"Open in browser\" চাপুন");
+    }
+    return Promise.reject({code:"auth/popup-closed-by-user"});
+  };
+}
 const functionsInstance = firebase.functions(); // 🤖 Step 5 — Gemini AI Cloud Function কল করার জন্য
 /* 🩹 FIX: Functions SDK 9.23 প্রতিটা কলে messaging.getToken() চালায় → registration.pushManager না থাকলে
    "Cannot read properties of undefined (reading 'getSubscription')" দিয়ে কল ভেঙে যায়।
