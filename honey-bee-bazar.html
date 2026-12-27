@@ -13943,6 +13943,7 @@ function hbWirePublicVariantPicker(){
     btn.addEventListener('click', ()=>{ __hbPubVariant.size = btn.dataset.size; hbRenderPublicProductBody(); });
   });
 }
+let __hbPubGps = null;
 function hbRenderPublicProductBody(){
   const body = document.getElementById('hbPublicProductBody');
   const p = __hbPubProduct;
@@ -13993,9 +13994,20 @@ function hbRenderPublicProductBody(){
       <input id="hbPubPhone" type="tel" placeholder="01XXXXXXXXX" style="width:100%; box-sizing:border-box; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.04); color:#fff; font-size:13.5px; margin-bottom:12px; font-family:inherit;">
       <label style="font-size:12.5px; font-weight:700; display:block; margin-bottom:4px;">ঠিকানা</label>
       <input id="hbPubAddress" placeholder="সম্পূর্ণ ঠিকানা" style="width:100%; box-sizing:border-box; padding:11px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.04); color:#fff; font-size:13.5px; margin-bottom:16px; font-family:inherit;">
+      <button type="button" id="hbPubGpsBtn" style="width:100%; padding:11px; margin-bottom:12px; border:1px solid var(--border); border-radius:10px; background:transparent; color:inherit; font-weight:700;">📍 আমার লোকেশন দিন (ঐচ্ছিক)</button>
       <button id="hbPubOrderConfirmBtn" style="width:100%; padding:13px; border:none; border-radius:12px; background:linear-gradient(135deg, var(--amber), var(--gold)); color:#1a1206; font-weight:800; font-size:14px; cursor:pointer; font-family:inherit;">🛒 অর্ডার নিশ্চিত করুন</button>
     `;
     document.getElementById('hbPubOrderConfirmBtn').addEventListener('click', hbSubmitGuestOrder);
+    __hbPubGps = null;
+    document.getElementById('hbPubGpsBtn').addEventListener('click', e=>{
+      const b = e.currentTarget, fail = ()=>{ b.textContent = '⚠️ লোকেশন পাওয়া যায়নি — ঠিকানা লিখলেই হবে'; };
+      if(!navigator.geolocation){ fail(); return; }
+      b.textContent = 'লোকেশন নেওয়া হচ্ছে...';
+      navigator.geolocation.getCurrentPosition(pos=>{
+        __hbPubGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        b.textContent = '✅ লোকেশন যোগ হয়েছে';
+      }, fail, { enableHighAccuracy:true, timeout:15000 });
+    });
     return;
   }
 
@@ -14025,7 +14037,6 @@ async function hbSubmitGuestOrder(){
   const phone = (document.getElementById('hbPubPhone').value||'').trim();
   const address = (document.getElementById('hbPubAddress').value||'').trim();
   if(!name || !phone || !address){ alert('নাম, মোবাইল নম্বর ও ঠিকানা — সবগুলো দিন।'); return; }
-  if(!hbIsRealUser()){ alert('অর্ডার করতে আগে Google দিয়ে লগইন করুন। লগইন হলে আবার "অর্ডার" চাপুন।'); hbLoginNow(); return; }
   const btn = document.getElementById('hbPubOrderConfirmBtn');
   btn.disabled = true; btn.textContent = 'অর্ডার হচ্ছে...';
   try{
@@ -14055,6 +14066,8 @@ async function hbSubmitGuestOrder(){
       deliveryPhone: phone,
       qty: 1,
       status: 'pending',
+      deliveryLat: __hbPubGps ? __hbPubGps.lat : null,
+      deliveryLng: __hbPubGps ? __hbPubGps.lng : null,
       source: 'public_product_link',
       createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
