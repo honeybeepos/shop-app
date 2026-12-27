@@ -14000,7 +14000,17 @@ function hbRenderPublicProductBody(){
     document.getElementById('hbPubOrderConfirmBtn').addEventListener('click', hbSubmitGuestOrder);
     __hbPubGps = null;
     document.getElementById('hbPubGpsBtn').addEventListener('click', e=>{
-      const b = e.currentTarget, fail = ()=>{ b.textContent = '⚠️ লোকেশন পাওয়া যায়নি — ঠিকানা লিখলেই হবে'; };
+      const b = e.currentTarget;
+      const inApp = /FBAN|FBAV|FB_IAB|Instagram/i.test(navigator.userAgent) && /Android/i.test(navigator.userAgent);
+      if(b.dataset.chrome){
+        const u = new URL(hbProductShareUrl(__hbPubShopId, __hbPubProductId));
+        location.href = 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=com.android.chrome;end';
+        return;
+      }
+      const fail = ()=>{
+        if(inApp){ b.dataset.chrome = '1'; b.textContent = '📍 লোকেশন দিতে Chrome-এ খুলুন'; }
+        else b.textContent = '⚠️ লোকেশন পাওয়া যায়নি — ঠিকানা লিখলেই হবে';
+      };
       if(!navigator.geolocation){ fail(); return; }
       b.textContent = 'লোকেশন নেওয়া হচ্ছে...';
       navigator.geolocation.getCurrentPosition(pos=>{
@@ -14034,9 +14044,12 @@ function hbRenderPublicProductBody(){
 async function hbSubmitGuestOrder(){
   if(!__hbPubShopIsOpen){ alert('এই দোকানটি এখন বন্ধ আছে, তাই অর্ডার নেওয়া যাচ্ছে না।'); return; }
   const name = (document.getElementById('hbPubName').value||'').trim();
-  const phone = (document.getElementById('hbPubPhone').value||'').trim();
+  let phone = (document.getElementById('hbPubPhone').value||'').trim();
   const address = (document.getElementById('hbPubAddress').value||'').trim();
   if(!name || !phone || !address){ alert('নাম, মোবাইল নম্বর ও ঠিকানা — সবগুলো দিন।'); return; }
+  // বাংলা সংখ্যা, ফাঁকা/ড্যাশ ও +88 সামলে বাংলাদেশি মোবাইল নম্বর যাচাই
+  phone = phone.replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[\s-]/g, '').replace(/^(\+?88)(?=01)/, '');
+  if(!/^01[3-9]\d{8}$/.test(phone)){ alert('মোবাইল নম্বরটি ভুল হয়েছে। ০১ দিয়ে শুরু ১১ সংখ্যার সঠিক নম্বর দিন।'); document.getElementById('hbPubPhone').focus(); return; }
   const btn = document.getElementById('hbPubOrderConfirmBtn');
   btn.disabled = true; btn.textContent = 'অর্ডার হচ্ছে...';
   try{
@@ -14075,7 +14088,7 @@ async function hbSubmitGuestOrder(){
     hbRenderPublicProductBody();
   }catch(e){
     console.error('guest order failed:', e);
-    alert('অর্ডার করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+    alert('অর্ডার করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।\n(' + ((e && (e.code || e.message)) || 'unknown') + ')');
     btn.disabled = false; btn.textContent = '🛒 অর্ডার নিশ্চিত করুন';
   }
 }
