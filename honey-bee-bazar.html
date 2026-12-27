@@ -4151,8 +4151,10 @@ let __hbVisitorAuthPromise = null;
 function hbEnsureVisitorAuth(){
   if(auth.currentUser) return Promise.resolve(auth.currentUser.uid);
   if(__hbVisitorAuthPromise) return __hbVisitorAuthPromise;
-  __hbVisitorAuthPromise = auth.signInAnonymously()
-    .then(cred => cred.user.uid)
+  // আগে সেভ থাকা লগইন ফিরে আসা পর্যন্ত অপেক্ষা — নাহলে নামহীন লগইন Google লগইনকে মুছে দেয়
+  __hbVisitorAuthPromise = new Promise(resolve => { const off = auth.onAuthStateChanged(u => { off(); resolve(u); }); })
+    .then(u => u || auth.currentUser || auth.signInAnonymously().then(cred => cred.user))
+    .then(u => u.uid)
     .catch(err => { console.error('hbEnsureVisitorAuth failed:', err); __hbVisitorAuthPromise = null; return null; });
   return __hbVisitorAuthPromise;
 }
