@@ -1,18 +1,509 @@
 <!DOCTYPE html>
 <html lang="bn">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Honey Bee Bazar (হানি বি বাজার) — অনলাইন বাজার</title>
-<meta name="description" content="Honey Bee Bazar — অনলাইন বাজার ও সেবার অ্যাপ। honeybeebazar.com">
-<link rel="canonical" href="https://honeybeebazar.com/">
-<script>
-  /* ?s=…&p=… / ?d=… যেমন আছে তেমনই পাঠাতে হবে, নাহলে শেয়ার করা প্রোডাক্ট খোলে না */
-  location.replace('/honey-bee-bazar.html' + location.search + location.hash);
-</script>
+  <meta charset="UTF-8" />
+  <meta name="theme-color" content="#0c1220" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>মৌ ট্রে (MOU TRADE) — ১ মৌ-ফোঁটা মোবাইল ট্রেডিং প্ল্যাটফর্ম</title>
+
+  <!-- Google Fonts: Hind Siliguri & Noto Sans Bengali + JetBrains Mono / Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+  <script src="tailwind-config.js"></script>
+
+  <link rel="stylesheet" href="app.css" />
 </head>
-<body>
-  <h1>Honey Bee Bazar</h1>
-  <p><a href="/honey-bee-bazar.html">হানি বি বাজারে প্রবেশ করুন</a></p>
+<body class="min-h-screen flex items-center justify-center sm:py-3">
+  <!-- MY QR MODAL -->
+  <div id="myQrModal" class="hidden fixed inset-0 z-[90] bg-black/80 flex items-center justify-center p-5" onclick="closeMyQR()">
+    <div class="w-full max-w-[320px] p-5 rounded-3xl bg-eo-card border border-eo-border text-center space-y-3" onclick="event.stopPropagation()">
+      <h3 class="font-bold text-sm text-white">আমার QR কোড</h3>
+      <div class="bg-white p-3 rounded-2xl inline-block"><div id="myQrBox"></div></div>
+      <div id="myQrCodeText" class="font-num font-bold text-eo-blue tracking-wider"></div>
+      <p class="text-[10px] text-slate-400">অন্যজন এই QR স্ক্যান করলে আপনার কোড অটো বসে যাবে।</p>
+      <button onclick="closeMyQR()" class="w-full py-2 rounded-xl bg-eo-card border border-eo-border text-xs font-bold text-slate-300">বন্ধ করুন</button>
+    </div>
+  </div>
+
+  <!-- SCAN QR MODAL -->
+  <div id="scanModal" class="hidden fixed inset-0 z-[95] bg-black/90 flex items-center justify-center p-5">
+    <div class="w-full max-w-[340px] p-4 rounded-3xl bg-eo-card border border-eo-border space-y-3 text-center">
+      <h3 class="font-bold text-sm text-white">QR স্ক্যান করুন</h3>
+      <video id="scanVideo" class="w-full rounded-2xl bg-black aspect-square object-cover" playsinline muted></video>
+      <canvas id="scanCanvas" class="hidden"></canvas>
+      <div id="scanMsg" class="text-[11px] text-slate-400 min-h-[16px]">প্রাপকের QR ক্যামেরার সামনে ধরুন</div>
+      <button onclick="stopScan()" class="w-full py-2 rounded-xl bg-eo-card border border-eo-border text-xs font-bold text-slate-300">বন্ধ করুন</button>
+    </div>
+  </div>
+
+  <!-- POLICY MODAL -->
+  <div id="policyModal" class="hidden fixed inset-0 z-[110] bg-black/85 flex items-center justify-center p-4" onclick="closePolicy()">
+    <div class="w-full max-w-[400px] max-h-[88vh] flex flex-col rounded-3xl bg-eo-card border border-eo-border" onclick="event.stopPropagation()">
+      <div class="p-4 border-b border-eo-border">
+        <h3 class="font-bold text-sm text-white">মৌ ট্রে — ব্যবহার নীতিমালা</h3>
+        <p class="text-[10px] text-slate-400">ডেমো সংস্করণ • বিনোদনমূলক সিমুলেশন</p>
+      </div>
+      <div class="p-4 overflow-y-auto text-[12px] text-slate-300 leading-relaxed space-y-3">
+        <p><b class="text-eo-gold">১. এটা কী?</b><br>মৌ ট্রে একটি <b>বিনোদন ও শেখার ডেমো গেম (সিমুলেশন)</b>। এখানে কোনো আসল টাকা জমা, ট্রেড বা উইথড্র নেই। ব্যালেন্স শুধু অনুশীলনের ভার্চুয়াল পয়েন্ট, যার নাম <b>মৌ-ফোঁটা</b>; এটি টাকায় রূপান্তর হয় না।</p>
+        <p><b class="text-eo-gold">২. এটা জুয়া নয়</b><br>আসল টাকার লেনদেন নেই বলে এই অ্যাপে কেউ টাকা বাজি ধরছে না বা জিতছে না। কেউ এই অ্যাপের নামে আপনার কাছে টাকা চাইলে সেটা <b>প্রতারণা</b>, বিশ্বাস করবেন না।</p>
+        <p><b class="text-eo-gold">৩. সিরিয়াসলি নেবেন না</b><br>এখানকার লাভ-ক্ষতির কোনো আসল মূল্য নেই। এটা আর্থিক পরামর্শ নয়। দাম ওঠা-নামা অনুমান করে এখানে জিতলে আসল বাজারেও জিতবেন, এমন নয়। আসল বাজারে ট্রেডিংয়ে বড় ক্ষতির ঝুঁকি আছে।</p>
+        <p><b class="text-eo-gold">৪. স্বচ্ছতা</b><br>দাম আসে আন্তর্জাতিক মার্কেট (Binance) থেকে। আমরা বা অ্যাডমিন দাম বা কারও ব্যালেন্স বদলাতে পারি না। প্রতিটি ট্রেডের এন্ট্রি-ক্লোজ দাম ও সময় দেখা যায়।</p>
+        <p><b class="text-eo-gold">৫. মৌ-ফোঁটা ট্রান্সফার</b><br>বন্ধুকে ডেমো মৌ-ফোঁটা দেওয়া যায়। মৌ-ফোঁটার কোনো টাকার মূল্য নেই। <b>মৌ-ফোঁটা বিক্রি, কেনা বা টাকার বিনিময়ে লেনদেন নিষিদ্ধ</b>; এমন কিছু দেখলে সেই অ্যাকাউন্ট বন্ধ হতে পারে।</p>
+        <p><b class="text-eo-gold">৬. অ্যাডমিন থেকে মৌ-ফোঁটা</b><br>অ্যাডমিন আইডি দিয়ে মৌ-ফোঁটা চাওয়া বা ফেরত (উত্তোলন) দেওয়া যায়; অনুমোদন দেন সংশ্লিষ্ট অ্যাডমিন। এই লেনদেনে <b>টাকা, বিকাশ/নগদ বা কোনো পেমেন্ট জড়িত থাকা নিষিদ্ধ</b>, অ্যাডমিনের জন্যও।</p>
+        <p><b class="text-eo-gold">৭. দায়িত্বশীল ব্যবহার</b><br>ব্যবহারকারীর বয়স কমপক্ষে ১৮ হতে হবে। বিনোদনে বেশি সময় দেবেন না; অ্যাপ ৩০ মিনিট পরপর বিরতির কথা মনে করাবে। খেলা বন্ধ করতে না পারলে, মন খারাপ বা টাকা ধার করার ইচ্ছা হলে পরিবারের কাউকে বলুন বা মানসিক স্বাস্থ্য বিশেষজ্ঞের সাহায্য নিন।</p>
+        <p><b class="text-eo-gold">৮. ভবিষ্যতে</b><br>কখনো আসল টাকার সংস্করণ করা হলে তা বাংলাদেশের আইন ও প্রয়োজনীয় অনুমোদন মেনেই হবে, আলাদা নীতিমালা দেখিয়ে আপনার সম্মতি নিয়ে। তার আগে কোনো আসল টাকা নেওয়া হবে না।</p>
+
+      </div>
+      <div class="p-3 border-t border-eo-border">
+        <button onclick="closePolicy()" class="w-full py-2.5 rounded-xl bg-eo-gold text-slate-950 font-bold text-xs">বুঝেছি</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GOOGLE LOGIN (DEMO) -->
+  <div id="loginOverlay" class="fixed inset-0 z-[100] bg-eo-bg flex items-center justify-center p-5">
+    <div class="w-full max-w-[380px] p-5 rounded-3xl bg-eo-card border border-eo-border space-y-4 text-center">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center font-extrabold text-slate-950 text-xl">মৌ</div>
+      <div>
+        <h1 class="font-bold text-lg text-white">মৌ ট্রে (MOU TRADE)</h1>
+        <p class="text-[11px] text-slate-400">ডেমো সংস্করণ • কোনো আসল টাকা নেই</p>
+      </div>
+      <button onclick="startLogin()" class="w-full py-3 rounded-xl bg-white text-slate-900 font-bold text-sm flex items-center justify-center gap-2 active:scale-95 transition-all">
+        <span style="font-weight:800;font-size:16px"><span style="color:#4285F4">G</span><span style="color:#EA4335">o</span><span style="color:#FBBC05">o</span><span style="color:#4285F4">g</span><span style="color:#34A853">l</span><span style="color:#EA4335">e</span></span>
+        দিয়ে প্রবেশ করুন
+      </button>
+      <label class="flex items-start gap-2 text-left text-[11px] text-slate-300 leading-relaxed cursor-pointer">
+        <input type="checkbox" id="policyAgree" class="mt-0.5 accent-amber-500" />
+        <span>আমি নীতিমালা পড়েছি। আমি জানি এটি <b>বিনোদনের ডেমো গেম</b>, আসল টাকা নেই, আর আমার বয়স ১৮ বা তার বেশি।
+          <a href="#" onclick="showPolicy(); return false;" class="text-eo-gold underline font-bold">নীতিমালা পড়ুন</a></span>
+      </label>
+      <p class="text-[10px] text-slate-400 leading-relaxed">ডেমোতে একটি নমুনা অ্যাকাউন্ট দিয়ে প্রবেশ হবে। আসল সংস্করণে আপনার Google অ্যাকাউন্ট বেছে নেওয়ার পর্দা আসবে।</p>
+    </div>
+  </div>
+
+
+  <!-- ==================== MOBILE-FIRST APP SHELL ==================== -->
+  <div id="appShell" class="relative w-full max-w-[440px] h-[100dvh] sm:h-[860px] sm:max-h-[95vh] bg-eo-bg sm:rounded-[32px] sm:border-[3px] sm:border-[#24304a] sm:shadow-[0_25px_70px_rgba(0,0,0,0.85)] flex flex-col justify-between overflow-hidden">
+
+    <!-- ==================== 1. TOP HEADER BAR ==================== -->
+    <header class="px-2.5 pt-2.5 pb-1.5 flex items-stretch gap-1.5 shrink-0 z-20">
+      
+      <!-- Left Hamburger Menu Button -->
+      <button onclick="openDrawer('wallet')" title="মেনু, ওয়ালেট, হিস্ট্রি ও KYC" class="w-11 rounded-xl bg-eo-card hover:bg-eo-cardHover border border-eo-border flex items-center justify-center text-slate-300 active:scale-95 transition-all shrink-0">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" d="M4 7h16M4 12h12M4 17h16" />
+        </svg>
+      </button>
+
+      <!-- Center-Left Balance & REAL/DEMO Toggle Card -->
+      <div class="flex-1 bg-eo-card border border-eo-border rounded-xl px-2.5 py-1.5 flex flex-col justify-between min-w-0">
+        <div id="mainBalanceDisplay" class="text-center font-num font-bold text-[13px] sm:text-sm text-eo-gold tabular-nums tracking-tight truncate">
+          ৫০,০০০.০০ মৌ-ফোঁটা
+        </div>
+        <div class="grid grid-cols-2 gap-1 mt-1 bg-[#0c1220] p-0.5 rounded-lg">
+          <button id="modeRealBtn" onclick="switchAccountMode('REAL')" class="py-0.5 rounded-md text-[10px] font-num font-bold tracking-wider text-slate-400 hover:text-white transition-all">
+            REAL
+          </button>
+          <button id="modeDemoBtn" onclick="switchAccountMode('DEMO')" class="py-0.5 rounded-md text-[10px] font-num font-bold tracking-wider bg-eo-gold text-slate-950 shadow-xs transition-all">
+            DEMO
+          </button>
+        </div>
+      </div>
+
+      <!-- Center-Right Electric Blue Deposit + Live Online Counter Card -->
+      <button onclick="openDrawer('wallet')" class="flex-1 bg-eo-blue hover:bg-[#198cd8] active:scale-[0.98] rounded-xl px-2.5 py-1.5 flex flex-col items-center justify-center text-white shadow-md shadow-eo-blue/20 transition-all min-w-0">
+        <span class="font-bold text-sm sm:text-[15px] leading-tight tracking-tight">ডিপোজিট</span>
+        <div class="flex items-center gap-1 mt-0.5 text-[11px] text-white/95 font-medium tabular-nums">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
+          <span id="onlineUsersBadge">ডেমো সংস্করণ</span>
+        </div>
+      </button>
+
+      <!-- Right Active Trades / Admin Quick Button -->
+      <button onclick="toggleActiveTradesPopup()" title="চলমান ট্রেড ও অ্যাডমিন" class="relative w-11 rounded-xl bg-eo-card hover:bg-eo-cardHover border border-eo-border flex items-center justify-center text-slate-300 active:scale-95 transition-all shrink-0">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" d="M4 7h16M8 12h12M4 17h16" />
+        </svg>
+        <span id="activeTradeCountBadge" class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-md bg-eo-blue text-white font-num font-bold text-[10px] flex items-center justify-center shadow">
+          0
+        </span>
+      </button>
+    </header>
+
+    <!-- ==================== 2. SUB-HEADER ASSET & CHART CONTROLS ==================== -->
+    <div class="px-2.5 py-1 flex items-center justify-between gap-2 shrink-0 z-20">
+      
+      <!-- Left: Chart Type Toggle (Area vs Candlestick) -->
+      <button id="chartStyleBtn" onclick="toggleChartStyle()" title="চার্টের ধরন পরিবর্তন (Area / Candlestick)" class="w-9 h-9 rounded-xl bg-eo-blue/15 hover:bg-eo-blue/25 border border-eo-blue/40 text-eo-blue flex items-center justify-center active:scale-95 transition-all">
+        <svg id="iconAreaChart" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l6-6 4 4 8-8v10H3z" />
+        </svg>
+        <svg id="iconCandleChart" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" d="M7 4v16M17 4v16" />
+          <rect x="5" y="8" width="4" height="7" rx="1" fill="currentColor" />
+          <rect x="15" y="6" width="4" height="8" rx="1" fill="currentColor" />
+        </svg>
+      </button>
+
+      <!-- Center: Asset Selector Dropdown Pill -->
+      <button onclick="toggleAssetDropdown()" class="flex-1 max-w-[240px] h-9 px-3 rounded-xl bg-eo-card hover:bg-eo-cardHover border border-eo-border flex items-center justify-between gap-2 transition-all active:scale-[0.99]">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="selectedAssetIcon" class="w-5 h-5 rounded-full bg-eo-blue/20 text-eo-blue flex items-center justify-center text-xs font-bold shrink-0">🇦🇺</span>
+          <span id="selectedAssetLabel" class="font-num font-bold text-xs sm:text-[13px] text-white truncate">AUD / USD</span>
+          <span id="selectedAssetPayoutPill" class="font-num font-bold text-[11px] text-eo-gold shrink-0">৭৪%</span>
+        </div>
+        <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Asset Dropdown Menu Overlay -->
+    <div id="assetDropdownMenu" class="hidden absolute top-[102px] left-1/2 -translate-x-1/2 w-[92%] max-w-[390px] bg-eo-card border border-eo-border rounded-2xl shadow-2xl p-2 z-30 space-y-1">
+      <div class="px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-400 border-b border-eo-border">
+        <span>অ্যাসেট নির্বাচন করুন</span>
+        <span>পে-আউট হার</span>
+      </div>
+      <div id="assetDropdownList" class="max-h-64 overflow-y-auto space-y-1 pt-1">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+
+    <!-- Active Trades Mini Floating Popup -->
+    <div id="activeTradesPopup" class="hidden absolute top-[62px] right-2.5 w-76 bg-eo-card border border-eo-border rounded-2xl shadow-2xl p-3 z-30">
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-eo-border">
+        <span class="text-xs font-bold text-white">চলমান ট্রেড (<span id="popupActiveLimitInfo">0/5</span>)</span>
+        <button onclick="toggleActiveTradesPopup()" class="text-slate-400 hover:text-white text-xs font-bold">✕</button>
+      </div>
+      <div id="activeTradesPopupList" class="space-y-2 max-h-60 overflow-y-auto text-xs">
+        <p class="text-slate-400 text-center py-3">বর্তমানে কোনো সক্রিয় ট্রেড নেই</p>
+      </div>
+    </div>
+
+    <!-- ==================== 3. FULL-SCREEN LIVE TICK CHART AREA ==================== -->
+    <div id="chartViewport" class="relative flex-1 w-full overflow-hidden my-0.5">
+      <canvas id="liveTradeCanvas" class="w-full h-full block"></canvas>
+
+      <!-- Bottom-Left Floating Chart Controls (Auto-Center & Indicator MA-14) -->
+      <div class="absolute bottom-3 left-3 flex flex-col gap-2 z-10">
+        <button id="autoCenterBtn" onclick="triggerAutoCenter()" title="চার্ট সেন্টার করুন" class="w-9 h-9 rounded-xl bg-eo-card/90 hover:bg-eo-card border border-eo-border text-slate-300 flex items-center justify-center shadow-lg active:scale-95 transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="3" />
+            <path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3" />
+          </svg>
+        </button>
+
+        <button id="indicatorToggleBtn" onclick="toggleIndicatorMA()" title="মুভিং এভারেজ (MA-14)" class="w-9 h-9 rounded-xl bg-eo-card/90 hover:bg-eo-card border border-eo-border text-slate-300 flex items-center justify-center shadow-lg active:scale-95 transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m6-6h4m6 8h4" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Bottom-Right Floating Trader Sentiment Bar -->
+      <div class="hidden absolute bottom-3 right-3 flex items-center gap-2 z-10">
+        <div class="px-2.5 py-1.5 rounded-xl bg-eo-card/90 border border-eo-border backdrop-blur-xs shadow-lg flex items-center gap-2 text-[11px]">
+          <span class="text-eo-red font-num font-bold" id="sentimentSellPct">৩৮%</span>
+          <div class="w-14 h-1.5 rounded-full bg-eo-red/40 overflow-hidden flex">
+            <div id="sentimentBuyBar" class="h-full bg-eo-green transition-all duration-500" style="width: 62%"></div>
+          </div>
+          <span class="text-eo-green font-num font-bold" id="sentimentBuyPct">৬২%</span>
+        </div>
+      </div>
+
+      <!-- Floating Trade Notification / Result Toast Banner Inside Chart -->
+      <div id="tradeResultBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-2xl shadow-2xl border text-xs font-bold flex items-center gap-2 max-w-[92%] text-center transition-all">
+      </div>
+    </div>
+
+    <!-- ==================== 4. BOTTOM INSTANT TRADE CONTROL PANEL ==================== -->
+    <div class="px-2.5 pt-1.5 pb-2 bg-[#0a0f1c] border-t border-eo-border/70 shrink-0 z-20 space-y-1.5">
+      
+      <!-- Quick Investment Amount Chips (৳1, ৳5, ৳10, ৳20, ৳100) -->
+      <div class="grid grid-cols-5 gap-1.5">
+        <button onclick="setInvestmentAmount(1)" data-chip="1" class="amt-chip py-1 rounded-lg text-[11px] font-num font-bold border border-eo-gold bg-eo-gold/20 text-eo-gold transition-all">১</button>
+        <button onclick="setInvestmentAmount(5)" data-chip="5" class="amt-chip py-1 rounded-lg text-[11px] font-num font-bold border border-eo-border bg-eo-card text-slate-300 hover:border-slate-500 transition-all">৫</button>
+        <button onclick="setInvestmentAmount(10)" data-chip="10" class="amt-chip py-1 rounded-lg text-[11px] font-num font-bold border border-eo-border bg-eo-card text-slate-300 hover:border-slate-500 transition-all">১০</button>
+        <button onclick="setInvestmentAmount(20)" data-chip="20" class="amt-chip py-1 rounded-lg text-[11px] font-num font-bold border border-eo-border bg-eo-card text-slate-300 hover:border-slate-500 transition-all">২০</button>
+        <button onclick="setInvestmentAmount(100)" data-chip="100" class="amt-chip py-1 rounded-lg text-[11px] font-num font-bold border border-eo-border bg-eo-card text-slate-300 hover:border-slate-500 transition-all">১০০</button>
+      </div>
+
+      <!-- Row 1: Investment Amount Pill (Min ৳1, -/+ by ৳1) & Auto Close Timer Pill -->
+      <div class="grid grid-cols-2 gap-2">
+        
+        <!-- Left Pill: Investment (বিনিয়োগ) -->
+        <div class="h-12 px-2 rounded-xl bg-eo-card border border-eo-border flex items-center justify-between">
+          <button onclick="stepInvestment(-1)" class="w-8 h-8 rounded-lg hover:bg-eo-cardHover active:scale-90 text-slate-300 font-bold text-lg flex items-center justify-center transition-all">
+            −
+          </button>
+          <div class="text-center leading-tight">
+            <div id="investmentDisplay" class="font-num font-bold text-sm sm:text-[15px] text-white tabular-nums">১.০০ মৌ-ফোঁটা</div>
+            <div class="text-[10px] text-slate-400">বিনিয়োগ (সর্বনিম্ন ১ মৌ-ফোঁটা)</div>
+          </div>
+          <button onclick="stepInvestment(1)" class="w-8 h-8 rounded-lg hover:bg-eo-cardHover active:scale-90 text-slate-300 font-bold text-lg flex items-center justify-center transition-all">
+            +
+          </button>
+        </div>
+
+        <!-- Right Pill: Auto Close Timer (অটো ক্লোজ) -->
+        <div class="h-12 px-2 rounded-xl bg-eo-card border border-eo-border flex items-center justify-between">
+          <button onclick="adjustDuration(-1)" class="w-8 h-8 rounded-lg hover:bg-eo-cardHover active:scale-90 text-slate-300 font-bold flex items-center justify-center transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <div class="text-center leading-tight">
+            <div id="durationDisplay" class="font-mono font-bold text-sm sm:text-[15px] text-white tabular-nums">00:00:30</div>
+            <div id="durationLabel" class="text-[10px] text-slate-400">অটো ক্লোজ</div>
+          </div>
+          <button onclick="adjustDuration(1)" class="w-8 h-8 rounded-lg hover:bg-eo-cardHover active:scale-90 text-slate-300 font-bold flex items-center justify-center transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 2: Instant SELL (নিচে) & BUY (উপরে) Split Chevron Buttons with Live Calculated Profit -->
+      <div class="grid grid-cols-2 gap-2">
+        
+        <!-- SELL (Down) Button -->
+        <button onclick="placeTrade('SELL')" class="group relative h-14 rounded-xl bg-eo-card hover:bg-[#1f293d] border border-eo-border hover:border-eo-red/60 overflow-hidden flex items-center justify-between px-2.5 active:scale-[0.98] transition-all">
+          <svg class="w-9 h-9 text-eo-red shrink-0 group-hover:translate-y-0.5 transition-transform" viewBox="0 0 36 36" fill="none">
+            <path d="M5 11L18 24L31 11" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <div class="flex-1 text-center pr-1 leading-tight">
+            <div class="font-bold text-xs sm:text-[13px] text-eo-red tracking-wide">SELL <span class="text-[10px] font-semibold">(নিচে)</span></div>
+            <div class="font-num font-bold text-[11px] text-slate-200 tabular-nums mt-0.5">
+              <span id="sellPayoutPct">৭৪%</span> • <span id="sellProfitReturn" class="text-eo-gold">১.৭৪ মৌ-ফোঁটা</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- BUY (Up) Button -->
+        <button onclick="placeTrade('BUY')" class="group relative h-14 rounded-xl bg-eo-card hover:bg-[#1f293d] border border-eo-border hover:border-eo-green/60 overflow-hidden flex items-center justify-between px-2.5 active:scale-[0.98] transition-all">
+          <div class="flex-1 text-center pl-1 leading-tight">
+            <div class="font-bold text-xs sm:text-[13px] text-eo-green tracking-wide">BUY <span class="text-[10px] font-semibold">(উপরে)</span></div>
+            <div class="font-num font-bold text-[11px] text-slate-200 tabular-nums mt-0.5">
+              <span id="buyPayoutPct">৭৪%</span> • <span id="buyProfitReturn" class="text-eo-gold">১.৭৪ মৌ-ফোঁটা</span>
+            </div>
+          </div>
+          <svg class="w-9 h-9 text-eo-green shrink-0 group-hover:-translate-y-0.5 transition-transform" viewBox="0 0 36 36" fill="none">
+            <path d="M5 25L18 12L31 25" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Row 3: Footer Timestamp Bar -->
+      <div class="flex items-center justify-between px-1 pt-0.5 text-[10px] font-mono text-slate-400 tabular-nums">
+        <span id="footerLeftTime">১৮ ডিসে ২০:২০</span>
+        <span id="footerCenterClock" class="text-slate-300 font-semibold">২০:২৮:০০</span>
+        <span id="footerRightExpiry">১৮ ডিসে ২০:২৮</span>
+      </div>
+    </div>
+
+    <!-- ==================== 5. SLIDE-OVER DRAWER (WALLET, HISTORY, KYC) ==================== -->
+    <div id="drawerBackdrop" onclick="closeDrawer()" class="hidden absolute inset-0 bg-black/70 backdrop-blur-xs z-40 transition-opacity"></div>
+
+    <aside id="sideDrawer" class="hidden absolute inset-y-0 left-0 w-[92%] max-w-[385px] bg-[#0e1525] border-r border-eo-border z-50 flex flex-col justify-between shadow-2xl">
+      
+      <!-- Drawer Header -->
+      <div class="p-3.5 border-b border-eo-border flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-eo-gold to-amber-600 flex items-center justify-center text-slate-950 font-bold text-sm">
+            মৌ
+          </div>
+          <div>
+            <h2 class="font-bold text-sm text-white leading-none">মৌ ট্রে (MOU TRADE)</h2>
+            <span class="text-[10px] text-eo-gold">১ মৌ-ফোঁটা মাইক্রো-ট্রেডিং ও অ্যাডমিন কন্ট্রোল</span>
+          </div>
+        </div>
+        <button onclick="closeDrawer()" class="w-8 h-8 rounded-lg bg-eo-card text-slate-400 hover:text-white flex items-center justify-center font-bold">✕</button>
+      </div>
+
+      <!-- Drawer 4-Tab Navigation Pills -->
+      <div class="grid grid-cols-4 gap-1 p-2 bg-[#0a0f1c] border-b border-eo-border">
+        <button onclick="switchDrawerTab('wallet')" data-dtab="wallet" class="drawer-tab py-1.5 rounded-lg text-[11px] font-bold bg-eo-gold text-slate-950">
+          ওয়ালেট
+        </button>
+        <button onclick="switchDrawerTab('history')" data-dtab="history" class="drawer-tab py-1.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white">
+          হিস্ট্রি
+        </button>
+        <button onclick="switchDrawerTab('kyc')" data-dtab="kyc" class="drawer-tab py-1.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-white">
+          KYC
+        </button>
+      </div>
+
+      <!-- Drawer Scrollable Content -->
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-4">
+        
+        <!-- TAB A: WALLET (DEPOSIT & WITHDRAW) -->
+        <div id="drawerView-wallet" class="space-y-3.5">
+          <div class="p-3.5 rounded-2xl bg-gradient-to-r from-eo-card to-[#1c2842] border border-eo-border flex items-center justify-between">
+            <div>
+              <span class="text-[11px] text-slate-400 block">রিয়েল (REAL) ব্যালেন্স</span>
+              <span id="drawerRealBal" class="text-xl font-num font-bold text-eo-gold tabular-nums">২০.০০ মৌ-ফোঁটা</span>
+            </div>
+            <button onclick="resetDemoBalance()" class="px-2.5 py-1.5 rounded-lg bg-eo-blue/15 text-eo-blue border border-eo-blue/30 text-[11px] font-bold">
+              ডেমো রিফিল (৫০,০০০ মৌ-ফোঁটা)
+            </button>
+          </div>
+
+          <!-- Unique User Code -->
+          <div class="p-3 rounded-2xl bg-eo-card border border-eo-border flex items-center justify-between">
+            <div>
+              <span class="text-[11px] text-slate-400 block">আপনার ইউনিক ইউজার কোড</span>
+              <span id="myUserCode" class="text-base font-num font-bold text-eo-blue tracking-wider">—</span>
+              <span id="myUserName" class="text-[10px] text-slate-400 block"></span>
+            </div>
+            <div class="flex gap-1.5">
+              <button onclick="logout()" class="px-2.5 py-1.5 rounded-lg bg-eo-card text-eo-red border border-eo-border text-[11px] font-bold">লগআউট</button>
+              <button onclick="showPolicy()" class="px-2.5 py-1.5 rounded-lg bg-eo-card text-slate-300 border border-eo-border text-[11px] font-bold">নীতিমালা</button>
+              <button onclick="showMyQR()" class="px-2.5 py-1.5 rounded-lg bg-eo-gold/15 text-eo-gold border border-eo-gold/30 text-[11px] font-bold">আমার QR</button>
+              <button onclick="copyMyCode()" class="px-2.5 py-1.5 rounded-lg bg-eo-blue/15 text-eo-blue border border-eo-blue/30 text-[11px] font-bold">কপি</button>
+            </div>
+          </div>
+
+          <!-- Deposit Box (Min ৳20) -->
+          <form onsubmit="submitDeposit(event)" class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-xs text-eo-green">ডিপোজিট করুন (তাৎক্ষণিক)</h3>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-eo-gold/15 text-eo-gold font-semibold">সর্বনিম্ন ২০ মৌ-ফোঁটা</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" onclick="selectWalletMethod('বিকাশ')" class="w-method-btn py-1.5 rounded-lg text-xs font-bold border border-eo-gold bg-eo-gold/15 text-eo-gold">বিকাশ</button>
+              <button type="button" onclick="selectWalletMethod('নগদ')" class="w-method-btn py-1.5 rounded-lg text-xs font-bold border border-eo-border text-slate-400">নগদ</button>
+              <button type="button" onclick="selectWalletMethod('রকেট')" class="w-method-btn py-1.5 rounded-lg text-xs font-bold border border-eo-border text-slate-400">রকেট</button>
+            </div>
+            <input type="hidden" id="walletMethodInput" value="বিকাশ" />
+
+            <input type="number" step="0.01" id="depositAmtInput" min="20" required placeholder="পরিমাণ লিখুন (সর্বনিম্ন ২০ মৌ-ফোঁটা)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-sm font-num font-bold text-white focus:outline-none focus:border-eo-gold" />
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-eo-green hover:bg-emerald-600 text-slate-950 font-bold text-xs transition-all">
+              রিয়েল অ্যাকাউন্টে টাকা যোগ করুন
+            </button>
+          </form>
+
+          <!-- Transfer Balance (User to User) -->
+          <form onsubmit="submitTransfer(event)" class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-xs text-eo-blue">ব্যালেন্স ট্রান্সফার</h3>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-eo-gold/15 text-eo-gold font-semibold">১০ মৌ-ফোঁটা – ৫,০০০ মৌ-ফোঁটা</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" onclick="startScan()" class="py-2 rounded-xl bg-eo-gold/15 text-eo-gold border border-eo-gold/30 text-[11px] font-bold">📷 QR স্ক্যান করুন</button>
+              <button type="button" onclick="document.getElementById('qrImageInput').click()" class="py-2 rounded-xl bg-eo-card border border-eo-border text-slate-300 text-[11px] font-bold">🖼 ছবি থেকে QR পড়ুন</button>
+            </div>
+            <input type="file" id="qrImageInput" accept="image/*" class="hidden" onchange="scanFromImage(event)" />
+            <input type="text" id="transferCodeInput" oninput="previewRecipient()" required placeholder="প্রাপকের ইউজার কোড (যেমন MT20481937)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-xs font-num text-white uppercase focus:outline-none focus:border-eo-gold" />
+            <div id="recipientPreview" class="text-[11px] text-slate-400 min-h-[16px]"></div>
+            <input type="number" step="0.01" id="transferAmtInput" min="10" max="5000" required placeholder="পরিমাণ (সর্বনিম্ন ১০ মৌ-ফোঁটা)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-sm font-num font-bold text-white focus:outline-none focus:border-eo-gold" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-eo-blue hover:bg-[#198cd8] text-white font-bold text-xs transition-all">ট্রান্সফার করুন</button>
+            <p class="text-[10px] text-slate-400 leading-relaxed">এগুলো ডেমো মৌ-ফোঁটা, টাকা নয়। মৌ-ফোঁটার বিনিময়ে টাকা দেওয়া-নেওয়া নিষিদ্ধ। কেউ টাকা চাইলে সেটা প্রতারণা, সতর্ক থাকুন। ট্রান্সফার ফেরতযোগ্য নয়।</p>
+            <div id="transferLedger" class="space-y-1"></div>
+          </form>
+
+          <!-- Points via Admin (demo points only) -->
+          <div class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-xs text-eo-gold">অ্যাডমিনের কাছে মৌ-ফোঁটা</h3>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-eo-gold/15 text-eo-gold font-semibold">১০ – ১০,০০০ মৌ-ফোঁটা</span>
+            </div>
+            <p class="text-[10px] text-slate-400 leading-relaxed">অ্যাডমিন আইডি দিয়ে মৌ-ফোঁটা চান, অথবা আপনার মৌ-ফোঁটা ফেরত (উত্তোলন) দিন; ফেরত দিলে আপনার ব্যালেন্স থেকে কমবে। মৌ-ফোঁটার কোনো টাকার মূল্য নেই, এর বিনিময়ে টাকা দেওয়া-নেওয়া নিষিদ্ধ।</p>
+            <input type="text" id="adminCodeInput" oninput="previewAdmin()" placeholder="অ্যাডমিন আইডি (যেমন ADM-1001)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-xs font-num text-white uppercase focus:outline-none focus:border-eo-gold" />
+            <div id="adminPreview" class="text-[11px] text-slate-400 min-h-[16px]"></div>
+            <input type="number" step="1" min="10" max="10000" id="adminAmtInput" placeholder="মৌ-ফোঁটা (সর্বনিম্ন ১০)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-sm font-num font-bold text-white focus:outline-none focus:border-eo-gold" />
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" onclick="submitPointRequest('topup')" class="py-2.5 rounded-xl bg-eo-green/90 text-slate-950 font-bold text-xs">মৌ-ফোঁটা চাই</button>
+              <button type="button" onclick="submitPointRequest('return')" class="py-2.5 rounded-xl bg-eo-card border border-eo-gold text-eo-gold font-bold text-xs">মৌ-ফোঁটা ফেরত (উত্তোলন)</button>
+            </div>
+            <div id="pointRequestList" class="space-y-1"></div>
+          </div>
+
+          <!-- Withdraw Box (Min ৳1,000) -->
+          <form onsubmit="submitWithdraw(event)" class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-xs text-eo-gold">উইথড্র করুন (Withdraw)</h3>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-eo-gold/15 text-eo-gold font-semibold">সর্বনিম্ন ১,০০০ মৌ-ফোঁটা</span>
+            </div>
+
+            <input type="text" id="withdrawPhoneInput" required placeholder="বিকাশ/নগদ নম্বর (01XXXXXXXXX)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-xs font-num text-white focus:outline-none focus:border-eo-gold" />
+            <input type="number" step="0.01" id="withdrawAmtInput" min="1000" required placeholder="উত্তোলন পরিমাণ (সর্বনিম্ন ১,০০০ মৌ-ফোঁটা)" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-sm font-num font-bold text-white focus:outline-none focus:border-eo-gold" />
+
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-eo-gold hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all">
+              উইথড্র রিকোয়েস্ট পাঠান
+            </button>
+          </form>
+        </div>
+
+        <!-- TAB B: OPEN & COMPLETED TRADE HISTORY -->
+        <div id="drawerView-history" class="hidden space-y-3">
+          <div>
+            <div class="flex items-center justify-between text-xs font-bold text-eo-blue mb-1.5">
+              <span>চলমান অর্ডার (Open Trades)</span>
+              <span id="drawerOpenCount">0</span>
+            </div>
+            <div id="drawerOpenTradesList" class="space-y-1.5">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-eo-border">
+            <div class="flex items-center justify-between text-xs font-bold text-slate-300 mb-1.5">
+              <span>সম্পন্ন ট্রেড হিস্ট্রি</span>
+              <span id="historyTotalCount" class="text-slate-400 font-normal">০টি ট্রেড</span>
+            </div>
+            <div id="completedHistoryList" class="space-y-2">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB C: KYC VERIFICATION -->
+        <div id="drawerView-kyc" class="hidden space-y-3">
+          <div class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-white">KYC ভেরিফিকেশন স্ট্যাটাস</span>
+              <span id="kycStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-eo-gold/20 text-eo-gold">যাচাই অপেক্ষমাণ</span>
+            </div>
+            <p class="text-[11px] text-slate-400">দ্রুত উইথড্র অনুমোদনের জন্য আপনার জাতীয় পরিচয়পত্র (NID) তথ্য জমা দিন।</p>
+          </div>
+
+          <form onsubmit="submitKycForm(event)" class="p-3.5 rounded-2xl bg-eo-card border border-eo-border space-y-2.5">
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">পূর্ণ নাম (NID অনুযায়ী)</label>
+              <input type="text" id="kycNameInput" required placeholder="যেমন: মোঃ আরিফুল ইসলাম" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-xs text-white focus:outline-none focus:border-eo-gold" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-400 block mb-1">NID নম্বর (১০ বা ১৭ ডিজিট)</label>
+              <input type="text" id="kycNidInput" required placeholder="1996472819204" class="w-full px-3 py-2 rounded-xl bg-[#0c1220] border border-eo-border text-xs font-num text-white focus:outline-none focus:border-eo-gold" />
+            </div>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-eo-blue hover:bg-[#198cd8] text-white font-bold text-xs transition-all">
+              KYC তথ্য জমা দিন
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Drawer Footer -->
+      <div class="p-3 border-t border-eo-border text-center text-[10px] text-slate-400">
+        মৌ ট্রে ডেমো • দাম সিমুলেটেড, আসল বাজারের নয় • কোনো আসল টাকা নেই</div>
+    </aside>
+
+  </div>
+
+    <!-- ফায়ারবেস কনফিগ: Firebase Console → Project settings → Your apps (Web) থেকে firebaseConfig এখানে বসান।
+       null থাকলে অ্যাপ সিমুলেটেড ডেমো মোডে চলবে (ব্যাকএন্ড ছাড়া)। -->
+  <script src="config.js"></script>
+
+  <!-- ==================== JAVASCRIPT REAL-TIME TRADING ENGINE ==================== -->
+  <script src="app.js"></script>
+
+  <!-- ==================== লাইভ ব্যাকএন্ড সংযোগ (Firebase) ==================== -->
+  <script type="module" src="live.js"></script>
+
 </body>
 </html>
